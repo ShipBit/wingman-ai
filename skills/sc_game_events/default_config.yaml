@@ -685,6 +685,12 @@ custom_properties:
         value: log
       - label: Telemetry (down and respawn)
         value: telemetry
+  - id: speak_about_events
+    name: Speak about events on its own
+    hint: "Off: the Wingman says nothing about the game on its own. It still looks up the game log and the telemetry when you ask or talk about the game. The groups above are then ignored."
+    property_type: boolean
+    required: false
+    value: true
   - id: max_unanswered
     name: Reactions until you speak again
     hint: The Wingman stops reacting after this many reactions until you say or type something. 0 means no limit.
