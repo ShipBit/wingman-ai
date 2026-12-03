@@ -12,7 +12,8 @@ microphone is not this class's business, the gate downstream simply ignores
 the frames.
 
 The stream is restarted when the input device changes, and by a watchdog when
-it stops delivering while it claims to be open.
+it stops delivering while it claims to be open, or delivers nothing but
+digital silence.
 """
 
 import queue
@@ -48,6 +49,21 @@ without ever delivering, and the user lost the microphone each start
 (2026-11-02). A device slow to start gets the time it needs, and a dead one
 is not opened and closed under the system every 3 s."""
 
+SILENCE_SECONDS = 60.0
+"""Blocks of exact zeros for this long mean the stream is dead even though it
+runs. On Windows an MME stream keeps delivering zeros when the device goes
+away under it: an Arctis Nova 7 that slept or lost its wireless link stayed
+silent for hours while Sound Recorder heard it fine (2026-12-02). A real
+microphone always has some noise floor; only a muted or gated one is exactly
+zero, so each reopen that brings no sound doubles the wait, up to
+SILENCE_SECONDS_MAX."""
+
+SILENCE_SECONDS_MAX = 600.0
+
+SILENT_CLIP_SECONDS = 1.0
+"""A push-to-talk clip of exact zeros, with no sound for at least this long:
+reopened right away (see reopen_if_silent)."""
+
 REOPEN_AFTER_PLAYBACK_SECONDS = 0.5
 """No block for this long when a playback ends: the microphone stopped while
 the speakers played and is opened again right away."""
@@ -78,6 +94,9 @@ class AudioInput:
         self._output_busy = False
         self._last_block = time.monotonic()
         self._stall_seconds = STALL_SECONDS
+        # The last block with any sound in it (see SILENCE_SECONDS).
+        self._last_sound = time.monotonic()
+        self._silence_seconds = SILENCE_SECONDS
 
     # --- lifecycle ---
 
@@ -143,6 +162,24 @@ class AudioInput:
             )
             threading.Thread(target=self.restart, name="audio-input-reopen", daemon=True).start()
 
+    def reopen_if_silent(self) -> bool:
+        """A push-to-talk clip held no speech. If the microphone has sent only
+        exact zeros since well before it, the stream is dead: reopen it now
+        rather than wait for the watchdog. Returns whether it did."""
+        if self._stopped or self._silent_for() < SILENT_CLIP_SECONDS:
+            return False
+        self.printr.print(
+            "Microphone sent only digital silence; reopening the stream.",
+            color=LogType.WARNING,
+            server_only=True,
+        )
+        self._last_sound = time.monotonic()
+        threading.Thread(target=self.restart, name="audio-input-reopen", daemon=True).start()
+        return True
+
+    def _silent_for(self) -> float:
+        return time.monotonic() - self._last_sound
+
     def _stalled(self, seconds: float) -> bool:
         return time.monotonic() - self._last_block > seconds
 
@@ -207,9 +244,27 @@ class AudioInput:
         self.restart()
         self._stall_seconds = min(self._stall_seconds * 2, STALL_SECONDS_MAX)
 
+    def _on_silence(self) -> None:
+        if self._stopped or self._output_busy:
+            return
+        self.printr.print(
+            f"Microphone sent only digital silence for {self._silence_seconds:.0f} s; "
+            "reopening the stream.",
+            color=LogType.WARNING,
+            server_only=True,
+        )
+        self._last_sound = time.monotonic()
+        self._silence_seconds = min(self._silence_seconds * 2, SILENCE_SECONDS_MAX)
+        self.restart()
+
     def _on_block(self, block: np.ndarray) -> None:
         self._last_block = time.monotonic()
         self._stall_seconds = STALL_SECONDS
+        if np.any(block):
+            self._last_sound = self._last_block
+            self._silence_seconds = SILENCE_SECONDS
+        elif self._silent_for() >= self._silence_seconds:
+            self._on_silence()
         resampler = self._resampler
         if resampler is None:
             return

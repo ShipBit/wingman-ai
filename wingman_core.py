@@ -1982,6 +1982,14 @@ class WingmanCore(WebSocketUser):
             source_name=name,
             command_tag=CommandTag.IGNORED_RECORDING,
         )
+        audio_input = getattr(self, "audio_input", None)
+        if audio_input and audio_input.reopen_if_silent():
+            self.printr.print(
+                "Your microphone sent only silence, so Wingman reconnected it. "
+                "Please try again. If it stays silent, check your headset's mute switch.",
+                color=LogType.WARNING,
+                source_name=name,
+            )
 
     def on_key(self, key):
         held = input_bindings.held_key(key)
