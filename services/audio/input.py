@@ -61,8 +61,9 @@ SILENCE_SECONDS_MAX."""
 SILENCE_SECONDS_MAX = 600.0
 
 SILENT_CLIP_SECONDS = 1.0
-"""A push-to-talk clip of exact zeros, with no sound for at least this long:
-reopened right away (see reopen_if_silent)."""
+"""A push-to-talk clip that held no speech, from a microphone that delivered
+at least this much audio of exact zeros in a row: reopened right away (see
+reopen_if_silent)."""
 
 REOPEN_AFTER_PLAYBACK_SECONDS = 0.5
 """No block for this long when a playback ends: the microphone stopped while
@@ -94,8 +95,10 @@ class AudioInput:
         self._output_busy = False
         self._last_block = time.monotonic()
         self._stall_seconds = STALL_SECONDS
-        # The last block with any sound in it (see SILENCE_SECONDS).
-        self._last_sound = time.monotonic()
+        # Seconds of audio in a row that were exact zeros (see SILENCE_SECONDS).
+        # Counted from the blocks that arrive, not the clock: a microphone that
+        # stops while the speakers play delivered nothing, not silence.
+        self._zeros_s = 0.0
         self._silence_seconds = SILENCE_SECONDS
 
     # --- lifecycle ---
@@ -166,19 +169,16 @@ class AudioInput:
         """A push-to-talk clip held no speech. If the microphone has sent only
         exact zeros since well before it, the stream is dead: reopen it now
         rather than wait for the watchdog. Returns whether it did."""
-        if self._stopped or self._silent_for() < SILENT_CLIP_SECONDS:
+        if self._stopped or self._output_busy or self._zeros_s < SILENT_CLIP_SECONDS:
             return False
         self.printr.print(
             "Microphone sent only digital silence; reopening the stream.",
             color=LogType.WARNING,
             server_only=True,
         )
-        self._last_sound = time.monotonic()
+        self._zeros_s = 0.0
         threading.Thread(target=self.restart, name="audio-input-reopen", daemon=True).start()
         return True
-
-    def _silent_for(self) -> float:
-        return time.monotonic() - self._last_sound
 
     def _stalled(self, seconds: float) -> bool:
         return time.monotonic() - self._last_block > seconds
@@ -253,7 +253,7 @@ class AudioInput:
             color=LogType.WARNING,
             server_only=True,
         )
-        self._last_sound = time.monotonic()
+        self._zeros_s = 0.0
         self._silence_seconds = min(self._silence_seconds * 2, SILENCE_SECONDS_MAX)
         self.restart()
 
@@ -261,10 +261,12 @@ class AudioInput:
         self._last_block = time.monotonic()
         self._stall_seconds = STALL_SECONDS
         if np.any(block):
-            self._last_sound = self._last_block
+            self._zeros_s = 0.0
             self._silence_seconds = SILENCE_SECONDS
-        elif self._silent_for() >= self._silence_seconds:
-            self._on_silence()
+        else:
+            self._zeros_s += len(block) / self.device_rate
+            if self._zeros_s >= self._silence_seconds:
+                self._on_silence()
         resampler = self._resampler
         if resampler is None:
             return
