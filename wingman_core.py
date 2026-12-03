@@ -164,6 +164,10 @@ STOP_AHEAD_SECONDS = 6.0
 # How long the global push-to-talk key must be held before the client shows
 # a recording. Its default is the period: a typed one is up well before this.
 GLOBAL_PTT_ANNOUNCE_S = 0.3
+# A push-to-talk press (key down to the clip being dropped, which includes the
+# release grace) shorter than this is a tap, not a try to talk: a silent
+# microphone is not reopened for it. Keys like Delete get tapped all the time.
+SILENT_MIC_MIN_PRESS_S = 1.0
 
 
 def _key_source(key) -> str:
@@ -945,6 +949,8 @@ class WingmanCore(WebSocketUser):
         # Whether the global key was held long enough to show the recording.
         self._global_ptt_announced = False
         self._global_ptt_timer: Optional[threading.Timer] = None
+        # When the push-to-talk key that holds the microphone went down.
+        self._ptt_down_at = 0.0
         # Keyboard keys held when a joystick button went down while recording.
         self._joystick_recording_held: list = []
         self.routing_decision_gate = DecisionGate(
@@ -1894,6 +1900,7 @@ class WingmanCore(WebSocketUser):
                 server_only=True,
             )
             return
+        self._ptt_down_at = time.monotonic()
         self.printr.print(
             f"Recording started ({wingman.name})",
             source_name=wingman.name,
@@ -1918,6 +1925,7 @@ class WingmanCore(WebSocketUser):
                 server_only=True,
             )
             return
+        self._ptt_down_at = time.monotonic()
         if label:
             self.printr.print(f"Global push-to-talk: {label}", server_only=True)
         # The default global key is the period, which people also type. A tap
@@ -1982,6 +1990,8 @@ class WingmanCore(WebSocketUser):
             source_name=name,
             command_tag=CommandTag.IGNORED_RECORDING,
         )
+        if time.monotonic() - self._ptt_down_at < SILENT_MIC_MIN_PRESS_S:
+            return
         audio_input = getattr(self, "audio_input", None)
         if audio_input and audio_input.reopen_if_silent():
             self.printr.print(

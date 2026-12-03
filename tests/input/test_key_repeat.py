@@ -65,3 +65,29 @@ def test_a_short_tap_of_the_global_key_stays_out_of_the_client(monkeypatch):
     core._announce_global_ptt("key:52:0")
     core._ptt_up("key:52:0")
     assert [t for t, kw in printed if not kw.get("server_only")] == ["Recording started", "Recording stopped ()"]
+
+
+def test_a_short_tap_never_reopens_a_silent_microphone(monkeypatch):
+    """Keys like Delete are tapped all the time. Only a real press, held long
+    enough to talk, may reopen a microphone that sent only silence."""
+    import wingman_core
+
+    printed, reopens = [], []
+    core = WingmanCore.__new__(WingmanCore)
+    core.printr = SimpleNamespace(print=lambda text, **kw: printed.append((text, kw)))
+    core.voice_gate = SimpleNamespace(clip_peak=0.0, clip_best_score=0.0, params=SimpleNamespace(threshold=0.5))
+    core._global_ptt_announced = True
+    core.audio_input = SimpleNamespace(reopen_if_silent=lambda: reopens.append(True) or True)
+    wingman = SimpleNamespace(name="W")
+    now = [100.0]
+    monkeypatch.setattr(wingman_core.time, "monotonic", lambda: now[0])
+
+    core._ptt_down_at = 100.0
+    now[0] = 100.0 + wingman_core.SILENT_MIC_MIN_PRESS_S - 0.1
+    core._on_ptt_dropped(wingman)
+    assert reopens == []
+
+    now[0] = 100.0 + wingman_core.SILENT_MIC_MIN_PRESS_S + 0.1
+    core._on_ptt_dropped(wingman)
+    assert reopens == [True]
+    assert any("reconnected" in text for text, _ in printed)
