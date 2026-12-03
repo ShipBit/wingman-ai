@@ -6,6 +6,7 @@ questions about the state in a few short lines.
 """
 
 import asyncio
+import re
 from os import path
 from types import SimpleNamespace
 
@@ -221,7 +222,7 @@ def test_the_tool_answers_in_short_lines(reader, tmp_path):
     assert "Player: TestPilot" in answers["overview"]
     assert "armistice zone" in answers["overview"]
     assert "Big Delivery" in answers["missions"]
-    assert "Mission accepted: Big Delivery" in answers["recent_events"]
+    assert "The user accepted a mission: Big Delivery" in answers["recent_events"]
     assert "switched off" in answers["off"]
     assert all(len(answer) < 600 for answer in answers.values())
 
@@ -281,7 +282,9 @@ def test_the_next_reaction_sees_the_last_ones(reader, tmp_path):
     asyncio.run(run())
     (first_system, first_text), (second_system, second_text) = wingman.prompts
     assert "Your last lines" not in first_text
-    assert "Your last lines:\n- Armistice, keep your weapons cold." in second_text
+    # Only the opening: whole lines fed stale facts back into the next line.
+    assert "- Armistice, keep your weapons\n" in second_text + "\n"
+    assert "weapons cold." not in second_text.split("Report:")[0]
     assert first_system == second_system  # The same every time, so it can be cached.
     angle = lambda text: text.split("This time: ")[1].splitlines()[0]
     assert angle(first_text) != angle(second_text)
@@ -492,7 +495,53 @@ def test_a_telemetry_event_is_said_like_a_log_event(monkeypatch):
         await skill.unload()
 
     asyncio.run(run())
-    assert "The shields are down." in wingman.prompts[0][1]
+    assert "The user's ship: the shields are down." in wingman.prompts[0][1]
+
+
+def test_the_jump_start_reaches_the_model_as_a_jump_under_way(monkeypatch):
+    # "The quantum jump has started." came out as "The quantum drive is spooling." (live test 2026-11-03).
+    _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman)
+
+    async def run():
+        skill = _skill(wingman)
+        await skill.prepare()
+        skill._on_telemetry(make_event("jump_started", 1.0))
+        await until(lambda: wingman.said)
+        await skill.unload()
+
+    asyncio.run(run())
+    report = wingman.prompts[0][1].split("Report:")[1]
+    assert "under way" in report and "spool-up is over" in report
+
+
+def test_every_telemetry_report_names_the_user_and_keeps_its_values():
+    # Reports to "you" the speaker took as itself: "My left arm ...", "Laura, your Drake Clipper ...".
+    from services.sc_telemetry.events import BY_ID
+    from skills.sc_game_events import telemetry
+
+    assert set(telemetry.REPORTS) == set(BY_ID)
+    assert not [text for text in telemetry.REPORTS.values() if re.search(r"\b(pilot|you|your)\b", text, re.I)]
+    low = telemetry.report(make_event("health_low", 1.0, percent=22))
+    unknown = telemetry.report(SimpleNamespace(type="new_in_core", text="Core's own words.", data={}))
+    assert low == "The user's health is low: 22 percent." and unknown == "Core's own words."
+
+
+def test_log_reports_name_the_user_and_never_read_out_a_place_code():
+    from skills.sc_game_events.notifications import _TEMPLATES, NotificationPolicy
+
+    wordings = [wording for _, wording in _TEMPLATES.values()]
+    assert not [w for w in wordings if re.search(r"\b(player|observ\w*|you|your)\b", w, re.I)]
+    policy = NotificationPolicy(enabled_events=frozenset({"location_change", "objective_new"}))
+    for kind, data in (("location_change", {"location": "Stanton1b_ASD_Delve_Facility_002"}),
+                       ("objective_new", {"objective": "Leave Onyx Facility S1B2"})):
+        event = {"event_type": kind, "data": data, "environment": "LIVE", "generation": "1", "status": "observed"}
+        policy.offer(event, now=1.0, catching_up=False)
+    texts = [message["text"] for message in policy.flush(now=1.0)]
+    assert not [t for t in texts if "Stanton1b" in t]
+    objective = next(t for t in texts if "Leave Onyx Facility S1B2" in t)
+    assert "to do" in objective and "not done" in objective
 
 
 def test_a_moment_both_sources_see_is_said_once_from_the_picked_one(monkeypatch):
@@ -593,7 +642,7 @@ def test_switched_off_telemetry_stays_quiet(monkeypatch):
 
     asyncio.run(run())
     reports = " ".join(text for _, text in wingman.prompts)
-    assert "pilot is down" in reports and "shields" not in reports and "health" not in reports
+    assert "user is down" in reports and "shields" not in reports and "health" not in reports
 
 
 def test_body_needs_are_quiet_until_the_user_turns_them_on(monkeypatch):
@@ -639,3 +688,250 @@ def test_the_tool_answers_about_the_ship_and_the_pilot():
     _sources(wingman, telemetry=False, released=False)
     answer = asyncio.run(skill.star_citizen_status("pilot"))
     assert "telemetry" not in answer.lower() and "settings" not in answer
+
+
+def test_the_star_system_reads_as_a_system_not_a_ship():
+    # "Left: Upper Platform (Stanton)" became "exited the Stanton", and every later line flew the Stanton.
+    from skills.sc_game_events.main import ScGameEvents
+
+    left = ScGameEvents._overview(
+        {"location_name": "Upper Platform", "location_status": "departed", "system": "Stanton"}
+    )
+    only_system = ScGameEvents._overview({"system": "Stanton"})
+    assert "Left: Upper Platform, in the Stanton system" in left
+    assert "(Stanton)" not in left
+    assert "In the Stanton system" in only_system
+
+
+def test_on_foot_from_the_telemetry_beats_the_ship_the_log_still_holds(monkeypatch):
+    # The log kept "Aboard: Drake Clipper" all session, so lines talked about the Clipper while the user was
+    # on foot; the player's name in the situation became "Laura, your Drake Clipper ..." (live test 2026-11-03).
+    from skills.sc_game_events import main
+
+    _clocked(monkeypatch)
+    # Two angles: a line never repeats the last angle, so one alone would leave nothing to pick.
+    monkeypatch.setattr(main, "ANGLES", (main.LINK_ANGLE, "plain"))
+    wingman = FakeWingman()
+    _sources(wingman, state={"vehicle": None, "player": {"locomotion": "on_foot"}})
+    log_state = {"player_name": "Mallachi", "aboard_ship": True, "ship": "Drake Clipper",
+                 "location_name": "Lorville", "system": "Stanton"}
+    wingman.sc_gamelog.state = lambda: log_state
+
+    async def run():
+        skill = _skill(wingman)
+        skill._angle = "plain"
+        await skill.prepare()
+        skill._on_telemetry(make_event("health_low", 1.0, percent=22))
+        await until(lambda: wingman.said)
+        await skill.unload()
+
+    asyncio.run(run())
+    text = wingman.prompts[0][1]
+    assert "Now: The user is on foot, not in a ship." in text and "At: Lorville, in the Stanton system" in text
+    assert "Drake Clipper" not in text and "Mallachi" not in text
+
+
+def test_without_live_telemetry_the_log_keeps_the_ship():
+    from skills.sc_game_events import telemetry
+    from skills.sc_game_events.main import ScGameEvents
+
+    log_state = {"aboard_ship": True, "ship": "Drake Clipper"}
+    assert "Aboard: Drake Clipper" in ScGameEvents._situation(log_state)
+    assert telemetry.whereabouts(None) is None
+    aboard = {"vehicle": {"class_name": "DRAK_Clipper", "manufacturer": "Drake", "landed": True,
+                          "power": {"powerplants": True, "engines": False}, "lights": {"shld": "major_on"}},
+              "player": {}, "derived": {}}
+    where = telemetry.whereabouts(aboard)
+    assert where.startswith("The user is aboard the Clipper (Drake). Ship now: landed, power off: engines, ")
+    assert "shields down or recharging" in where
+    flying = {"vehicle": {"class_name": "DRAK_Clipper", "power": {"powerplants": True}, "lights": {}},
+              "player": {}, "derived": {"in_jump": True}}
+    assert "in a quantum jump, power all on, no warnings." in telemetry.whereabouts(flying)
+    seated = {"vehicle": None, "player": {"locomotion": "seated"}}
+    assert "not known" in telemetry.whereabouts(seated)
+
+
+def test_report_details_read_as_one_sentence_and_an_injury_keeps_its_severity():
+    from skills.sc_game_events.notifications import detail_for, report_text
+
+    # "The user arrived at: Lorville" read as a label to the small model.
+    assert report_text("The user arrived at", "Lorville") == "The user arrived at Lorville"
+    assert report_text("The user left their ship", "Drake Clipper") == "The user left their ship: Drake Clipper"
+    assert report_text("The user joined the universe", "") == "The user joined the universe"
+    injury = {"severity": "Minor", "body_part": "Left arm", "tier": 3}
+    assert detail_for("injury", injury) == "Minor injury, Left arm, tier 3 treatment"
+    code = {"location": "Stanton1b_ASD_Delve_Facility_002"}
+    assert detail_for("location_change", code) == ""  # Spoken: never the raw code.
+    assert detail_for("location_change", code, spoken=False) == "Stanton1b_ASD_Delve_Facility_002"
+
+
+def test_an_unresolved_place_code_is_never_spoken(monkeypatch):
+    _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman)
+
+    async def run():
+        skill = _skill(wingman)
+        await skill.prepare()
+        skill._on_event(_event("location_change", location="Stanton1b_ASD_Delve_Facility_002"))
+        await asyncio.sleep(0.3)
+        await skill.unload()
+
+    asyncio.run(run())
+    assert wingman.said == [] and wingman.prompts == []
+
+
+def test_a_telemetry_string_is_bounded_like_the_log_s():
+    from skills.sc_game_events import telemetry
+
+    event = make_event("vehicle_changed", 1.0, vehicle="<b>Cutter</b>" + "x" * 200)
+    text = telemetry.report(event)
+    assert "<" not in text and len(text) < 200
+
+
+def test_a_routine_event_that_comes_while_its_group_is_being_said_stays_quiet(monkeypatch):
+    # One login logs the session start and the login a second apart: two lines, nine seconds apart (2026-11-28).
+    _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman)
+    writing = []
+
+    async def run():
+        release = asyncio.Event()
+
+        async def slow(text, system="", preset=None):
+            wingman.prompts.append((system, text))
+            writing.append(text)
+            await release.wait()
+            return "Session started."
+
+        wingman.local_ai.generate = slow
+        skill = _skill(wingman, react_session=True, max_unanswered=0)
+        skill._on_event(_event("session_start", player_name="Mallachi"))
+        await until(lambda: writing)
+        skill._on_event(_event("user_login", player_name="Mallachi"))  # While the first line is written.
+        release.set()
+        await until(lambda: wingman.said)
+        await asyncio.sleep(0.3)
+        await skill.unload()
+
+    asyncio.run(run())
+    assert len(wingman.said) == 1
+    assert "Mallachi" not in wingman.prompts[0][1]  # The name made every line "Mallachi has ...".
+
+
+def test_the_arrival_leads_the_reports_whatever_came_first(monkeypatch):
+    # "Engines damaged; ... near Nyx-Pyro Jump Point": a standing warning took the line of the arrival.
+    clock = _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman)
+    wingman.audio.is_playing = True
+
+    async def run():
+        skill = _skill(wingman, react_location=True, max_unanswered=0)
+        skill._on_telemetry(make_event("engines_damaged", 1.0))
+        clock[0] += 1
+        skill._on_event(_event("jurisdiction_change", jurisdiction="UEE"))
+        clock[0] += 1
+        skill._on_event(_event("location_arrived", location_name="Nyx-Pyro Jump Point"))
+        wingman.audio.is_playing = False
+        await until(lambda: wingman.said)
+        await skill.unload()
+
+    asyncio.run(run())
+    report = wingman.prompts[0][1].split("Report:\n", 1)[1]
+    assert report.startswith("- The user arrived at Nyx-Pyro Jump Point")
+    assert "engines are damaged" in report and "UEE" in report
+    assert "first report" in wingman.prompts[0][0]  # The prompt says which one is the news.
+
+
+def test_a_standing_fault_is_said_once_per_ship_and_outside_air_not_from_the_seat(monkeypatch):
+    # Unrepaired engines were announced again after every jump; "atmosphere unsuitable" came from the cockpit.
+    clock = _clocked(monkeypatch)
+    wingman = FakeWingman()
+    ship = {"vehicle": {"name": "ANVL_Terrapin_Medic_1", "class_name": "ANVL_Terrapin_Medic"},
+            "player": {"locomotion": "seated"}, "derived": {}}
+    _sources(wingman, state=ship)
+
+    async def run():
+        skill = _skill(wingman, max_unanswered=0, react_telemetry_survival=True)
+        skill._on_telemetry(make_event("not_breathable", 1.0))
+        skill._on_telemetry(make_event("engines_damaged", 1.0))
+        await until(lambda: wingman.said)
+        clock[0] += 600  # Past every cooldown: after the jump the light comes back.
+        skill._on_telemetry(make_event("engines_damaged", 2.0))
+        await asyncio.sleep(0.3)
+        await skill.unload()
+
+    asyncio.run(run())
+    assert len(wingman.prompts) == 1
+    assert "engines are damaged" in wingman.prompts[0][1] and "breathable" not in wingman.prompts[0][1]
+
+
+def test_a_seat_without_ship_readouts_is_not_called_a_ground_vehicle():
+    # Live 2026-11-29: in the pilot seat of a Terrapin Medic, power on, the telemetry sent no ship for a moment
+    # and the Wingman told the user they were in a ground vehicle.
+    from skills.sc_game_events import telemetry
+
+    wingman = FakeWingman()
+    seated = {"vehicle": None, "player": {"locomotion": "seated"}, "derived": {}}
+    _sources(wingman, state=seated)
+    wingman.sc_gamelog.state = lambda: {"ship": "Anvil Terrapin Medic"}
+    skill = _skill(wingman)
+
+    answer = asyncio.run(skill.star_citizen_status("ship"))
+    assert "ground" not in answer.lower()
+    assert "Anvil Terrapin Medic" in answer and "no ship readouts" in answer
+    wingman.sc_gamelog.state = lambda: None
+    assert "ground" not in asyncio.run(skill.star_citizen_status("ship")).lower()
+    where = telemetry.whereabouts(seated)
+    assert "just sat down" not in where and "no ship readouts" in where
+
+
+def test_only_when_asked_says_nothing_and_still_answers(reader, tmp_path, monkeypatch):
+    # User, 2026-11-29: a switch from "send this to the Wingman" to "the Wingman uses it as reference".
+    log = write_game_log(tmp_path, FIRST, LOGIN)
+    wingman = FakeWingman()
+    answers = {}
+
+    async def run():
+        await reader.start(str(tmp_path / "game"))
+        wingman.sc_telemetry = SimpleNamespace(
+            released=True, available=True, answering=True, on=_subscribe, state=lambda: None,
+            status=SimpleNamespace(state=SimpleNamespace(value="live")),
+        )
+        skill = _skill(wingman, speak_about_events=False)
+        await skill.prepare()
+        await until(lambda: reader.state() is not None)
+        with log.open("a") as stream:
+            stream.write(ARMISTICE.replace("10:00:02", "10:05:00"))
+        skill._on_telemetry(make_event("shields_down", 1.0))
+        skill._on_telemetry(make_event("shields_down", 2.0))
+        await until(lambda: any(e.type == "armistice_zone" for e in wingman.sc_gamelog.recent(30)))
+        await asyncio.sleep(0.3)
+        answers["recent"] = await skill.star_citizen_status("recent_events")
+        await skill.unload()
+        await reader.stop()
+
+    asyncio.run(run())
+    assert wingman.said == [] and wingman.prompts == []
+    recent = answers["recent"].lower()
+    assert "armistice" in recent and recent.count("shields") == 1
+
+
+def test_the_latest_events_include_the_telemetry_when_speaking_too(monkeypatch):
+    _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman)
+    wingman.sc_gamelog.recent = lambda count: []
+
+    async def run():
+        skill = _skill(wingman, react_telemetry_combat=False)
+        skill._on_telemetry(make_event("locked_on", 1.0))
+        await asyncio.sleep(0.1)
+        answer = await skill.star_citizen_status("recent_events")
+        await skill.unload()
+        return answer
+
+    answer = asyncio.run(run())
+    assert wingman.said == [] and "weapons lock" in answer

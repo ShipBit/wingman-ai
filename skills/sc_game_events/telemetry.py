@@ -6,6 +6,8 @@ answers are kept small: they go into the conversation on every tool call (Wingma
 """
 from __future__ import annotations
 
+from skills.sc_game_events.notifications import _literal
+
 # Grouped by when a pilot wants to hear it, not by ship or pilot: the whole stream on at once floods the Wingman
 # (tester feedback, 2026-11-02), and a group is what most users switch.
 COMBAT = "telemetry_combat"
@@ -62,6 +64,111 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     # The telemetry sees going down and the respawn, both tested live.
     "source_down": (TELEMETRY, frozenset({"incapacitated"}), frozenset({"player_down"})),
 }
+REPORTS: dict[str, str] = {
+    # What the line is written from, instead of Core's short report. The small model rewrote "The quantum jump
+    # has started." as "Quantum drive spooling.", "Boost is nearly empty." as "Fuel reserves are critically low"
+    # and "The pilot is down." as "Life support has been patched" (live test 2026-11-03). So each report says
+    # what it is, and what it is not where a swap was seen. It names "the user": a report to "you" made the
+    # speaker take it as itself ("My left arm ...", "Laura, your Drake Clipper ...").
+    "powerplant_offline": "The user's ship: the powerplant just went offline.",
+    "powerplant_online": "The user's ship: the powerplant is back online.",
+    "engines_damaged": "The user's ship: the engines are damaged.",
+    "engines_offline": "The user's ship: the engines are switched off or offline.",
+    "shields_down": "The user's ship: the shields are down.",
+    "shields_restored": "The user's ship: the shields are back up.",
+    "weapons_unavailable": "The user's ship: the weapons have no power.",
+    "boost_depleted": "The user's ship: the boost reserve is nearly empty. This is boost, NOT fuel: fuel is fine.",
+    "hydrogen_low": "The user's ship: hydrogen fuel is low, {percent} percent.",
+    "landed": "The user's ship has landed.",
+    "took_off": "The user's ship took off.",
+    "gear_deployed": "The user's ship: the landing gear is down.",
+    "gear_retracted": "The user's ship: the landing gear is up.",
+    "quantum_mode_on": "The user's ship switched to quantum mode. No jump yet.",
+    "quantum_mode_off": "The user's ship left quantum mode.",
+    "jump_started": "The user is in quantum travel now: the jump is already under way, the spool-up is over.",
+    "jump_finished": "The user's quantum jump is over: they have arrived.",
+    "proximity_warning": "Collision warning: the user's ship is very close to something. A warning only, no hit.",
+    "vehicle_changed": "The user is now in {vehicle}.",
+    "under_fire": "The user's ship is taking hits.",
+    "locked_on": "Something has a weapons lock on the user's ship.",
+    "countermeasures_low": "The user's ship: {kind} countermeasures are running low, {count} left.",
+    "countermeasures_empty": "The user's ship: {kind} countermeasures are used up.",
+    "ground_vehicle_entered": "The user is now in {vehicle}.",
+    "health_low": "The user's health is low: {percent} percent.",
+    "player_down": "The user is down and needs help. They are NOT stable or healed.",
+    "respawned": "The user has respawned.",
+    "oxygen_low": "The user's oxygen is low: {percent} percent.",
+    "not_breathable": "The air around the user is not breathable. This is the outside air, not a ship system.",
+    "exhausted": "The user is out of breath.",
+    "hunger_low": "The user is getting hungry.",
+    "thirst_low": "The user is getting thirsty.",
+    "intoxicated": "The user is getting drunk.",
+    "uec_changed": "The user's wallet changed by {delta} aUEC, now {balance} aUEC.",
+}
+
+
+class _Unknown(dict):
+    def __missing__(self, key: str) -> str:
+        return "unknown"
+
+
+def report(event) -> str:
+    """The plain report for a telemetry event; Core's own text for an event this table doesn't know yet.
+    Strings in the event's data come from the game and are bounded like the log's (`_literal`)."""
+    wording = REPORTS.get(event.type)
+    if not wording:
+        return event.text
+    data = {k: _literal(v) if isinstance(v, str) else v for k, v in event.data.items()}
+    return wording.format_map(_Unknown(data))
+
+
+def ship_name(vehicle: dict) -> str:
+    """"Clipper (Drake)" from the class name DRAK_Clipper, as the status tool says it; bounded."""
+    name = _literal(vehicle.get("class_name") or "").replace("_", " ")
+    maker = _literal(vehicle.get("manufacturer") or "")
+    if maker and name.split(" ", 1)[0].upper() == name.split(" ", 1)[0]:
+        name = name.split(" ", 1)[1] if " " in name else name
+    return f"{name} ({maker})" if maker else name
+
+
+def ship_status(state: dict) -> str:
+    """One live sentence about the ship for every line, so the model has a current state to go by instead of
+    its own last lines: landed / flying / in a jump, power, warnings."""
+    vehicle, derived = state.get("vehicle") or {}, state.get("derived") or {}
+    if derived.get("in_jump"):
+        motion = "in a quantum jump"
+    else:
+        motion = "landed" if vehicle.get("landed") else "flying"
+    off = [flag.replace("_", " ") for flag, on in (vehicle.get("power") or {}).items()
+           if not on and flag != "gravity_generators"]
+    power = "power all on" if not off else "power off: " + ", ".join(off)
+    warnings = _warnings(vehicle.get("lights") or {})
+    return f"Ship now: {motion}, {power}, " + (", ".join(warnings) if warnings else "no warnings") + "."
+
+
+def whereabouts(state: dict | None) -> str | None:
+    """On foot or in which ship, as the telemetry sees it now; None when it can't tell.
+
+    The game log keeps the pilot aboard until they leave the ship's voice channel, which can take all session
+    ("Drake Clipper systems stable" while on foot, live test 2026-11-03), so the telemetry wins when it is live.
+    """
+    if not state:
+        return None
+    vehicle = state.get("vehicle")
+    locomotion = (state.get("player") or {}).get("locomotion")
+    if vehicle:
+        return f"The user is aboard the {ship_name(vehicle)}. {ship_status(state)}"
+    if locomotion == "on_foot":
+        return "The user is on foot, not in a ship."
+    if locomotion == "eva":
+        return "The user is floating in space in a suit (EVA), not in a ship."
+    if locomotion == "seated":
+        # A ship's frame arrives 6-9 s after sitting down, a ground vehicle never sends one, and a ship's can
+        # drop out mid-flight (2026-11-29).
+        return "The user is seated in a vehicle; there are no ship readouts right now, so which one is not known."
+    return None
+
+
 NOT_LIVE = {
     "waiting": "The game sends no telemetry: it is not running, or it was started before telemetry was switched on.",
     "game_without_telemetry": "Star Citizen runs without telemetry. Quit the RSI Launcher completely, tray icon "
@@ -105,12 +212,17 @@ def _warnings(lights: dict) -> list[str]:
             if (meaning := meanings.get(lights.get(light, "")))]
 
 
-def ship_summary(state: dict) -> str:
+def ship_summary(state: dict, log_ship: str = "") -> str:
+    """`log_ship`: the ship the game log last saw the user board, named when the telemetry sends none."""
     vehicle = state.get("vehicle")
     player = state.get("player") or {}
     if vehicle is None:
         if player.get("locomotion") == "seated":
-            return "Seated, but this vehicle sends no ship telemetry (ground vehicles don't)."
+            # Never guess the kind of vehicle from the gap: it also happens in a ship's pilot seat
+            # (Terrapin Medic, power on, 2026-11-29).
+            boarded = f" The game log last saw the pilot board: {log_ship}." if log_ship else ""
+            return ("Seated, but there are no ship readouts right now, so speed, power and warnings are "
+                    "unknown. Do NOT conclude which vehicle this is from that." + boarded)
         return "Not in a ship's seat, so there is no ship telemetry."
     instr, derived = vehicle["instruments"], state["derived"]
     name = vehicle["class_name"].replace("_", " ")

@@ -17,37 +17,43 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 
 # Category and wording belong to fixed code, never to a log/instruction template.
+# The wording is what the support model writes the spoken line from, so it says
+# what happened to "the user" in plain words and names the state: a small model
+# turned "Objective observed" into "files downloaded" and "Player location
+# reported" into "Player located at ..."; reports to "you" it took as itself
+# ("My left arm ...") (live tests 2026-11-03). It still never upgrades a request.
 _TEMPLATES = {
-    "user_login": ("session", "Player logged in"),
-    "session_start": ("session", "Session started for player"),
-    "join_pu": ("session", "Player joined the universe"),
-    "mission_accepted": ("mission", "Mission accepted"),
-    "mission_complete": ("mission", "Mission complete observed"),
-    "mission_failed": ("mission", "Mission failure observed"),
-    "mission_withdrawn": ("mission", "Mission withdrawal observed"),
-    "mission_objective_new": ("mission", "Mission objective observed"),
-    "objective_new": ("mission", "Objective observed"),
-    "objective_complete": ("mission", "Objective completion observed"),
-    "restricted_area": ("safety", "Player restricted-area status reported"),
-    "armistice_zone": ("safety", "Player armistice-zone status reported"),
-    "injury": ("health", "Player injury observed"),
-    "med_bed_heal": ("health", "Player received medical-bed healing"),
-    "location_arrived": ("location", "Player location reported"),
-    "location_departed": ("location", "Player departure reported from location"),
-    "location_change": ("location", "Player location code unresolved"),
-    "ship_entered": ("ship", "Player boarded ship"),
-    "ship_exited": ("ship", "Player left ship"),
-    "reward_earned": ("money", "Reward observed"),
-    "fined": ("money", "Fine observed"),
-    "money_sent": ("money", "Money transfer observed"),
-    "shop_buy": ("money", "Shop purchase observation"),
-    "shop_sell": ("money", "Shop sale observation"),
+    "user_login": ("session", "The user logged in (main menu, before joining the universe)"),
+    "session_start": ("session", "The user started Star Citizen (main menu, before joining the universe)"),
+    "join_pu": ("session", "The user joined the universe"),
+    "mission_accepted": ("mission", "The user accepted a mission"),
+    "mission_complete": ("mission", "The user completed a mission"),
+    "mission_failed": ("mission", "The user's mission failed"),
+    "mission_withdrawn": ("mission", "The user's mission was withdrawn"),
+    "mission_objective_new": ("mission", "New objective for the user, still to do, not done yet"),
+    "objective_new": ("mission", "New objective for the user, still to do, not done yet"),
+    "objective_complete": ("mission", "The user finished an objective"),
+    "restricted_area": ("safety", "Restricted area"),
+    "armistice_zone": ("safety", "Armistice zone"),
+    "injury": ("health", "The user is injured"),
+    "med_bed_heal": ("health", "A medical bed healed the user"),
+    "location_arrived": ("location", "The user arrived at"),
+    "location_departed": ("location", "The user left"),
+    "location_change": ("location", "The user moved to a place whose name is not known"),
+    "ship_entered": ("ship", "The user boarded"),
+    "ship_exited": ("ship", "The user left their ship"),
+    "reward_earned": ("money", "The user earned a reward"),
+    "fined": ("money", "The user was fined"),
+    "money_sent": ("money", "The user sent money to"),
+    "shop_buy": ("money", "The user's shop purchase"),
+    "shop_sell": ("money", "The user's shop sale"),
 }
 # Select details by their meaning, never by the first nonempty event field.
 # In particular, a player's name cannot supply a location, ship or injury.
 _DETAIL_FIELDS = {
-    "user_login": ("player_name",),
-    "session_start": ("player_name",),
+    # No name: with it every session line became "<name> has logged in".
+    "user_login": (),
+    "session_start": (),
     "join_pu": (),
     "mission_accepted": ("mission_name", "mission_id"),
     "mission_complete": ("mission_name", "mission_id"),
@@ -62,7 +68,8 @@ _DETAIL_FIELDS = {
     "med_bed_heal": ("body_part",),
     "location_arrived": ("location_name",),
     "location_departed": ("location_name",),
-    "location_change": ("location",),
+    # The raw code ("Stanton1b_ASD_Delve_Facility_002") was read out word for word.
+    "location_change": (),
     "ship_entered": ("ship_name",),
     "ship_exited": ("ship_name",),
     "reward_earned": ("mission_name",),
@@ -74,39 +81,39 @@ _DETAIL_FIELDS = {
 # User-facing observations supported by the reader but omitted from the first
 # replacement notification panel. Wording never upgrades a request to success.
 _ADDITIONAL = {
-    "contract_shared": ("mission", "Contract shared", ("mission_name",)),
-    "contract_available": ("mission", "Contract available", ("mission_name",)),
-    "objective_withdrawn": ("mission", "Objective withdrawn", ("objective",)),
-    "quantum_route_set": ("location", "Quantum route set", ()),
-    "quantum_calibration_started": ("location", "Quantum calibration started", ("player",)),
-    "quantum_calibration_complete": ("location", "Quantum calibration complete", ()),
-    "qt_calibration_complete_group": ("location", "Party member quantum calibration complete", ("player",)),
-    "qt_arrived": ("location", "Quantum-drive arrival observed", ("entity_class",)),
-    "hangar_ready": ("ship", "Hangar ready notification observed", ()),
-    "hangar_queue": ("ship", "Hangar queue notification observed", ()),
-    "entered_monitored_space": ("safety", "Player entered monitored space", ()),
-    "exited_monitored_space": ("safety", "Player left monitored space", ()),
-    "monitored_space_down": ("safety", "Monitored space offline notification observed", ()),
-    "monitored_space_restored": ("safety", "Monitored space restored notification observed", ()),
-    "jurisdiction_change": ("safety", "Jurisdiction reported", ("jurisdiction",)),
-    "emergency_services": ("health", "Emergency services en route notification observed", ()),
-    "bleeding": ("health", "Player bleeding observed", ()),
-    "incapacitated": ("health", "Player incapacitation observed", ()),
-    "fuel_low": ("ship", "Low fuel warning observed", ()),
-    "crimestat_increased": ("safety", "CrimeStat increase observed", ()),
-    "vehicle_impounded": ("ship", "Vehicle impounded notification observed", ("vehicle",)),
-    "party_invite": ("session", "Party invitation received", ("from_player",)),
-    "incoming_call": ("session", "Incoming call", ("caller",)),
-    "party_member_joined": ("session", "Party member joined", ("player",)),
-    "party_left": ("session", "Player left party", ()),
-    "journal_entry": ("session", "Journal entry added", ("subject",)),
-    "refinery_complete": ("money", "Refinery work-order notification observed", ("location",)),
-    "refinery_submitted": ("money", "Refinery submission requested", ()),
-    "transaction_complete": ("money", "Transaction completion notification observed", ()),
-    "blueprint_received": ("money", "Blueprint received notification observed", ("blueprint_name",)),
-    "fatal_collision": ("ship", "Fatal vehicle collision observed", ("vehicle",)),
-    "insurance_claim": ("ship", "Insurance claim requested", ()),
-    "insurance_claim_complete": ("ship", "Insurance claim result observed", ("result",)),
+    "contract_shared": ("mission", "A contract was shared with the user", ("mission_name",)),
+    "contract_available": ("mission", "A contract is available", ("mission_name",)),
+    "objective_withdrawn": ("mission", "Objective withdrawn, no longer needed", ("objective",)),
+    "quantum_route_set": ("location", "Quantum route set; no jump yet", ()),
+    "quantum_calibration_started": ("location", "Quantum drive calibration started; no jump yet", ("player",)),
+    "quantum_calibration_complete": ("location", "Quantum drive calibrated and ready; no jump yet", ()),
+    "qt_calibration_complete_group": ("location", "A party member's quantum drive is ready", ("player",)),
+    "qt_arrived": ("location", "The user arrived from a quantum jump", ("entity_class",)),
+    "hangar_ready": ("ship", "The user's hangar is ready", ()),
+    "hangar_queue": ("ship", "The user is waiting in the queue for a hangar", ()),
+    "entered_monitored_space": ("safety", "The user entered monitored space", ()),
+    "exited_monitored_space": ("safety", "The user left monitored space", ()),
+    "monitored_space_down": ("safety", "Monitored space is offline here", ()),
+    "monitored_space_restored": ("safety", "Monitored space is back online here", ()),
+    "jurisdiction_change": ("safety", "The user entered the jurisdiction of", ("jurisdiction",)),
+    "emergency_services": ("health", "Emergency services are on their way to the user", ()),
+    "bleeding": ("health", "The user is bleeding", ()),
+    "incapacitated": ("health", "The user is down and needs help, not dead yet", ()),
+    "fuel_low": ("ship", "The game warns that the user's ship is low on fuel", ()),
+    "crimestat_increased": ("safety", "The user's CrimeStat went up", ()),
+    "vehicle_impounded": ("ship", "The user's vehicle was impounded", ("vehicle",)),
+    "party_invite": ("session", "The user got a party invitation from", ("from_player",)),
+    "incoming_call": ("session", "Incoming call from", ("caller",)),
+    "party_member_joined": ("session", "A party member joined", ("player",)),
+    "party_left": ("session", "The user left the party", ()),
+    "journal_entry": ("session", "New journal entry", ("subject",)),
+    "refinery_complete": ("money", "Refinery work-order update at", ("location",)),
+    "refinery_submitted": ("money", "Refinery job submitted (requested, not confirmed)", ()),
+    "transaction_complete": ("money", "A transaction completed", ()),
+    "blueprint_received": ("money", "The user received a blueprint", ("blueprint_name",)),
+    "fatal_collision": ("ship", "A vehicle was destroyed in a collision", ("vehicle",)),
+    "insurance_claim": ("ship", "Insurance claim filed (requested, not confirmed)", ()),
+    "insurance_claim_complete": ("ship", "Insurance claim result", ("result",)),
     "cargo_transfer": ("money", "Cargo transfer requested", ()),
     "commodity_buy": ("money", "Commodity purchase requested", ("item_name",)),
     "commodity_sell": ("money", "Commodity sale requested", ("item_name",)),
@@ -205,6 +212,33 @@ _COUNTERS = (
     "delivery_failed",
     "clock_resets",
 )
+
+
+_PREPOSITIONS = frozenset({"at", "to", "from", "of", "left", "boarded"})
+
+
+def detail_for(kind: str, data: dict, *, spoken: bool = True) -> str:
+    """The detail after the wording. An injury keeps its severity and tier (a
+    bare body part made the model invent "critical failure"); the unresolved
+    place code goes to the status tool only (spoken, it was read out word for
+    word, live test 2026-11-03)."""
+    if kind == "injury":
+        severity, part, tier = (_literal(data.get(f)) for f in ("severity", "body_part", "tier"))
+        text = f"{severity} injury" if severity else "injury"
+        text += f", {part}" if part else ""
+        return text + (f", tier {tier} treatment" if tier else "")
+    if kind == "location_change":
+        return "" if spoken else _literal(data.get("location"))
+    return next((value for field in _DETAIL_FIELDS[kind] if (value := _literal(data.get(field)))), "")
+
+
+def report_text(wording: str, detail: str) -> str:
+    """"The user arrived at" + "Lorville" as one sentence: a ": " after the
+    preposition read as a label to the small model."""
+    if not detail:
+        return wording
+    joiner = " " if wording.rsplit(" ", 1)[-1] in _PREPOSITIONS else ": "
+    return wording + joiner + detail
 
 
 def _literal(value, limit=128):
@@ -422,15 +456,7 @@ class NotificationPolicy:
         if len(episodes) >= self.max_keys:
             episodes.popitem(last=False)
             self._counts["key_evicted"] += 1
-        detail = next(
-            (
-                value
-                for field in _DETAIL_FIELDS[kind]
-                if (value := _literal(data.get(field)))
-            ),
-            "",
-        )
-        text = wording + (": " + detail if detail else "")
+        text = report_text(wording, detail_for(kind, data))
         if kind in _AMOUNT_EVENTS:
             amount = event.get("amount_auec")
             known = (
