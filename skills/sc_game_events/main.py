@@ -169,6 +169,8 @@ class ScGameEvents(Skill):
         and whether they lead (LEAD_EVENTS)."""
         self._told_for_ship: dict[str, str] = {}
         """ONCE_PER_SHIP events and the ship they were last said for."""
+        self._telling: dict[str, tuple[str, str]] = {}
+        """Queued ONCE_PER_SHIP reports with their event and ship: told only once said."""
         self._said_at: dict[str, float] = {}
         self._routine_spoken: dict[str, float] = {}
         """When each routine group was last spoken about."""
@@ -333,6 +335,8 @@ class ScGameEvents(Skill):
         a fight), and the routine pacing for what comes on every flight."""
         now = _now()
         self._keep_telemetry(event, now)
+        if event.type == "took_off":
+            self._forget_repaired()
         if not self._speaks() or event.type not in self._enabled_telemetry():
             return
         offered = self._telemetry_offered.get(event.type)
@@ -348,7 +352,10 @@ class ScGameEvents(Skill):
             # A newer Core: its own wording ("The pilot ...") until the table knows the event.
             self._unknown_telemetry.add(event.type)
             self.log.warning(f"Telemetry event without a report of its own: {event.type}", server_only=True)
-        self._queue([telemetry.report(event)], group, now, lead=event.type in LEAD_EVENTS)
+        text = telemetry.report(event)
+        if event.type in ONCE_PER_SHIP and (ship := self._ship_key()):
+            self._telling[text] = (event.type, ship)
+        self._queue([text], group, now, lead=event.type in LEAD_EVENTS)
 
     def _keep_telemetry(self, event, now: float) -> None:
         """For the status tool, whatever the switches say; once per cooldown,
@@ -365,17 +372,31 @@ class ScGameEvents(Skill):
         the telemetry both are said as before."""
         if event_type not in ONCE_PER_SHIP and event_type not in SEALED_IN_SHIP:
             return True
-        source = self.wingman.sc_telemetry
-        vehicle = ((source.state() if source.available else None) or {}).get("vehicle")
-        if not vehicle:
+        if not self._vehicle():
             return True
         if event_type in SEALED_IN_SHIP:
             return False
-        ship = str(vehicle.get("name") or vehicle.get("class_name") or "")
-        if self._told_for_ship.get(event_type) == ship:
-            return False
-        self._told_for_ship[event_type] = ship
-        return True
+        return self._told_for_ship.get(event_type) != self._ship_key()
+
+    def _vehicle(self) -> dict | None:
+        source = self.wingman.sc_telemetry
+        return ((source.state() if source.available else None) or {}).get("vehicle")
+
+    def _ship_key(self) -> str:
+        vehicle = self._vehicle() or {}
+        return str(vehicle.get("name") or vehicle.get("class_name") or "")
+
+    def _forget_repaired(self) -> None:
+        """Taking off with the engine light out: the engines were repaired, so
+        new damage on this ship is news again. Only at take-off, never around a
+        jump, where the light goes out and comes back by itself."""
+        vehicle = self._vehicle()
+        if not vehicle or (vehicle.get("lights") or {}).get("thr") == "minor_on":
+            return
+        if not (vehicle.get("power") or {}).get("powerplants"):
+            return  # Dark ship, dark lights: says nothing about the engines.
+        if self._told_for_ship.get("engines_damaged") == self._ship_key():
+            del self._told_for_ship["engines_damaged"]
 
     def _queue(self, reports: list[str], group: str | None, now: float, lead: bool = False) -> None:
         self._waiting = (self._waiting + [(now, r, group, lead) for r in reports])[-MAX_WAITING:]
@@ -445,6 +466,8 @@ class ScGameEvents(Skill):
             self._unanswered += 1
             for report in reports:
                 self._said_at[report] = now
+                if told := self._telling.pop(report, None):
+                    self._told_for_ship[told[0]] = told[1]
             for group in groups:
                 self._routine_spoken[group] = now
             self._recent_lines.append(line)

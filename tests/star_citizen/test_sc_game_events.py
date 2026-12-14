@@ -868,6 +868,72 @@ def test_a_standing_fault_is_said_once_per_ship_and_outside_air_not_from_the_sea
     assert "engines are damaged" in wingman.prompts[0][1] and "breathable" not in wingman.prompts[0][1]
 
 
+def _damaged_ship():
+    return {"vehicle": {"name": "ANVL_Terrapin_Medic_1", "class_name": "ANVL_Terrapin_Medic",
+                        "lights": {"thr": "minor_on"}, "power": {"powerplants": True}},
+            "player": {"locomotion": "seated"}, "derived": {}}
+
+
+def test_a_standing_fault_that_was_never_said_is_offered_again(monkeypatch):
+    # Marked as told when it was queued, a fault whose line was dropped stayed silent for the whole ship.
+    clock = _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman, state=_damaged_ship())
+    lines = ["", "Engines are hurting."]
+
+    async def generate(text, system="", preset=None):
+        wingman.prompts.append((system, text))
+        return lines.pop(0)
+
+    wingman.local_ai.generate = wingman.ai.generate = generate
+
+    async def run():
+        skill = _skill(wingman, max_unanswered=0)
+        skill._on_telemetry(make_event("engines_damaged", 1.0))
+        await until(lambda: wingman.prompts)
+        await asyncio.sleep(0.1)
+        assert wingman.said == []  # No line came back: nothing was said.
+        clock[0] += 600
+        skill._on_telemetry(make_event("engines_damaged", 2.0))
+        await until(lambda: wingman.said)
+        await skill.unload()
+
+    asyncio.run(run())
+    assert wingman.said == ["Engines are hurting."]
+
+
+def test_a_repaired_fault_on_the_same_ship_is_said_again(monkeypatch):
+    clock = _clocked(monkeypatch)
+    wingman = FakeWingman()
+    ship = _damaged_ship()
+    _sources(wingman, state=ship)
+
+    async def run():
+        skill = _skill(wingman, max_unanswered=0)
+        skill._on_telemetry(make_event("engines_damaged", 1.0))
+        await until(lambda: len(wingman.said) == 1)
+        ship["vehicle"]["lights"]["thr"] = "off"  # Repaired on the pad.
+        clock[0] += 600
+        skill._on_telemetry(make_event("took_off", 2.0))
+        await asyncio.sleep(0.1)
+        ship["vehicle"]["lights"]["thr"] = "minor_on"
+        clock[0] += 600
+        skill._on_telemetry(make_event("engines_damaged", 3.0))
+        await until(lambda: sum("engines are damaged" in text for _, text in wingman.prompts) == 2)
+        await skill.unload()
+
+    asyncio.run(run())
+
+
+def test_a_report_without_its_detail_does_not_end_in_a_preposition():
+    from skills.sc_game_events.notifications import report_text
+
+    assert report_text("The user sent money to", "") == "The user sent money"
+    assert report_text("The user arrived at", "") == "The user arrived"
+    assert report_text("The user boarded", "") == "The user boarded a ship"
+    assert report_text("The user left", "") == "The user left"
+
+
 def test_a_seat_without_ship_readouts_is_not_called_a_ground_vehicle():
     # Live 2026-11-29: in the pilot seat of a Terrapin Medic, power on, the telemetry sent no ship for a moment
     # and the Wingman told the user they were in a ground vehicle.

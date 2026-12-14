@@ -215,6 +215,8 @@ _COUNTERS = (
 
 
 _PREPOSITIONS = frozenset({"at", "to", "from", "of", "left", "boarded"})
+_WITHOUT_DETAIL = {"at": "", "to": "", "from": "", "of": "", "boarded": "boarded a ship"}
+"""How a wording that waits for its detail ends when the event has none."""
 
 
 def detail_for(kind: str, data: dict, *, spoken: bool = True) -> str:
@@ -236,6 +238,9 @@ def report_text(wording: str, detail: str) -> str:
     """"The user arrived at" + "Lorville" as one sentence: a ": " after the
     preposition read as a label to the small model."""
     if not detail:
+        head, _, last = wording.rpartition(" ")
+        if last in _WITHOUT_DETAIL:
+            return " ".join(part for part in (head, _WITHOUT_DETAIL[last]) if part)
         return wording
     joiner = " " if wording.rsplit(" ", 1)[-1] in _PREPOSITIONS else ": "
     return wording + joiner + detail
