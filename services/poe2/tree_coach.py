@@ -10,8 +10,9 @@ Three inputs:
   plus the points the player confirms or takes back;
 - the character level for the points there are (level - 1 plus the quest
   points the player set; nothing else): Client.txt's level-up of the same
-  character (the imported one's name, else the guide's class), else the
-  imported character's level.
+  character (the active character's name; without characters the imported
+  one's name, else the guide's class), else the imported character's level,
+  else the active character's.
 
 The class and ascendancy come from the guide first, then the imported
 character; Client.txt only fills gaps.
@@ -221,11 +222,14 @@ class TreeCoach:
         send: Callable[[Poe2TreeState], None] = lambda state: None,
         tree: Callable[[], PassiveTree] = None,
         transport=None,
+        character: Callable[[], Any] = lambda: None,
     ):
         """`build()` gives the loaded BuildProfile or None, `levels()` each
         character's last level-up in Client.txt as (name, class, level), the
         latest first, `send(state)` tells the client and skills that the
-        current tree changed."""
+        current tree changed, `character()` the active character
+        (characters.CoachCharacter) or None. `storage.tree()` and
+        `storage.save_tree()` are the active character's tree."""
         from services.poe2 import passive_tree
 
         self.storage = storage
@@ -234,6 +238,7 @@ class TreeCoach:
         self._send = send
         self._tree = tree or passive_tree.bundled
         self._transport = transport
+        self._character = character
         self._lock = threading.Lock()
         self._state: dict = storage.tree() or {}
         self._suggested: list[int] = []
@@ -241,6 +246,12 @@ class TreeCoach:
     @property
     def tree(self) -> PassiveTree:
         return self._tree()
+
+    def reload(self) -> None:
+        """Another character is active: its tree, nothing named to confirm."""
+        state = self.storage.tree() or {}
+        with self._lock:
+            self._state, self._suggested = state, []
 
     # --- state ------------------------------------------------------------------
 
@@ -269,6 +280,11 @@ class TreeCoach:
         without a guide, the latest). None when Client.txt has none of it."""
         tree = self.tree
         entries = [e for e in self._levels() or [] if e and e[0]]
+        active = self._character()
+        if active is not None:
+            # The active character's own level-ups only.
+            key = active.name.casefold()
+            return next((e for e in entries if e[0].casefold() == key), None)
         name = state.get("character_name")
         if name:
             return next((e for e in entries if e[0].casefold() == str(name).casefold()), None)
@@ -291,12 +307,18 @@ class TreeCoach:
         entry = self._log_entry(state)
         log_class = entry[1] if entry else None
         build = self._build()
+        active = self._character()
         cls = (
             self._guide_class()
             or tree.class_of(state.get("ascendancy") or state.get("class_name"))
+            or tree.class_of(active.ascendancy or active.class_name if active else None)
             or tree.class_of(log_class)
         )
-        for name in (build.ascendancy if build is not None else None, state.get("ascendancy"), log_class):
+        names = (
+            build.ascendancy if build is not None else None, state.get("ascendancy"),
+            active.ascendancy if active else None, log_class,
+        )  # fmt: skip
+        for name in names:
             found = tree.ascendancy_name(name)
             if found and tree.class_of(found) == cls:
                 return cls, found
@@ -320,6 +342,9 @@ class TreeCoach:
             source = "client_log"
         else:
             level, source = state.get("level"), "import"
+            active = self._character()
+            if not level and active is not None and active.level:
+                level, source = active.level, active.level_source or "import"
         note = None
         if not level:
             level, source = None, None

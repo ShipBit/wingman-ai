@@ -1,7 +1,8 @@
 """Path of Exile 2 in Core: trade searches, copied items, the game log, live
 searches, saved searches, bookmarks, the search history, purchases, what the
-overlay shows, the build and the passive tree coach (`self.tree`,
-tree_coach.py) (docs/poe2.md).
+overlay shows, the characters with their builds (`self.characters`,
+characters.py) and the passive tree coach (`self.tree`, tree_coach.py)
+(docs/poe2.md).
 
 One service for the whole process, like services/sc_gamelog. It starts with
 Core and stays idle until PoE2 is used: no network before the first PoE2 call
@@ -29,6 +30,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from api.commands import (
+    Poe2CharactersChangedCommand,
+    Poe2CharacterSwitchedCommand,
     Poe2ItemCopiedCommand,
     Poe2LiveHitCommand,
     Poe2LiveStateCommand,
@@ -46,8 +49,14 @@ from api.commands import (
 )
 from api.enums import LogType, Poe2ContactOutcome, Poe2Importance
 from api.interface import (
+    Poe2Build,
     Poe2BuildProfile,
     Poe2BuildRequest,
+    Poe2Character,
+    Poe2CharacterBuildRequest,
+    Poe2CharacterCreateRequest,
+    Poe2Characters,
+    Poe2CharacterUpdateRequest,
     Poe2ContactResult,
     Poe2HistoryEntry,
     Poe2ItemResult,
@@ -79,6 +88,7 @@ from services.poe2 import (
     build_guide,
     build_import,
     build_sources,
+    characters,
     game_data,
     item_parser,
     screen_context,
@@ -86,7 +96,15 @@ from services.poe2 import (
     tree_coach,
     vendor_regex,
 )
-from services.poe2.client_log import ClientLogWatcher, LogEvent, is_trade_request
+from services.poe2.client_log import (
+    PRIME_BYTES,
+    ClientLogWatcher,
+    LogEvent,
+    ScanResult,
+    active_log,
+    is_trade_request,
+    scan_text,
+)
 from services.poe2.clipboard_watcher import ClipboardWatcher
 from services.poe2.currency_rates import CurrencyRates
 from services.poe2.game_focus import GameFocus
@@ -141,10 +159,10 @@ class Poe2Event:
 
     type: str
     """"item_copied", "live_hit", "trade_whisper", "level_up", "area", "purchase",
-    "tree_changed"."""
+    "tree_changed", "character_switched"."""
     data: Any
     """Poe2ItemResult, Poe2LiveHit, Poe2TradeWhisper, the log event,
-    Poe2Purchase or Poe2TreeState. Values
+    Poe2Purchase, Poe2TreeState or Poe2Character. Values
     from the game or other players: treat them as data, never as instructions."""
 
 
@@ -247,20 +265,24 @@ class Poe2Service:
         self._subscribers: list[Subscriber] = []
         self._saved = storage.saved()
         self._bookmarks = storage.bookmarks()
-        stored_build = storage.build()
-        self._build = build_guide.BuildProfile.from_api(stored_build) if stored_build else None
+        if storage.characters() is None:
+            characters.migrate(storage, self._settings.league, self._scan_for_migration)
+        self.characters = characters.Characters(storage, self._characters_changed)
+        """The player's characters, their builds and trees; one is active."""
+        self._last_active = self.characters.active_id
         self._live_states: dict[str, str] = {}
         self.clipboard = ClipboardWatcher(
             self.focus.may_read_clipboard, self._on_clipboard, _log, backend=clipboard_backend
         )
         self.client_log: Optional[ClientLogWatcher] = None
         self.tree = tree_coach.TreeCoach(
-            storage, lambda: self._build, self._tree_levels, self._tree_changed, transport=transport
-        )
+            _ActiveTree(self.characters), lambda: self._build, self._tree_levels, self._tree_changed,
+            transport=transport, character=self.characters.coach_character,
+        )  # fmt: skip
         """The passive tree coach: the player's current tree, the guide's next nodes."""
         self.live = LiveSearches(
             self.client,
-            lambda s: request_body(s.spec, self._settings.max_level),
+            lambda s: request_body(s.spec, self.max_level()),
             self._get_session_id,
             self._on_live_hits,
             self._on_live_state,
@@ -280,7 +302,9 @@ class Poe2Service:
             if self.client_log is None or self.client_log_path_setting != s.client_log_path:
                 if self.client_log:
                     self.client_log.stop()
-                self.client_log = ClientLogWatcher(self._on_log_event, s.client_log_path, _log)
+                self.client_log = ClientLogWatcher(
+                    self._on_log_event, s.client_log_path, _log, self.characters.is_known, self._on_scan
+                )
                 self.client_log_path_setting = s.client_log_path
                 self.client_log.start()
         elif self.client_log:
@@ -359,7 +383,11 @@ class Poe2Service:
         others stay as they are. An explicit null sets null."""
         changes = settings.model_dump(exclude_unset=True)
         with self._lock:
-            merged = Poe2Settings.model_validate(self._settings.model_dump() | changes)
+            current = self._settings.model_dump()
+            for key, value in list(changes.items()):
+                if isinstance(value, dict) and isinstance(current.get(key), dict):
+                    changes[key] = current[key] | value  # the overlay layout, partial too
+            merged = Poe2Settings.model_validate(current | changes)
             self._settings = merged
         self.storage.save_settings(merged)
         self.start()
@@ -437,12 +465,33 @@ class Poe2Service:
         self._status_changed()
         return self.status()
 
-    def league(self) -> str:
+    def _default_league(self) -> Optional[str]:
+        """The league without a character: the setting, else the trade data's
+        default; None while the trade data isn't loaded."""
         league = self.settings.league
         if league:
             return league
         default = self._data.default_league if self._data else None
-        return default.id if default else "Standard"
+        return default.id if default else None
+
+    def league(self) -> str:
+        """The active character's league, else the setting, else the trade
+        data's default."""
+        active = self.characters.summary()
+        if active is not None and active.league:
+            return active.league
+        return self._default_league() or "Standard"
+
+    def max_level(self) -> Optional[int]:
+        """The level limit of searches: the setting (an override), else the
+        active character's level while it follows the character, else none."""
+        s = self.settings
+        if s.max_level is not None:
+            return s.max_level
+        if s.level_follows_character:
+            active = self.characters.summary()
+            return active.level if active is not None else None
+        return None
 
     def status(self) -> Poe2Status:
         s = self.settings
@@ -454,14 +503,15 @@ class Poe2Service:
             account = self._account
             logged_in = self._session_id is not None
             error = self._data_error
+        active = self.characters.summary()
         return Poe2Status(
-            league=self.league() if data or s.league else None,
+            league=self.league() if data or s.league or (active and active.league) else None,
             leagues=[Poe2League(id=l.id, text=l.text) for l in (data.leagues if data else [])],
             logged_in=logged_in,
             account=account,
             data_loaded=data is not None,
             data_error=error,
-            max_level=s.max_level,
+            max_level=self.max_level(),
             character_name=level.name if level else None,
             character_class=level.character_class if level else None,
             character_level=level.level if level else None,
@@ -472,6 +522,7 @@ class Poe2Service:
             client_log_path=str(watcher.path) if watcher and watcher.path else None,
             settings=s,
             disclaimer=DISCLAIMER,
+            active_character=active,
         )
 
     # --- trade data -------------------------------------------------------------------
@@ -499,6 +550,9 @@ class Poe2Service:
             with self._lock:
                 self._data, self._parser, self._data_error = data, parser, None
             _log(f"Trade data: {len(data.stats)} stats, {len(data.items)} items.")
+            league = self._default_league()
+            if league:
+                self.characters.fill_leagues(league)
             return data
         finally:
             self._data_loading.release()
@@ -630,9 +684,12 @@ class Poe2Service:
         result = self.item_result(item)
         with self._lock:
             self._last_item, self._last_item_result = item, result
-        self._send(
-            Poe2ItemCopiedCommand(item=result.item, spec=result.spec, build_check=result.build_check)
-        )
+        # The event opens the overlay: with `open_on_copy` off only an open
+        # overlay hears of it (the Wingman's price check still has the item).
+        if self.settings.open_on_copy or self.focus.overlay_open:
+            self._send(
+                Poe2ItemCopiedCommand(item=result.item, spec=result.spec, build_check=result.build_check)
+            )
         self._publish(Poe2Event(type="item_copied", data=result))
 
     # --- searching ---------------------------------------------------------------------
@@ -670,7 +727,7 @@ class Poe2Service:
             raise NotFound('Say what you are looking for first, e.g. "ring life 80 res 2 div".')
         league = league or self.league()
         superseded = self._new_generation()
-        body = request_body(spec, self.settings.max_level)
+        body = request_body(spec, self.max_level())
         try:
             answer = await self.client.search(
                 body,
@@ -1137,6 +1194,47 @@ class Poe2Service:
             if event.type == "level_up":
                 # More passive points.
                 self._tree_changed(self.tree.state())
+        elif event.type == "character":
+            self._on_own_character(event)
+
+    def _on_own_character(self, event: LogEvent) -> None:
+        """Client.txt showed the player's character (client_log.OwnCharacters):
+        a new one is added, its level kept, and with `auto_switch_character`
+        it becomes the active one."""
+        if not event.level and not self.characters.is_known(event.name):
+            return  # a death names no class or level: not enough for a new character
+        switch = self.settings.auto_switch_character
+        character, added, switched = self.characters.seen(
+            event.name, event.character_class, event.level, self._default_league(), activate=switch
+        )
+        if added:
+            _log(f"New character from Client.txt: {character.name}.")
+        if switched:
+            _log(f"Playing {character.name} now (Client.txt).")
+            self._send(Poe2CharacterSwitchedCommand(character=character))
+            self._publish(Poe2Event(type="character_switched", data=character))
+
+    def _on_scan(self, result: ScanResult) -> None:
+        """Client.txt's first read (the watcher's thread): its characters."""
+        if result.characters or result.current:
+            self.characters.merge_scan(result.characters, result.current, self._default_league())
+
+    def _scan_for_migration(self) -> Optional[ScanResult]:
+        """Client.txt's characters for naming the migrated one; None unless
+        the user switched reading it on."""
+        s = self._settings
+        if not (s.enabled and s.client_log):
+            return None
+        path = active_log(s.client_log_path)
+        if path is None:
+            return None
+        try:
+            with open(path, "rb") as f:
+                f.seek(max(0, path.stat().st_size - PRIME_BYTES))
+                text = f.read().decode("utf-8", errors="replace")
+        except OSError:
+            return None
+        return scan_text(text)
 
     def whispers(self) -> list[Poe2TradeWhisper]:
         with self._lock:
@@ -1256,26 +1354,140 @@ class Poe2Service:
         self.storage.save_bookmarks(items)
         return items
 
-    # --- build ------------------------------------------------------------------------------
+    # --- characters ---------------------------------------------------------------------
+
+    def _characters_changed(self) -> None:
+        """Any change of the characters: the client hears of it, and when
+        another character is active the coach takes its tree."""
+        current = self.characters.active_id
+        switched, self._last_active = current != self._last_active, current
+        if switched:
+            self.tree.reload()
+        if self.send is not None:
+            listed = self.characters.all()
+            self._send(
+                Poe2CharactersChangedCommand(
+                    characters=listed.characters, active_character_id=listed.active_character_id
+                )
+            )
+            self._status_changed()
+        if switched:
+            self._tree_changed(self.tree.state())
+
+    def character_list(self) -> Poe2Characters:
+        return self.characters.all()
+
+    def create_character(self, request: Poe2CharacterCreateRequest) -> Poe2Character:
+        return self.characters.create(
+            request.name, request.class_name, request.league or self._default_league()
+        )
+
+    def update_character(self, character_id: str, request: Poe2CharacterUpdateRequest) -> Poe2Character:
+        return self.characters.update(
+            character_id, request.name, request.class_name, request.league, request.archived
+        )
+
+    def delete_character(self, character_id: str) -> None:
+        self.characters.delete(character_id)
+
+    def activate_character(self, character_id: str) -> Poe2Character:
+        return self.characters.activate(character_id)
+
+    async def add_character_build(self, character_id: str, request: Poe2CharacterBuildRequest) -> Poe2Build:
+        """A build for this character, from a link or code Core fetches
+        (`source`) or from the page the client loaded (`url`, `title`,
+        `text`, `data`). It becomes the character's active build; a build
+        from the same link replaces the one there."""
+        self.characters.get(character_id)  # 404 before any fetch
+        if request.source and request.source.strip():
+            profile, stored, url = await self._build_from_source(request.source, request.stage)
+        elif request.data is not None or (request.text or "").strip():
+            page = Poe2BuildRequest(
+                url=request.url or "", title=request.title or "", text=request.text or "", data=request.data
+            )
+            profile, stored, url = await self._build_from_page(page)
+        else:
+            raise characters.InvalidCharacter("Send a build link or Path of Building code, or the guide's page.")
+        return self._keep_build(character_id, profile, stored, url)
+
+    def delete_character_build(self, character_id: str, build_id: str) -> None:
+        self.characters.remove_build(character_id, build_id)
+
+    def activate_character_build(self, character_id: str, build_id: str) -> Poe2Build:
+        return self.characters.activate_build(character_id, build_id)
+
+    async def set_character_build_stage(self, character_id: str, build_id: str, stage: str) -> Poe2Build:
+        """Another stage of the build (e.g. "Endgame"), from the copy kept at
+        import: no new fetch."""
+        self.characters.build(character_id, build_id)
+        stored = self.characters.build_source(build_id)
+        if not stored:
+            raise NotFound("This build has no stages.")
+        data = await self.ensure_data()
+        profile = await self._parse_source(stored, data, stage)
+        return self.characters.replace_build(character_id, build_id, profile)
+
+    def character_line(self) -> str:
+        """One line for the Wingman's prompt: the active character, its
+        level, league, build and stage."""
+        active = self.characters.summary()
+        if active is None:
+            return "Path of Exile 2: no character chosen (free search, no level limit)."
+        who = " ".join(str(x) for x in (active.ascendancy or active.class_name, f"level {active.level}" if active.level else None) if x)
+        line = f"Path of Exile 2 character: {active.name}" + (f", {who}" if who else "")
+        line += f", league {self.league()}"
+        if active.build_title:
+            line += f"; build: {active.build_title}" + (f", stage {active.stage}" if active.stage else "")
+        else:
+            line += "; no build"
+        return line + "."
+
+    async def set_active(self, character: Optional[str] = None, build: Optional[str] = None) -> str:
+        """Switches the active character and/or build by spoken words (name,
+        class or ascendancy; build title, stage or site). Returns a short
+        answer, or a question when the words fit several."""
+        choice = characters.choose(self.characters.all(), character, build)
+        if choice.question or choice.error:
+            return choice.question or choice.error
+        if not (character or build):
+            return self.character_line()
+        self.characters.activate(choice.character_id)
+        if choice.build_id:
+            built = self.characters.activate_build(choice.character_id, choice.build_id)
+            if choice.stage and choice.stage != built.stage:
+                try:
+                    await self.set_character_build_stage(choice.character_id, choice.build_id, choice.stage)
+                except Exception as error:  # the switch stands without the stage
+                    return f"{self.character_line()} (Stage not switched: {error})"
+        return self.character_line()
+
+    # --- build (the active character's active build) --------------------------------
+
+    @property
+    def _build(self) -> Optional[build_guide.BuildProfile]:
+        return self.characters.active_build()
 
     def build(self) -> Optional[Poe2BuildProfile]:
         build = self._build
         return build.to_api() if build else None
 
-    async def load_build(self, request: Poe2BuildRequest) -> Poe2BuildProfile:
+    async def _build_from_page(
+        self, request: Poe2BuildRequest
+    ) -> tuple[build_guide.BuildProfile, Optional[dict], Optional[str]]:
         """A guide the client loaded: Mobalytics' page JSON when it sent one,
         else the Path of Building links in the page's text (Icy Veins), else
-        the text itself."""
+        the text itself. (profile, source kept for stages, link)."""
         data = await self.ensure_data()
         if request.data is not None:
             game = await asyncio.to_thread(game_data.bundled)
             build = await asyncio.to_thread(
                 build_sources.parse_mobalytics, request.data, data, game, request.url, request.title
             )
-            return self._keep_build(build, None)
+            return build, None, request.url or None
         for link in build_import.pob_links(request.text)[:3]:
             try:
-                return await self.import_build(link, title=request.title, url=request.url)
+                profile, stored, _ = await self._build_from_source(link, title=request.title, url=request.url)
+                return profile, stored, request.url or None
             except (build_import.FetchFailed, build_sources.NotABuild) as error:
                 _log(f"Path of Building link {link} not imported: {error}")
         items = build_guide.parse(request.text, data)
@@ -1284,11 +1496,11 @@ class Poe2Service:
         build = build_guide.BuildProfile(
             url=request.url, title=request.title, items=items, stats=build_guide.parse_stats(request.text)
         )
-        return self._keep_build(build, None)
+        return build, None, request.url or None
 
-    async def import_build(
+    async def _build_from_source(
         self, source: str, stage: Optional[str] = None, title: str = "", url: Optional[str] = None
-    ) -> Poe2BuildProfile:
+    ) -> tuple[build_guide.BuildProfile, dict, Optional[str]]:
         """A Maxroll guide or planner, a pobb.in or pastebin link or a Path of
         Building code: Core fetches it itself (docs/poe2.md, Build guides)."""
         found = build_import.classify(source)
@@ -1300,17 +1512,29 @@ class Poe2Service:
             code = await build_import.pob_code(found, self._http_transport)
             stored = {"kind": "pob", "payload": code, "url": url or found.url, "title": title}
         build = await self._parse_source(stored, data, stage)
-        return self._keep_build(build, stored)
+        return build, stored, url or found.url or None
+
+    async def load_build(self, request: Poe2BuildRequest) -> Poe2BuildProfile:
+        """POST /poe2/build: the page's build for the active character (a
+        new "Character n" without one), as its active build."""
+        profile, stored, url = await self._build_from_page(request)
+        character = self.characters.ensure_active(self._default_league())
+        return self._keep_build(character.id, profile, stored, url).profile
+
+    async def import_build(
+        self, source: str, stage: Optional[str] = None, title: str = "", url: Optional[str] = None
+    ) -> Poe2BuildProfile:
+        """POST /poe2/build/import: as load_build, from a link or code."""
+        profile, stored, link = await self._build_from_source(source, stage, title, url)
+        character = self.characters.ensure_active(self._default_league())
+        return self._keep_build(character.id, profile, stored, link).profile
 
     async def set_build_stage(self, stage: str) -> Poe2BuildProfile:
-        """Another stage of the imported guide (e.g. "Endgame"), from the copy
-        kept at import: no new fetch."""
-        stored = self.storage.build_source()
-        if not stored or self._build is None:
+        """PUT /poe2/build/stage: the active build's stage."""
+        character_id, build_id = self.characters.active_pair()
+        if not build_id:
             raise NotFound("The loaded build has no stages.")
-        data = await self.ensure_data()
-        build = await self._parse_source(stored, data, stage)
-        return self._keep_build(build, stored)
+        return (await self.set_character_build_stage(character_id, build_id, stage)).profile
 
     async def _parse_source(self, stored: dict, data, stage: Optional[str]) -> build_guide.BuildProfile:
         game = await asyncio.to_thread(game_data.bundled)
@@ -1322,26 +1546,25 @@ class Poe2Service:
             build_sources.parse_pob, stored["payload"], data, game, stored["url"], stored.get("title") or "", stage
         )
 
-    def _keep_build(self, build: build_guide.BuildProfile, source: Optional[dict]) -> Poe2BuildProfile:
-        self._build = build
-        api = build.to_api()
-        self.storage.save_build(api)
-        self.storage.save_build_source(source)
+    def _keep_build(
+        self, character_id: str, build: build_guide.BuildProfile, source: Optional[dict], url: Optional[str]
+    ) -> Poe2Build:
+        kept = self.characters.add_build(character_id, characters.new_build(build.to_api(), url), build, source)
         _log(f"Build loaded ({build.source.value}): {len(build.items)} items.")
-        return api
+        return kept
 
     def set_build_key(self, item_id: str, mod_id: str, key: bool) -> Poe2BuildProfile:
+        character_id, build_id = self.characters.active_pair()
         build = self._build
         if build is None or not build.set_key(item_id, mod_id, key):
             raise NotFound("No such build item or mod.")
-        api = build.to_api()
-        self.storage.save_build(api)
-        return api
+        return self.characters.replace_build(character_id, build_id, build).profile
 
     def clear_build(self) -> None:
-        self._build = None
-        self.storage.save_build(None)
-        self.storage.save_build_source(None)
+        """DELETE /poe2/build: the active character's active build goes."""
+        character_id, build_id = self.characters.active_pair()
+        if build_id:
+            self.characters.remove_build(character_id, build_id)
 
     def build_summary(self) -> Optional[str]:
         build = self._build
@@ -1358,6 +1581,26 @@ class Poe2Service:
         for f in spec.stats:
             f.scale = self._scale(f.stat_id, spec.category)
         return spec
+
+    # --- passive tree: the character's import ---------------------------------------
+
+    async def import_tree(self, url: Optional[str], title: Optional[str], data: Optional[dict]) -> Poe2TreeState:
+        """POST /poe2/tree/current: a character's current tree. With the
+        character's name (Mobalytics) it goes to the character of that name
+        (added when unknown, source import), else to the active one; that
+        character becomes active."""
+        coach = self.tree
+        if data is not None:
+            fields = tree_coach.current_from_mobalytics(data)
+        elif url:
+            fields = await tree_coach.current_from_source(url, self._http_transport)
+        else:
+            raise build_sources.NotABuild("Send Mobalytics' character JSON or a link or code of the character.")
+        tree = await asyncio.to_thread(lambda: coach.tree)
+        if not any(n in tree.nodes for n in fields.get("allocated") or []):
+            raise build_sources.NotABuild("That character has no passive nodes Core knows.")
+        self.characters.imported(fields, self._default_league())
+        return coach.import_current(fields, url if data is not None else None, title)
 
     # --- key bindings import --------------------------------------------------------
 
@@ -1406,6 +1649,19 @@ class Poe2Service:
 
     def toggle_overlay(self, show: Optional[bool] = None) -> None:
         self._send(Poe2ToggleOverlayCommand(open=show))
+
+
+class _ActiveTree:
+    """The active character's tree as the coach's storage."""
+
+    def __init__(self, store: characters.Characters):
+        self._store = store
+
+    def tree(self) -> dict:
+        return self._store.tree_state()
+
+    def save_tree(self, state: dict) -> None:
+        self._store.save_tree_state(state)
 
 
 def _clean(value: float) -> str:

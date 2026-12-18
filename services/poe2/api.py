@@ -20,11 +20,17 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from api.interface import (
+    Poe2Build,
     Poe2BuildImportRequest,
     Poe2BuildKeyRequest,
     Poe2BuildProfile,
     Poe2BuildRequest,
     Poe2BuildStageRequest,
+    Poe2Character,
+    Poe2CharacterBuildRequest,
+    Poe2CharacterCreateRequest,
+    Poe2Characters,
+    Poe2CharacterUpdateRequest,
     Poe2ContactRequest,
     Poe2ContactResult,
     Poe2HistoryEntry,
@@ -69,6 +75,7 @@ from api.interface import (
 from services.poe2 import keybindings
 from services.poe2.build_import import FetchFailed, UnsupportedSource
 from services.poe2.build_sources import NotABuild
+from services.poe2.characters import CharacterNotFound, InvalidCharacter
 from services.poe2.rate_limiter import Superseded
 from services.poe2.service import NotFound, NotReady, Poe2Service
 from services.poe2.setup import Poe2SetupService
@@ -108,13 +115,13 @@ class _Poe2Route(APIRoute):
 
 
 def _http_error(error: Exception) -> HTTPException:
-    if isinstance(error, (NotFound, NoGuide, UnknownNodes)):
+    if isinstance(error, (NotFound, NoGuide, UnknownNodes, CharacterNotFound)):
         return HTTPException(status_code=404, detail=str(error))
     if isinstance(error, Superseded):
         return HTTPException(status_code=409, detail="A newer search replaced this one.")
     if isinstance(error, RateLimited):
         return _RateLimitedHTTP(error)
-    if isinstance(error, (UnsupportedSource, NotABuild)):
+    if isinstance(error, (UnsupportedSource, NotABuild, InvalidCharacter)):
         return HTTPException(status_code=422, detail=str(error))
     if isinstance(error, FetchFailed):
         return HTTPException(status_code=502, detail=str(error))
@@ -131,6 +138,7 @@ async def _call(coro):
         return await coro
     except (
         NotFound, Superseded, NotReady, TradeError, UnsupportedSource, NotABuild, FetchFailed, NoGuide, UnknownNodes,
+        CharacterNotFound, InvalidCharacter,
     ) as error:  # fmt: skip
         raise _http_error(error) from error
 
@@ -138,7 +146,7 @@ async def _call(coro):
 def _sync(fn, *args):
     try:
         return fn(*args)
-    except (NotFound, TradeError, NoGuide, UnknownNodes) as error:
+    except (NotFound, TradeError, NoGuide, UnknownNodes, CharacterNotFound, InvalidCharacter) as error:
         raise _http_error(error) from error
 
 
@@ -320,6 +328,54 @@ def create_router(
     async def delete_poe2_bookmark(item_id: str) -> list[Poe2ItemView]:
         return service().delete_bookmark(item_id)
 
+    @router.get("/characters", response_model=Poe2Characters)
+    async def get_poe2_characters() -> Poe2Characters:
+        """The player's characters with their builds and trees, and the active one."""
+        return service().character_list()
+
+    @router.post("/characters", response_model=Poe2Character)
+    async def post_poe2_character(request: Poe2CharacterCreateRequest) -> Poe2Character:
+        """A character added by hand (source manual); a name that exists
+        gives that character. The first character becomes the active one."""
+        return _sync(service().create_character, request)
+
+    @router.patch("/characters/{character_id}", response_model=Poe2Character)
+    async def patch_poe2_character(character_id: str, request: Poe2CharacterUpdateRequest) -> Poe2Character:
+        """Rename, change class or league, archive. 422 for a name another character has."""
+        return _sync(service().update_character, character_id, request)
+
+    @router.delete("/characters/{character_id}", response_model=None)
+    async def delete_poe2_character(character_id: str) -> None:
+        """With its builds and tree. The game log doesn't add it again until it plays."""
+        _sync(service().delete_character, character_id)
+
+    @router.post("/characters/{character_id}/activate", response_model=Poe2Character)
+    async def post_poe2_character_activate(character_id: str) -> Poe2Character:
+        return _sync(service().activate_character, character_id)
+
+    @router.post("/characters/{character_id}/builds", response_model=Poe2Build)
+    async def post_poe2_character_build(character_id: str, request: Poe2CharacterBuildRequest) -> Poe2Build:
+        """A build from `source` (a link or Path of Building code Core
+        fetches) or from the page the client loaded (`url`, `title`, `text`,
+        `data`); it becomes the character's active build. Errors as
+        POST /poe2/build/import and POST /poe2/build."""
+        return await _call(service().add_character_build(character_id, request))
+
+    @router.delete("/characters/{character_id}/builds/{build_id}", response_model=None)
+    async def delete_poe2_character_build(character_id: str, build_id: str) -> None:
+        _sync(service().delete_character_build, character_id, build_id)
+
+    @router.post("/characters/{character_id}/builds/{build_id}/activate", response_model=Poe2Build)
+    async def post_poe2_character_build_activate(character_id: str, build_id: str) -> Poe2Build:
+        return _sync(service().activate_character_build, character_id, build_id)
+
+    @router.put("/characters/{character_id}/builds/{build_id}/stage", response_model=Poe2Build)
+    async def put_poe2_character_build_stage(
+        character_id: str, build_id: str, request: Poe2BuildStageRequest
+    ) -> Poe2Build:
+        """Another stage of the build, from the copy kept at import. 404 for a build without stages."""
+        return await _call(service().set_character_build_stage(character_id, build_id, request.stage))
+
     @router.get("/build", response_model=Optional[Poe2BuildProfile])
     async def get_poe2_build() -> Optional[Poe2BuildProfile]:
         return service().build()
@@ -362,9 +418,7 @@ def create_router(
         Mobalytics' character page JSON in `data`, or in `url` a Maxroll
         planner, a pobb.in or pastebin link or a Path of Building code.
         Confirmed points start over. 422 when it holds no tree."""
-        coach = service().tree
-        await asyncio.to_thread(lambda: coach.tree)
-        return await _call(coach.import_from(request.url, request.title, request.data))
+        return await _call(service().import_tree(request.url, request.title, request.data))
 
     @router.delete("/tree/current", response_model=Poe2TreeState)
     async def delete_poe2_tree_current() -> Poe2TreeState:

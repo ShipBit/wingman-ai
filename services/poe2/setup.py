@@ -31,6 +31,7 @@ from api.interface import (
 from services.module_manager import ModuleManager
 from services.platform_utils import normalize_platform
 from services.poe2 import keybindings
+from services.poe2.client_log import active_log
 from services.poe2.service import DISCLAIMER, Poe2Service
 from services.printr import Printr
 
@@ -72,6 +73,9 @@ class Poe2SetupService:
         found = keybindings.find()
         available = self._available()
         last = self.poe2.keybindings_import()
+        characters, builds = self.poe2.characters.counts()
+        watcher = self.poe2.client_log
+        log_found = bool(watcher and watcher.path) or active_log(status.settings.client_log_path) is not None
         return Poe2Setup(
             plays=status.settings.plays,
             settings=status.settings,
@@ -84,6 +88,9 @@ class Poe2SetupService:
             keybindings_imported_mode=last["imported_mode"],
             keybindings_imported_count=last["imported_count"],
             disclaimer=DISCLAIMER,
+            characters=characters,
+            builds=builds,
+            client_log_found=log_found,
             wingmen=[
                 Poe2SetupWingman(
                     config_dir=config_dir,

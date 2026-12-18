@@ -1,5 +1,5 @@
 """PoE2 settings, saved searches, bookmarks, the search history, purchases,
-the build and the current passive tree, as JSON in Wingman's
+the characters with their builds and passive trees, as JSON in Wingman's
 app data (APPDATA/WingmanAI/poe2/, not versioned, so updates keep them).
 
 The settings live here rather than in Wingman's settings.yaml: they belong to
@@ -120,7 +120,37 @@ class Storage:
         with self._lock:
             self._write("purchases.json", _purchase_list.dump_json(purchases[:MAX_PURCHASES], indent=2))
 
-    # --- build --------------------------------------------------------------------
+    # --- characters -----------------------------------------------------------------
+
+    def characters(self) -> Optional[dict]:
+        """The characters with their builds and trees (services/poe2/characters.py);
+        None before the first save."""
+        with self._lock:
+            return self._load("characters.json", json.loads)
+
+    def save_characters(self, content: dict) -> None:
+        with self._lock:
+            self._write("characters.json", json.dumps(content, indent=1).encode())
+
+    def build_source_of(self, build_id: str) -> Optional[dict]:
+        """What a build was imported from (a Maxroll planner, a Path of
+        Building code), kept to switch stages without fetching again."""
+        with self._lock:
+            return self._load(os.path.join("build-sources", f"{_safe(build_id)}.json"), json.loads)
+
+    def save_build_source_of(self, build_id: str, source: Optional[dict]) -> None:
+        name = os.path.join("build-sources", f"{_safe(build_id)}.json")
+        with self._lock:
+            if source is None:
+                try:
+                    os.remove(self._path(name))
+                except OSError:
+                    pass
+                return
+            os.makedirs(self._path("build-sources"), exist_ok=True)
+            self._write(name, json.dumps(source).encode())
+
+    # --- before characters: read once to migrate ------------------------------------
 
     def build(self) -> Optional[Poe2BuildProfile]:
         with self._lock:
@@ -178,3 +208,7 @@ class Storage:
     @property
     def trade_data_dir(self) -> str:
         return self._path("trade-data")
+
+
+def _safe(name: str) -> str:
+    return "".join(ch for ch in name if ch.isalnum() or ch in "-_") or "build"
