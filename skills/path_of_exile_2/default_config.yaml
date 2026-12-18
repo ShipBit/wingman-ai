@@ -1,0 +1,36 @@
+module: skills.path_of_exile_2.main
+name: PathOfExile2
+api_version: 3
+display_name: Path of Exile 2 Trade
+author: ShipBit
+auto_activate: false
+discoverable_by_default: false
+tags:
+  - Path of Exile 2
+  - Game Integration
+description:
+  en: Searches the Path of Exile 2 trade site for you and checks what the item you just copied in game is worth. Results open in the PoE2 overlay; live-search hits and trade whispers show on the HUD. Needs Wingman 3.3. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+  de: Sucht für dich auf der Handelsseite von Path of Exile 2 und prüft, was das Item wert ist, das du gerade im Spiel kopiert hast. Ergebnisse öffnen sich im PoE2-Overlay; Treffer der Live-Suchen und Handelsanfragen erscheinen im HUD. Braucht Wingman 3.3. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
+discovery_keywords:
+  - path of exile
+  - poe2
+  - poe 2
+  - trade
+  - price check
+  - what is it worth
+  - find an item
+  - search the trade site
+  - buy
+custom_properties:
+  - id: hud_live_hits
+    name: Live search hits on the HUD
+    hint: A short message on the HUD when a live search finds a new listing.
+    property_type: boolean
+    value: true
+    required: false
+  - id: hud_whispers
+    name: Trade whispers on the HUD
+    hint: A short message on the HUD when someone wants to buy from you.
+    property_type: boolean
+    value: true
+    required: false
