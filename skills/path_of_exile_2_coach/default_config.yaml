@@ -1,0 +1,32 @@
+module: skills.path_of_exile_2_coach.main
+name: PathOfExile2Coach
+api_version: 3
+display_name: Path of Exile 2 Passive Coach
+author: ShipBit
+auto_activate: false
+discoverable_by_default: false
+tags:
+  - Path of Exile 2
+  - Game Integration
+description:
+  en: Tells you where your next passive points go, following your build guide's tree, and how to find them from a node you already have ("three points up-right of Brutal"). The PoE2 overlay shows that part of the tree with the way marked. Say "done" when you took them. Your current tree comes from your character imported on Mobalytics (or a Path of Building code of it) plus the points you confirm; the level from the game's log. Needs Wingman 3.3 and a build guide loaded in the PoE2 settings. Passive tree data © Grinding Gear Games. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+  de: Sagt dir, wohin deine nächsten Passivpunkte gehen, nach dem Baum deines Build-Guides, und wie du sie von einem Knoten aus findest, den du schon hast („drei Punkte rechts oberhalb von Brutal“). Das PoE2-Overlay zeigt diesen Teil des Baums mit dem markierten Weg. Sag „erledigt“, wenn du sie genommen hast. Deinen aktuellen Baum kennt er aus deinem auf Mobalytics importierten Charakter (oder einem Path-of-Building-Code davon) und den Punkten, die du bestätigst; das Level aus dem Log des Spiels. Braucht Wingman 3.3 und einen in den PoE2-Einstellungen geladenen Build-Guide. Passivbaum-Daten © Grinding Gear Games. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
+discovery_keywords:
+  - path of exile
+  - poe2
+  - poe 2
+  - passive tree
+  - passive points
+  - skill tree
+  - next point
+  - where does my next point go
+  - notable
+  - keystone
+  - ascendancy
+custom_properties:
+  - id: show_tree
+    name: Show the tree in the overlay
+    hint: The PoE2 overlay opens on the part of the tree with the next points marked when the Wingman names them.
+    property_type: boolean
+    value: true
+    required: false

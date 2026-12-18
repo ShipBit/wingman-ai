@@ -4,7 +4,7 @@ The client asks once whether the user plays Path of Exile 2. Yes switches on,
 in one go, the PoE2 service (`Poe2Settings.enabled`: clipboard, Client.txt,
 the overlay and Alt+T in the client) with clipboard reading and Client.txt
 reading, and the PoE2 skill on the Wingmen Wingman ships for the game (Trader
-and Guide). No switches the service and the skill off. After that the step
+and Guide), the passive tree coach on the Guide. No switches the service and the skill off. After that the step
 lists those features with a switch each; the switches are the normal
 endpoints (PUT /poe2/settings, the Wingman skill toggle).
 
@@ -50,7 +50,10 @@ class _Feature:
     game; None for all of them, () for none."""
 
 
-FEATURES = (_Feature(Poe2FeatureKind.SKILL, "PathOfExile2", ALL_WINGMEN),)
+FEATURES = (
+    _Feature(Poe2FeatureKind.SKILL, "PathOfExile2", ALL_WINGMEN),
+    _Feature(Poe2FeatureKind.SKILL, "PathOfExile2Coach", ("Guide",)),
+)
 
 
 def on_by_default(feature: _Feature, wingman_name: str) -> bool:
