@@ -1,6 +1,6 @@
 """Client.txt: level-ups, areas, trade whispers, and following the file."""
 
-from services.poe2.client_log import ClientLogWatcher, active_log, is_trade_request, parse_line
+from services.poe2.client_log import ClientLogWatcher, active_log, is_shared_area, is_trade_request, parse_line, scan_text
 
 LEVEL = "2026/12/17 14:58:17 2219567667 fb80d93e [INFO Client 44679] : Exile (Master at Arms) is now level 54"
 AREA = '2026/12/17 15:06:27 2220057398 8e5113 [DEBUG Client 44679] Generating level 53 area "G4_town" with seed 1'
@@ -31,13 +31,14 @@ def test_parse_lines():
 
 def test_watcher_primes_and_follows(tmp_path):
     log = tmp_path / "Client.txt"
-    log.write_text(f"{AREA}\n{LEVEL}\nunrelated\n", encoding="utf-8")
+    field = AREA.replace("G4_town", "G4_1")
+    log.write_text(f"{field}\n{LEVEL}\nunrelated\n", encoding="utf-8")
     events = []
     watcher = ClientLogWatcher(events.append, override=str(log))
     assert active_log(str(log)) == log
     watcher.path = log
     offset = watcher._prime(log)
-    assert watcher.last_area.area == "G4_town"
+    assert watcher.last_area.area == "G4_1"
     assert watcher.last_level.level == 54
     assert events == []  # history is not news
     assert list(watcher.levels) == ["Exile"]
@@ -74,3 +75,21 @@ def test_every_characters_last_level_up_is_kept():
     ]
     watcher.feed(line.format("Smasher", "Mercenary", 12))
     assert list(watcher.levels) == ["Leafy", "Smasher"] and watcher.last_level.name == "Smasher"
+
+
+def test_strangers_level_up_in_town_is_not_a_character():
+    login = "2026/12/17 23:00:00 1 a [INFO Client 1] Async connecting to fra.login.pathofexile2.com:20481"
+    town = '2026/12/17 23:48:43 1 a [DEBUG Client 1] Generating level 60 area "G5_town" with seed 1'
+    stranger = "2026/12/17 23:55:20 1 a [INFO Client 1] : LakiLukk (Shaman) is now level 63"
+    field = '2026/12/17 23:58:00 1 a [DEBUG Client 1] Generating level 61 area "G5_2" with seed 7'
+    mine = "2026/12/17 23:59:00 1 a [INFO Client 1] : Kessa (Mercenary) is now level 34"
+    result = scan_text("\n".join([login, town, stranger, field, mine]))
+    assert list(result.characters) == ["Kessa"]
+    assert result.current == "Kessa"
+
+
+def test_shared_areas():
+    for area in ("G5_town", "HideoutLimestone", "Abyss_Hub", "IncursionHub"):
+        assert is_shared_area(area)
+    for area in ("G5_1", "G4_11_1b", "Sanctum_1_Foyer_1"):
+        assert not is_shared_area(area)

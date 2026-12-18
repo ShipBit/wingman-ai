@@ -1,6 +1,6 @@
 2026/12/14 10:00:01 100 9556bd46 [INFO Client 25445] Async connecting to fra.login.pathofexile2.com:21267
 2026/12/14 10:00:01 101 9556bd46 [INFO Client 25445] Connected to fra.login.pathofexile2.com in 4ms.
-2026/12/14 10:00:05 102 aa [DEBUG Client 25445] Generating level 15 area "G1_town" with seed 1
+2026/12/14 10:00:05 102 aa [DEBUG Client 25445] Generating level 15 area "G1_3" with seed 1
 2026/12/14 10:01:00 103 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: armour1_, name: Armour
 2026/12/14 10:10:00 104 fb80d93e [INFO Client 25445] : Kessa (Mercenary) is now level 12
 2026/12/14 10:10:30 105 fb80d93e [INFO Client 25445] : You have received 2 Passive Skill Points.

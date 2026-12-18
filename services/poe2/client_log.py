@@ -87,6 +87,15 @@ def parse_line(line: str) -> Optional[LogEvent]:
     return None
 
 
+_SHARED_AREA = re.compile(r"town|hideout|hub", re.I)
+
+
+def is_shared_area(area_id: str) -> bool:
+    """Towns ("G5_town"), hideouts ("HideoutLimestone") and hubs
+    ("Abyss_Hub", "IncursionHub"): areas other players are in too."""
+    return bool(_SHARED_AREA.search(area_id))
+
+
 class OwnCharacters:
     """Which level-ups and deaths are the player's own character's.
 
@@ -101,7 +110,9 @@ class OwnCharacters:
       another was playing): `known` is the store of the player's characters;
     - an unknown name's level-up is the player's only while the session has
       no character yet; later ones are other players';
-    - a name that joined or left the area is another player's for the session.
+    - a name that joined or left the area is another player's for the session;
+    - an unknown name's level-up in a shared area (town, hideout, hub) is
+      another player's: the game logs everyone's level-ups there.
     """
 
     def __init__(self, known: Callable[[str], bool] = lambda name: False):
@@ -109,11 +120,16 @@ class OwnCharacters:
         self.current: Optional[str] = None
         """The character playing in this session, as far as the log showed."""
         self.others: set[str] = set()
+        self.shared_area = False
+        """The current area is one other players share (town, hideout, hub)."""
 
     def see(self, event: LogEvent) -> bool:
         """True when the event is about the player's own character."""
         if event.type == "login":
             self.current, self.others = None, set()
+            return False
+        if event.type == "area":
+            self.shared_area = is_shared_area(event.area)
             return False
         if event.type in ("joined", "left"):
             self.others.add(event.name.casefold())
@@ -125,7 +141,9 @@ class OwnCharacters:
             return False
         if self.current is not None and key == self.current.casefold():
             return True
-        if self.known(event.name) or (self.current is None and event.type == "level_up"):
+        if self.known(event.name) or (
+            self.current is None and event.type == "level_up" and not self.shared_area
+        ):
             self.current = event.name
             return True
         return False

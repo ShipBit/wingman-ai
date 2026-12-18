@@ -10,7 +10,7 @@
 2026/12/10 18:30:00 109 aa [INFO Client 1] Closing game gracefully
 2026/12/11 20:00:01 200 aa [INFO Client 2] Async connecting to fra.login.pathofexile2.com:21267
 2026/12/11 20:00:01 201 aa [INFO Client 2] Connected to fra.login.pathofexile2.com in 5ms.
-2026/12/11 20:00:05 202 aa [DEBUG Client 2] Generating level 15 area "G1_town" with seed 1
+2026/12/11 20:00:05 202 aa [DEBUG Client 2] Generating level 15 area "G1_3" with seed 1
 2026/12/11 20:05:00 203 aa [INFO Client 2] : Bramble (Witch) is now level 30
 2026/12/11 20:40:00 204 aa [INFO Client 2] : Bramble (Infernalist) is now level 31
 2026/12/11 20:41:00 205 aa [INFO Client 2] : Bramble has been slain.
