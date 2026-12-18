@@ -9,8 +9,8 @@ tags:
   - Path of Exile 2
   - Game Integration
 description:
-  en: Searches the Path of Exile 2 trade site for you, changes the search on screen when you talk about the results, and checks what the item you just copied in game is worth. Results open in the PoE2 overlay, and the Wingman sees what the overlay shows; it comments on what you buy. Live-search hits and trade whispers show on the HUD. Needs Wingman 3.3. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
-  de: Sucht für dich auf der Handelsseite von Path of Exile 2, ändert die Suche auf dem Bildschirm, wenn du über die Ergebnisse sprichst, und prüft, was das Item wert ist, das du gerade im Spiel kopiert hast. Ergebnisse öffnen sich im PoE2-Overlay, und der Wingman sieht, was das Overlay zeigt; er kommentiert, was du kaufst. Treffer der Live-Suchen und Handelsanfragen erscheinen im HUD. Braucht Wingman 3.3. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
+  en: Searches the Path of Exile 2 trade site for you, changes the search on screen when you talk about the results, and checks what the item you just copied in game is worth. In immersive mode it shows only the best five instant buyouts in a vendor view. It also makes a search string for the vendor window that lights up the items you or your build want, and copies it for you to paste. Results open in the PoE2 overlay, and the Wingman sees what the overlay shows; it comments on what you buy. Live-search hits and trade whispers show on the HUD. Needs Wingman 3.3. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+  de: Sucht für dich auf der Handelsseite von Path of Exile 2, ändert die Suche auf dem Bildschirm, wenn du über die Ergebnisse sprichst, und prüft, was das Item wert ist, das du gerade im Spiel kopiert hast. Im immersiven Modus zeigt er nur die besten fünf Sofortkäufe in einer Händleransicht. Außerdem baut er einen Suchtext für das Händlerfenster, der die Items aufleuchten lässt, die du oder dein Build suchen, und kopiert ihn zum Einfügen. Ergebnisse öffnen sich im PoE2-Overlay, und der Wingman sieht, was das Overlay zeigt; er kommentiert, was du kaufst. Treffer der Live-Suchen und Handelsanfragen erscheinen im HUD. Braucht Wingman 3.3. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
 discovery_keywords:
   - path of exile
   - poe2
@@ -21,6 +21,9 @@ discovery_keywords:
   - find an item
   - search the trade site
   - buy
+  - vendor
+  - vendor regex
+  - immersive mode
 custom_properties:
   - id: hud_live_hits
     name: Live search hits on the HUD

@@ -1,13 +1,16 @@
-"""Path of Exile 2 trade for the Wingman: two tools, what the overlay shows in
-the prompt, a line about each purchase and HUD messages.
+"""Path of Exile 2 trade for the Wingman: three tools (trade search with the
+vendor view of immersive mode, price check, vendor search string), what the
+overlay or the vendor view shows in the prompt, a line about each purchase
+and HUD messages.
 
 All the work happens in Core's PoE2 service (`self.wingman.poe2`); this skill
 only gives the model a way in, tells it what is on screen and shows events on
 the HUD.
 """
 
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from api.enums import SpeechPriority
 from api.interface import SettingsConfig, SkillConfig
@@ -20,6 +23,10 @@ if TYPE_CHECKING:
 HUD_SECONDS = 12
 SEARCH_PANEL = "PoE2 search"
 PURCHASE_PROMPT = Path(__file__).parent / "purchase_prompt.md"
+SHORTHAND_PROMPT = Path(__file__).parent / "shorthand_prompt.md"
+REGEX_TITLE = "Vendor search"
+PASTE_HINT = "paste with Ctrl/⌘+V into the vendor search"
+_CLOSE = re.compile(r"^\s*(please\s+)?(close|hide|exit|leave|shut)\b(\s+(it|that|this|the|vendor|view|window|shop|please))*\s*[.!]?\s*$", re.I)
 LINE_CHARS = 300
 MAX_NOTES = 5
 
@@ -29,6 +36,23 @@ def _price(amount, currency) -> str:
         return "no listed price"
     amount = int(amount) if float(amount).is_integer() else round(amount, 1)
     return f"{amount} {currency or ''}".strip()
+
+
+def _short(item) -> str:
+    """"Rune Loop Prismatic Ring, 2 divine" for the vendor list."""
+    name = f"{item.name} {item.type_line}".strip()
+    return f"{name}, {_price(item.price_amount, item.price_currency)}"
+
+
+def _vendor_text(page) -> str:
+    """One line about the vendor view's page for the model."""
+    if not page.items:
+        return f"The vendor view shows no listings for {page.summary}."
+    first = page.page * page.page_size + 1
+    last = first + len(page.items) - 1
+    items = "; ".join(f"{n}. {_short(item)}" for n, item in enumerate(page.items, start=1))
+    more = " More pages." if page.has_next else " Last page."
+    return f"Vendor view, listings {first}-{last} of {page.total} for {page.summary}: {items}.{more}"
 
 
 def _describe(item) -> str:
@@ -161,27 +185,57 @@ class PathOfExile2(Skill):
             "Search the Path of Exile 2 trade site. Write the request as English trade "
             "shorthand: slot or base or unique name, stats with minimums, price, level. "
             'Examples: "ring life 80 res 60 2 div", "2h sword ias double phys lvl52 sort by dps", '
-            '"boots 30 ms 50ex". The results open in the overlay. '
+            '"boots 30 ms 50ex". The results open in the overlay, or in immersive mode the best five in the vendor view. '
             "Set refine=true when the user talks about the results already on screen "
             '("most life first", "cheaper", "life is a must", "without mana", "add cold res 30", '
-            '"under 2 div", "any price"): that changes the current search instead of starting a new one.'
+            '"under 2 div", "any price"; in the vendor view also "next five", "show me more", "previous", '
+            '"back to the first ones", "close"): that changes the current search instead of starting a new one. '
+            'Set view="vendor" when the user wants immersive mode (vendor view), view="overlay" to leave it; '
+            "the request may then be empty."
         )
     )
-    async def search_trade(self, request: str, refine: bool = False) -> str:
+    async def search_trade(self, request: str, refine: bool = False, view: Optional[str] = None) -> str:
         """
         Search the Path of Exile 2 trade site, or change the search on screen.
 
         Args:
             request: The search, or the change to the current search, in English trade shorthand.
-            refine: True to change the search on screen (sorting, price cap, importance, stats added or removed).
+            refine: True to change the search on screen (sorting, price cap, importance, stats added or removed, pages of the vendor view).
+            view: "vendor" switches immersive mode on (results in the vendor view), "overlay" switches it off. Leave empty otherwise.
         """
+        poe2 = self.wingman.poe2
+        said = ""
+        if view in ("vendor", "overlay"):
+            on = view == "vendor"
+            if on != poe2.immersive:
+                poe2.set_immersive(on)
+            said = (
+                "Immersive mode on: searches show the best five instant buyouts in the vendor view. "
+                if on
+                else "Immersive mode off: searches show in the overlay. "
+            )
+            if not (request or "").strip():
+                return said.strip()
         try:
+            if poe2.immersive and refine:
+                if _CLOSE.match(request or ""):
+                    poe2.close_vendor()
+                    return said + "Closed the vendor view."
+                page = await poe2.turn_vendor_page(request)
+                if page is not None:
+                    return said + _vendor_text(page)
             if refine:
-                found = await self.wingman.poe2.refine(request, show=True)
+                found = await poe2.refine(request, show=True)
             else:
-                found = await self.wingman.poe2.search(request, show=True)
+                found = await poe2.search(request, show=True)
         except Exception as error:
-            return f"Trade search failed: {error}"
+            return said + f"Trade search failed: {error}"
+        await self.wingman.hud.add_info(SEARCH_PANEL, found.search or request, duration=300)
+        if found.vendor is not None:
+            text = said + _vendor_text(found.vendor)
+            if found.unrecognized:
+                text += " Not understood: " + ", ".join(found.unrecognized[:5]) + "."
+            return text
         lines = [f"{found.total} listings in {found.league} for {found.search}, sorted {found.sort}."]
         if found.best:
             lines.append(f"First: {found.best}.")
@@ -189,8 +243,7 @@ class PathOfExile2(Skill):
             lines.append(f"Cheapest shown: {found.cheapest}.")
         if found.unrecognized:
             lines.append("Not understood: " + ", ".join(found.unrecognized[:5]) + ".")
-        await self.wingman.hud.add_info(SEARCH_PANEL, found.search or request, duration=300)
-        return " ".join(lines)
+        return said + " ".join(lines)
 
     @tool(
         description=(
@@ -219,3 +272,67 @@ class PathOfExile2(Skill):
             f"{check.item}: {check.count} similar listings, from {check.low} to {check.high}, "
             f"median {check.median}."
         )
+
+    @tool(
+        description=(
+            "Make a search string for the Path of Exile 2 vendor window (also works in the stash) that lights up "
+            "the items the user wants, and copy it for the user to paste. Write the request as English shorthand: "
+            '"boots movement speed 30 fire res life", "rare ring ilvl 65", "2 sockets body armour", '
+            '"what my build wants", "my build on gloves". Never types into the game.'
+        )
+    )
+    async def vendor_regex(self, request: str) -> str:
+        """
+        Make and copy a search string for the vendor window's search field.
+
+        Args:
+            request: What the vendor should show, in English shorthand, or "what my build wants".
+        """
+        poe2 = self.wingman.poe2
+        result, failure = None, None
+        try:
+            result = await poe2.vendor_regex(request, copy=False)
+        except Exception as error:
+            failure = error
+        if result is None or result.unrecognized:
+            # The support model fills the gaps: other languages, loose wording.
+            better = await self._shorthand(request)
+            if better and better.lower() != request.lower():
+                try:
+                    retry = await poe2.vendor_regex(better, copy=False)
+                    if result is None or len(retry.unrecognized) < len(result.unrecognized):
+                        result = retry
+                except Exception as error:
+                    failure = failure or error
+        if result is None:
+            return f"No vendor search: {failure}"
+        try:
+            await poe2.copy_to_clipboard(result.regex)
+        except Exception as error:
+            return f"Made a vendor search but could not copy it ({error}): {result.regex}"
+        await self.wingman.hud.show_message(
+            REGEX_TITLE, f"`{result.regex}`\n\n{PASTE_HINT}", duration=HUD_SECONDS * 2
+        )
+        labels = ", ".join(p.label for p in result.parts[:8])
+        text = (
+            f"Copied a vendor search ({result.length}/{result.limit} characters) for: {labels}. "
+            "The user pastes it with Ctrl/Cmd+V into the vendor's search field."
+        )
+        if result.dropped:
+            text += " Left out: " + ", ".join(result.dropped[:5]) + "."
+        if result.unrecognized:
+            text += " Not understood: " + ", ".join(result.unrecognized[:5]) + "."
+        return text
+
+    async def _shorthand(self, request: str) -> str:
+        """The support model rewrites a request the parser didn't fully get
+        as shorthand. "" without a support model."""
+        if not self.wingman.local_ai.available:
+            return ""
+        prompt = SHORTHAND_PROMPT.read_text(encoding="utf-8").format(request=request)
+        try:
+            line = await self.wingman.local_ai.generate(prompt, preset=SamplingPreset.PRECISE)
+        except Exception as error:  # the first answer stands
+            self.log.warning(f"No shorthand: {error}", server_only=True)
+            return ""
+        return line.strip().strip('"').splitlines()[0].strip() if line and line.strip() else ""
