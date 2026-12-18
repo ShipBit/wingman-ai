@@ -109,8 +109,22 @@ Credits to show with game data: GGG's disclaimer, "Path of Exile 2 game data © 
 
 The skill's class name is `PathOfExile2`: the profile templates in `templates/configs/Path of Exile 2/` list it under `discoverable_skills`.
 
+## Passive tree coach (idea, 2026-12-18)
+
+"Where does my next point go?" with the tree open in game.
+
+- **Tree data:** GGG's official export (`grindinggear/poe2-skilltree-export`, `data.json`, 5 MB: nodes, groups, positions, connections) is allowed and enough to draw the tree and compute paths.
+- **Target:** the build guide's tree (Mobalytics pages carry the allocated nodes; leveling guides often have stages per level). The build-guide loader extracts it next to the gear.
+- **Current tree:** in order of preference:
+  1. GGG's character API (OAuth `account:characters`) once GGG accepts registrations again;
+  2. the user confirms points as they spend them, and Core counts available points from level-ups in `Client.txt`;
+  3. a screenshot of the open tree on a key press (allowed: once per manual key press, the user knows) read by the vision model, only to double-check, not as the source of truth;
+  4. the website's character endpoints with the user's session are undocumented: ask GGG first.
+- **Answer:** the Wingman names the next node(s) and the way from a landmark ("two nodes up from Sword Mastery, then the notable Blade Flurry"). The overlay shows the relevant tree section drawn from the export, with allocated nodes, the next point and the path highlighted, so nobody needs a second screen.
+
 ## Phases
 
 1. Core service + API + tests; skill with `search_trade` and `check_item_price`; HUD messages.
 2. Client overlay window + screens, login window, build-guide loader.
 3. Game data lookup (MCP or core tool), once the data source and its license are settled.
+4. Passive tree coach.
