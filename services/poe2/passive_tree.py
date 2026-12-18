@@ -50,6 +50,9 @@ class TreeNode:
     neighbours: tuple[int, ...]
     ascendancy: Optional[str] = None
     """The ascendancy's name for ascendancy nodes, None on the main tree."""
+    text_id: Optional[str] = None
+    """The export's text id ("strength37"): Client.txt logs it when the
+    player allocates or refunds the node."""
 
 
 @dataclass
@@ -64,6 +67,7 @@ class PassiveTree:
     arcs: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
     """(low id, high id) -> arc centre, for edges the game draws curved."""
     commit: Optional[str] = None
+    _text_ids: Optional[dict[str, TreeNode]] = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_data(cls, data: dict) -> "PassiveTree":
@@ -80,6 +84,7 @@ class PassiveTree:
                 y=int(n.get("y") or 0),
                 neighbours=tuple(int(c) for c in n.get("c") or ()),
                 ascendancy=n.get("a"),
+                text_id=n.get("i"),
             )
             for other, centre in (n.get("arc") or {}).items():
                 a, b = sorted((node_id, int(other)))
@@ -97,6 +102,12 @@ class PassiveTree:
 
     def get(self, node_id: int) -> Optional[TreeNode]:
         return self.nodes.get(node_id)
+
+    def by_text_id(self, text_id: str) -> Optional[TreeNode]:
+        """The node Client.txt names by its text id ("strength37")."""
+        if self._text_ids is None:
+            self._text_ids = {n.text_id: n for n in self.nodes.values() if n.text_id}
+        return self._text_ids.get(text_id)
 
     def class_of(self, name: Optional[str]) -> Optional[str]:
         """The class for a class or ascendancy name ("Titan" -> "Warrior")."""

@@ -3,7 +3,7 @@
 passive tree export that the passive tree coach needs.
 
     python scripts/poe2_passive_tree.py            # downloads data.json from GitHub
-    python scripts/poe2_passive_tree.py --file data.json
+    python scripts/poe2_passive_tree.py --file data.json [--commit <sha>]
 
 The export is https://github.com/grindinggear/poe2-skilltree-export (Grinding
 Gear Games' own, `data.json`, about 5 MB). Only needed after a game patch;
@@ -13,6 +13,8 @@ Output (gzip JSON):
 - "nodes": node id (GGG's skill id, as Mobalytics, Maxroll and Path of Building
   use it) -> {"n": name, "k": kind, "s": stat lines, "x", "y": position,
   "c": neighbour ids, "a": ascendancy name (ascendancy nodes only),
+  "i": the node's text id ("strength37"), the one Client.txt logs when the
+  player allocates or refunds it,
   "arc": {neighbour id: [cx, cy]} for edges the game draws as an arc}.
   kind: "normal", "notable", "keystone", "mastery", "jewel", "attribute",
   "start" (a class start). Stat lines without the game's markup
@@ -159,6 +161,8 @@ def derive(export: dict, commit: str | None = None) -> dict:
         )
         entry = {"n": (n.get("name") or "").strip(), "k": kind(n), "s": [plain(s) for s in n.get("stats") or []],
                  "x": x, "y": y, "c": neighbours}  # fmt: skip
+        if n.get("id"):
+            entry["i"] = n["id"]
         if n.get("ascendancyId"):
             a_name = ascendancy_names.get(n["ascendancyId"], n["ascendancyId"])
             entry["a"] = a_name
@@ -188,11 +192,12 @@ def derive(export: dict, commit: str | None = None) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--file", help="a downloaded data.json instead of fetching it")
+    parser.add_argument("--commit", help="the export's commit, with --file")
     parser.add_argument("--out", default=OUT)
     args = parser.parse_args()
     if args.file:
         with open(args.file, "r", encoding="utf-8") as f:
-            export, commit = json.load(f), None
+            export, commit = json.load(f), args.commit
     else:
         export, commit = download()
     derived = derive(export, commit)
