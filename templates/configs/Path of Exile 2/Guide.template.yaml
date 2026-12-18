@@ -38,3 +38,97 @@ openai:
   tts_voice: onyx
 inworld:
   voice_id: Brian
+commands:
+  # Comfort only: every command opens a panel or sends one chat command, one game action
+  # per invocation, as GGG's third-party policy requires. No skill, flask or combat macros.
+  # Keys are the game's defaults (Options → Input); users can rebind them per command.
+  - name: OpenMap
+    description: Open or close the map overlay.
+    instant_activation:
+      - open map
+      - show map
+      - toggle map
+    actions:
+      - keyboard:
+          hotkey: tab
+  - name: OpenCharacter
+    description: Open or close the character panel with stats and attributes.
+    instant_activation:
+      - open character
+      - character panel
+      - open character sheet
+    actions:
+      - keyboard:
+          hotkey: c
+  - name: OpenInventory
+    description: Open or close the inventory.
+    instant_activation:
+      - open inventory
+      - inventory
+    actions:
+      - keyboard:
+          hotkey: i
+  - name: OpenPassiveTree
+    description: Open or close the passive skill tree.
+    instant_activation:
+      - open passive tree
+      - open skill tree
+      - passive tree
+    actions:
+      - keyboard:
+          hotkey: p
+  - name: OpenSkills
+    description: Open or close the skill gem panel.
+    instant_activation:
+      - open skills
+      - open skill gems
+      - skill panel
+    actions:
+      - keyboard:
+          hotkey: g
+  - name: OpenAtlasPassives
+    description: Open or close the atlas passive tree (endgame).
+    instant_activation:
+      - open atlas tree
+      - atlas passives
+    actions:
+      - keyboard:
+          hotkey: ctrl+u
+  - name: OpenWorld
+    description: Open or close the world map to travel between areas.
+    instant_activation:
+      - open world map
+      - world panel
+    actions:
+      - keyboard:
+          hotkey: u
+  - name: OpenChallenges
+    description: Open or close the challenges panel.
+    instant_activation:
+      - open challenges
+    actions:
+      - keyboard:
+          hotkey: h
+  - name: OpenSocial
+    description: Open or close the social panel with friends, party and guild.
+    instant_activation:
+      - open social
+      - social panel
+    actions:
+      - keyboard:
+          hotkey: j
+  - name: OpenLadder
+    description: Open or close the league ladder.
+    instant_activation:
+      - open ladder
+    actions:
+      - keyboard:
+          hotkey: l
+  - name: TakeScreenshot
+    description: Save a screenshot of the game.
+    instant_activation:
+      - take a screenshot
+      - screenshot
+    actions:
+      - keyboard:
+          hotkey: f8

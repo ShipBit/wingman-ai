@@ -37,20 +37,43 @@ openai:
 inworld:
   voice_id: Edward
 commands:
-  # GGG allows one game action per command: every command presses one key.
+  # Comfort only: every command opens a panel or sends one chat command, one game action
+  # per invocation, as GGG's third-party policy requires. No skill, flask or combat macros.
+  # Keys are the game's defaults (Options → Input); users can rebind them per command.
   - name: OpenInventory
-    description: Open or close the inventory in Path of Exile 2.
+    description: Open or close the inventory.
     instant_activation:
       - open inventory
       - inventory
     actions:
       - keyboard:
           hotkey: i
-  - name: OpenPassiveTree
-    description: Open or close the passive skill tree in Path of Exile 2.
+  - name: GoToHideout
+    description: Travel to the player's hideout with the chat command /hideout. Only outside of combat.
     instant_activation:
-      - open passive tree
-      - open skill tree
+      - go to hideout
+      - hideout please
+      - take me home
     actions:
       - keyboard:
-          hotkey: p
+          hotkey: enter
+      - wait: 0.1
+      - write: /hideout
+      - wait: 0.05
+      - keyboard:
+          hotkey: enter
+  - name: OpenShop
+    description: Open or close the in-game microtransaction shop.
+    instant_activation:
+      - open shop
+      - open the store
+    actions:
+      - keyboard:
+          hotkey: m
+  - name: OpenCosmetics
+    description: Open or close the cosmetics inventory.
+    instant_activation:
+      - open cosmetics
+    actions:
+      - keyboard:
+          hotkey: k
