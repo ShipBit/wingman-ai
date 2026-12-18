@@ -441,6 +441,20 @@ class Poe2BuildSource(Enum):
     """A Maxroll planner, fetched by Core."""
     POB = "pob"
     """A Path of Building export code, pasted or fetched from pobb.in or pastebin."""
+    ICYVEINS = "icyveins"
+    """Only as `Poe2Build.source_kind`: an Icy Veins guide (its profile's
+    `source` is the parser used, Path of Building or text)."""
+
+
+class Poe2CharacterSource(Enum):
+    """How Core learned of a character."""
+
+    LOG = "log"
+    """Its level-ups in Client.txt."""
+    IMPORT = "import"
+    """A character imported from Mobalytics (POST /poe2/tree/current)."""
+    MANUAL = "manual"
+    """Added by the user, or made for a build without a character."""
 
 
 class Poe2TreeNodeKind(Enum):
@@ -630,6 +644,10 @@ class Poe2InputModeEnumModel(BaseEnumModel):
     poe2_input_mode: Poe2InputMode
 
 
+class Poe2CharacterSourceEnumModel(BaseEnumModel):
+    poe2_character_source: Poe2CharacterSource
+
+
 ENUM_TYPES = {
     "LogType": LogTypeEnumModel,
     "LogSource": LogSourceEnumModel,
@@ -666,6 +684,7 @@ ENUM_TYPES = {
     "Poe2InputMode": Poe2InputModeEnumModel,
     "Poe2FeatureKind": Poe2FeatureKindEnumModel,
     "Poe2TreeNodeKind": Poe2TreeNodeKindEnumModel,
+    "Poe2CharacterSource": Poe2CharacterSourceEnumModel,
     # Add new enums here as key-value pairs
 }
 

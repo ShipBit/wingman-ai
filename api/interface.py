@@ -36,6 +36,7 @@ from api.enums import (
     WingmanProTtsProvider,
     PerplexityModel,
     Poe2BuildSource,
+    Poe2CharacterSource,
     Poe2ContactOutcome,
     Poe2FeatureKind,
     Poe2Importance,
@@ -2602,6 +2603,22 @@ class Poe2League(BaseModel):
     text: str
 
 
+class Poe2OverlayLayout(BaseModel):
+    """Where and how big the overlay is. Core only keeps it; the client applies it."""
+
+    screen: str = "auto"
+    """"auto" (the monitor holding the game window) or a monitor's name."""
+    side: Literal["right", "left"] = "right"
+    width: Literal["auto", "compact", "standard", "wide"] = "auto"
+    """Compact 440, standard 560, wide 660 logical px; auto by screen width."""
+    text_scale: float = 1.0
+    """Zoom of the overlay: 0.9, 1.0, 1.15 or 1.3."""
+    dock_edge: bool = False
+    """On ultrawide screens dock to the screen edge instead of the centred 16:9 area."""
+    shortcut: str = "Alt+T"
+    """Shows and hides the overlay."""
+
+
 class Poe2Settings(BaseModel):
     """PoE2 settings, kept in the service's own poe2/settings.json."""
 
@@ -2616,7 +2633,8 @@ class Poe2Settings(BaseModel):
     """None: the current softcore trade league."""
     max_level: Optional[int] = None
     """Searches without a level filter of their own only find items usable up to
-    this level. None: no limit."""
+    this level. None: no override (the active character's level with
+    `level_follows_character`, else no limit)."""
     listing_status: str = "securable"
     """Default listing status of new searches."""
     clipboard: bool = True
@@ -2635,6 +2653,16 @@ class Poe2Settings(BaseModel):
     immersive: bool = False
     """Immersive mode: the Wingman's searches find instant buyouts only and
     show the best few in the vendor view instead of the overlay."""
+    overlay: Poe2OverlayLayout = Field(default_factory=Poe2OverlayLayout)
+    """Partial updates work inside it too."""
+    open_on_copy: bool = True
+    """An item copied in game opens the overlay (poe2_item_copied); off, the
+    event is sent only while the overlay is open already."""
+    auto_switch_character: bool = True
+    """The character Client.txt shows playing becomes the active one."""
+    level_follows_character: bool = True
+    """Searches find items up to the active character's level unless
+    `max_level` overrides it."""
 
 
 class Poe2Feature(BaseModel):
@@ -2684,6 +2712,13 @@ class Poe2Setup(BaseModel):
     disclaimer: str
     """GGG's disclaimer, to show with the step."""
     wingmen: list[Poe2SetupWingman]
+    characters: int = 0
+    """Characters not archived."""
+    builds: int = 0
+    """Builds of all characters."""
+    client_log_found: bool = False
+    """Client.txt exists where Core looks (or at the path the user set). Only
+    checked here, not read."""
 
 
 class Poe2Status(BaseModel):
@@ -2696,10 +2731,12 @@ class Poe2Status(BaseModel):
     """The trade site's stats and items are loaded (needed for parsing)."""
     data_error: Optional[str] = None
     max_level: Optional[int] = None
+    """The level limit searches use: `settings.max_level`, else the active
+    character's level (`level_follows_character`), else None."""
     character_name: Optional[str] = None
     character_class: Optional[str] = None
     character_level: Optional[int] = None
-    """From the last level-up in Client.txt."""
+    """From the player's last level-up in Client.txt."""
     area: Optional[str] = None
     """Area code from Client.txt, e.g. "G4_town"."""
     area_level: Optional[int] = None
@@ -2711,6 +2748,9 @@ class Poe2Status(BaseModel):
     settings: Poe2Settings
     disclaimer: str
     """GGG asks every tool to show this wherever PoE2 features appear."""
+    active_character: Optional["Poe2ActiveCharacter"] = None
+    """The character searches, the build and the coach follow; None: free
+    search without a level limit."""
 
 
 class Poe2SessionRequest(BaseModel):
@@ -3054,6 +3094,107 @@ class Poe2BuildImportRequest(BaseModel):
 class Poe2BuildStageRequest(BaseModel):
     stage: str
     """A stage id or name from `Poe2BuildProfile.stages`."""
+
+
+class Poe2Build(BaseModel):
+    """One build guide of a character."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    title: str
+    source_kind: Poe2BuildSource
+    """The site: mobalytics, maxroll, pob (a code or pobb.in/pastebin link),
+    icyveins or text (another page's text)."""
+    source_url: Optional[str] = None
+    """The link it came from; None for a pasted Path of Building code."""
+    stage: Optional[str] = None
+    """The id of the stage shown (`profile.stage`)."""
+    stages: list[Poe2BuildStage] = Field(default_factory=list)
+    profile: Poe2BuildProfile
+    added_at: float = Field(default_factory=time.time)
+
+
+class Poe2CharacterTree(BaseModel):
+    """A character's passive tree as far as Core knows it (details:
+    GET /poe2/tree/current while it is active)."""
+
+    allocated: list[int] = Field(default_factory=list)
+    confirmed: list[int] = Field(default_factory=list)
+    imported_from: Optional[str] = None
+    """"mobalytics", "maxroll" or "pob"; None while nothing is imported."""
+    imported_at: Optional[float] = None
+    quest_points: int = 0
+
+
+class Poe2Character(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    name: str
+    class_name: Optional[str] = None
+    """The base class, e.g. "Duelist"."""
+    ascendancy: Optional[str] = None
+    """E.g. "Master at Arms"."""
+    level: Optional[int] = None
+    """Live from Client.txt's level-ups, else the import's."""
+    league: Optional[str] = None
+    """The trade league its searches go to; set to the current trade league
+    when the character is added."""
+    source: Poe2CharacterSource = Poe2CharacterSource.MANUAL
+    archived: bool = False
+    active_build_id: Optional[str] = None
+    builds: list[Poe2Build] = Field(default_factory=list)
+    tree: Poe2CharacterTree = Field(default_factory=Poe2CharacterTree)
+
+
+class Poe2Characters(BaseModel):
+    characters: list[Poe2Character]
+    active_character_id: Optional[str] = None
+
+
+class Poe2ActiveCharacter(BaseModel):
+    """The active character in a line, for the status."""
+
+    id: str
+    name: str
+    class_name: Optional[str] = None
+    ascendancy: Optional[str] = None
+    level: Optional[int] = None
+    league: Optional[str] = None
+    build_title: Optional[str] = None
+    stage: Optional[str] = None
+    """The active build's stage by name (e.g. "Endgame")."""
+
+
+Poe2Status.model_rebuild()
+
+
+class Poe2CharacterCreateRequest(BaseModel):
+    name: str
+    class_name: Optional[str] = None
+    """A class or ascendancy name; an ascendancy sets both."""
+    league: Optional[str] = None
+    """None: the current trade league."""
+
+
+class Poe2CharacterUpdateRequest(BaseModel):
+    """Fields left out stay as they are."""
+
+    name: Optional[str] = None
+    class_name: Optional[str] = None
+    league: Optional[str] = None
+    archived: Optional[bool] = None
+
+
+class Poe2CharacterBuildRequest(BaseModel):
+    """Either `source` (a link or Path of Building code Core fetches, as
+    POST /poe2/build/import) or the page the client loaded (`url`, `title`,
+    `text`, `data`, as POST /poe2/build)."""
+
+    source: Optional[str] = None
+    stage: Optional[str] = None
+    """With `source`: the stage to show (id or name)."""
+    url: Optional[str] = None
+    title: Optional[str] = None
+    text: Optional[str] = None
+    data: Optional[dict] = None
 
 
 class Poe2TreeNode(BaseModel):

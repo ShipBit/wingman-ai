@@ -16,6 +16,7 @@ from api.interface import (
     InputBinding,
     HudProfilesState,
     Poe2BuildCheck,
+    Poe2Character,
     Poe2LiveHit,
     Poe2ParsedItem,
     Poe2Purchase,
@@ -308,6 +309,23 @@ class Poe2ShowTreeCommand(WebSocketCommandModel):
     """The targets named, in order."""
     path_ids: list[int]
     """Every point on the way, in order, the targets included."""
+
+
+class Poe2CharactersChangedCommand(WebSocketCommandModel):
+    """A character or build was added, changed, removed or activated, or a
+    level-up changed a character's level."""
+
+    command: Literal["poe2_characters_changed"] = "poe2_characters_changed"
+    characters: list[Poe2Character]
+    active_character_id: Optional[str] = None
+
+
+class Poe2CharacterSwitchedCommand(WebSocketCommandModel):
+    """Client.txt showed another character playing and it became the active
+    one (`auto_switch_character`): the overlay shows a short toast."""
+
+    command: Literal["poe2_character_switched"] = "poe2_character_switched"
+    character: Poe2Character
 
 
 class Poe2StatusChangedCommand(WebSocketCommandModel):

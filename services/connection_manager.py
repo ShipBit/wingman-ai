@@ -135,11 +135,13 @@ class ConnectionManager:
         "poe2_vendor",
         "poe2_vendor_close",
         "poe2_tree_changed",
+        "poe2_characters_changed",
         # Moments: an overlay that pops up later for an old copy only confuses.
         "poe2_item_copied",
         "poe2_search_results",
         "poe2_toggle_overlay",
         "poe2_show_tree",
+        "poe2_character_switched",
     )
 
     async def broadcast(self, command: WebSocketCommandModel) -> None:
