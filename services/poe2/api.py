@@ -39,6 +39,8 @@ from api.interface import (
     Poe2Purchase,
     Poe2PurchaseRequest,
     Poe2RateLimitError,
+    Poe2Regex,
+    Poe2RegexRequest,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
     Poe2SavedSearchUpdate,
@@ -53,6 +55,8 @@ from api.interface import (
     Poe2Status,
     Poe2TextRequest,
     Poe2TradeWhisper,
+    Poe2VendorPage,
+    Poe2VendorPageRequest,
     Poe2View,
 )
 from services.poe2 import keybindings
@@ -179,6 +183,30 @@ def create_router(
         """The overlay's screen and the listings in view ("results" screen),
         for the Wingman's prompt."""
         service().set_view(view)
+
+    @router.post("/regex", response_model=Poe2Regex)
+    async def post_poe2_regex(request: Poe2RegexRequest) -> Poe2Regex:
+        """A search string for the game's vendor and stash search field (at
+        most 250 characters): what the request names and, with `from_build`,
+        the build's key mods. 404 when nothing of it can be found by the
+        game's search, or `from_build` without a build."""
+        return await _call(service().vendor_regex(request.request, request.from_build, request.slot))
+
+    @router.get("/vendor", response_model=Optional[Poe2VendorPage])
+    async def get_poe2_vendor() -> Optional[Poe2VendorPage]:
+        """The vendor view's page (immersive mode), or null while it is closed."""
+        return service().vendor()
+
+    @router.post("/vendor/page", response_model=Poe2VendorPage)
+    async def post_poe2_vendor_page(request: Poe2VendorPageRequest) -> Poe2VendorPage:
+        """Another page (0-based) of the vendor view's search; more listings
+        are fetched as needed. 404 without a search."""
+        return await _call(service().vendor_page(request.page))
+
+    @router.delete("/vendor", response_model=None)
+    async def delete_poe2_vendor() -> None:
+        """The user closed the vendor view (poe2_vendor_close follows)."""
+        service().close_vendor()
 
     @router.get("/history", response_model=list[Poe2HistoryEntry])
     async def get_poe2_history() -> list[Poe2HistoryEntry]:

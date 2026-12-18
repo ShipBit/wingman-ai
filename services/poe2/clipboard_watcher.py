@@ -8,11 +8,16 @@ which reveals nothing, and reads the text once when the counter moved while
 macOS: NSPasteboard's changeCount (pyobjc). Windows: GetClipboardSequenceNumber
 (ctypes). Linux has no change counter without reading the clipboard, so there
 the watcher does nothing for now (`supported` is False).
+
+`ClipboardWatcher.write` puts text of ours on the clipboard (the vendor search
+string) and marks that change as seen, so the watcher never reads it back.
 """
 
 from __future__ import annotations
 
 import platform
+import shutil
+import subprocess
 import threading
 import time
 from typing import Callable, Optional
@@ -34,9 +39,15 @@ class _MacClipboard:
         text = pb.stringForType_(self._appkit.NSPasteboardTypeString)
         return str(text) if text is not None else None
 
+    def write(self, text: str) -> None:
+        pb = self._appkit.NSPasteboard.generalPasteboard()
+        pb.clearContents()
+        pb.setString_forType_(text, self._appkit.NSPasteboardTypeString)
+
 
 class _WindowsClipboard:
     CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
 
     def __init__(self):
         import ctypes  # pylint: disable=import-outside-toplevel
@@ -49,6 +60,9 @@ class _WindowsClipboard:
         self._kernel32.GlobalLock.restype = wintypes.LPVOID
         self._kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
         self._kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        self._kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        self._kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        self._user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
 
     def counter(self) -> int:
         return int(self._user32.GetClipboardSequenceNumber())
@@ -74,6 +88,46 @@ class _WindowsClipboard:
                 self._kernel32.GlobalUnlock(handle)
         finally:
             self._user32.CloseClipboard()
+
+    def write(self, text: str) -> None:
+        data = self._ctypes.create_unicode_buffer(text)
+        size = self._ctypes.sizeof(data)
+        for _ in range(5):
+            if self._user32.OpenClipboard(None):
+                break
+            time.sleep(0.05)
+        else:
+            raise OSError("The clipboard is busy.")
+        try:
+            self._user32.EmptyClipboard()
+            handle = self._kernel32.GlobalAlloc(self.GMEM_MOVEABLE, size)
+            pointer = self._kernel32.GlobalLock(handle)
+            self._ctypes.memmove(pointer, data, size)
+            self._kernel32.GlobalUnlock(handle)
+            # The clipboard owns the memory from here on.
+            if not self._user32.SetClipboardData(self.CF_UNICODETEXT, handle):
+                raise OSError("Could not set the clipboard.")
+        finally:
+            self._user32.CloseClipboard()
+
+
+def _linux_write(text: str) -> None:
+    """wl-copy (Wayland) or xclip/xsel (X11); they stay in the background to
+    serve the clipboard."""
+    if shutil.which("wl-copy"):
+        command = ["wl-copy"]
+    elif shutil.which("xclip"):
+        command = ["xclip", "-selection", "clipboard"]
+    elif shutil.which("xsel"):
+        command = ["xsel", "--clipboard", "--input"]
+    else:
+        raise OSError("Copying needs wl-clipboard (Wayland) or xclip (X11).")
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )  # fmt: skip
+    process.stdin.write(text.encode("utf-8"))
+    process.stdin.close()
 
 
 def _backend():
@@ -122,6 +176,26 @@ class ClipboardWatcher:
         if self._stop is not None:
             self._stop.set()
             self._stop = None
+
+    def write(self, text: str) -> None:
+        """Puts our own text on the clipboard; the watcher skips that change.
+        Raises OSError when the clipboard can't be written."""
+        backend = self._backend
+        if backend is None:
+            if platform.system() == "Linux":
+                _linux_write(text)
+                return
+            raise OSError("Copying is not supported here.")
+        try:
+            backend.write(text)
+        except OSError:
+            raise
+        except Exception as error:
+            raise OSError(f"Could not copy: {error}") from error
+        try:
+            self._seen = backend.counter()
+        except Exception:
+            pass
 
     def _run(self, stop: threading.Event) -> None:
         try:

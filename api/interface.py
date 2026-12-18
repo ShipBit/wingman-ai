@@ -2631,6 +2631,9 @@ class Poe2Settings(BaseModel):
     live_sound: bool = True
     live_notify: bool = True
     whisper_notify: bool = True
+    immersive: bool = False
+    """Immersive mode: the Wingman's searches find instant buyouts only and
+    show the best few in the vendor view instead of the overlay."""
 
 
 class Poe2Feature(BaseModel):
@@ -3146,3 +3149,60 @@ class Poe2Purchase(BaseModel):
     price_currency: Optional[str] = None
     search_summary: Optional[str] = None
     """The search it was found with; None for a bookmark or a live hit."""
+
+
+class Poe2RegexRequest(BaseModel):
+    """What the vendor search string should find (POST /poe2/regex)."""
+
+    request: Optional[str] = None
+    """Wanted things in English shorthand: "boots 30 ms fire res life",
+    "rare ring ilvl 65", "2 sockets"; "all of" / "each" makes every stat
+    required instead of any one."""
+    from_build: bool = False
+    """Add the key mods of the loaded build (of `slot`, else of every slot)."""
+    slot: Optional[str] = None
+    """A trade category ("armour.boots") or a slot word ("boots"): only items
+    of that class."""
+
+
+class Poe2RegexPart(BaseModel):
+    label: str
+    """What the fragment finds, e.g. "#% increased Movement Speed 30+"."""
+    fragment: str
+    """Its piece of the regex, e.g. "^\\+?[3-9]\\d.*vement speed$"."""
+
+
+class Poe2Regex(BaseModel):
+    """A search string for the game's vendor or stash search field."""
+
+    regex: str
+    length: int
+    limit: int
+    """The game's search field takes this many characters (250)."""
+    parts: list[Poe2RegexPart]
+    dropped: list[str] = Field(default_factory=list)
+    """Wanted things left out: no wording of their own, or over the limit."""
+    unrecognized: list[str] = Field(default_factory=list)
+    """Words of the request the parser could not place."""
+
+
+class Poe2VendorPageRequest(BaseModel):
+    page: int
+    """0-based."""
+
+
+class Poe2VendorPage(BaseModel):
+    """One page of the vendor view (immersive mode): the best few listings of
+    the Wingman's current search."""
+
+    query_id: str
+    summary: str
+    """The search in words."""
+    page: int
+    """0-based."""
+    page_size: int
+    total: int
+    """Listings the trade site found (it hands out the first 100)."""
+    has_next: bool
+    """Another page can be shown."""
+    items: list[Poe2ItemView]

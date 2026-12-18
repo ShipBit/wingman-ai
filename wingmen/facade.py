@@ -1973,6 +1973,9 @@ class Poe2SearchSummary:
     """The search in words, e.g. "Ring · total maximum Life 80+ · ≤ 2 divine"."""
     sort: str = ""
     """How the results are sorted, e.g. "highest total maximum Life first"."""
+    vendor: Optional[Any] = None
+    """In immersive mode: the Poe2VendorPage the vendor view shows (the
+    first five), else None."""
 
 
 class SkillPoe2:
@@ -2014,7 +2017,7 @@ class SkillPoe2:
         `show` the overlay opens with the results. Raises with a message for the
         user when the trade site says no."""
         parsed, found = await self._service().search_text(text, show=show)
-        return self._summary(parsed, found)
+        return self._summary(parsed, found, show)
 
     async def refine(self, text: str, show: bool = True) -> Poe2SearchSummary:
         """Change the current search (the one on the overlay) with English
@@ -2023,9 +2026,51 @@ class SkillPoe2:
         "add cold res 30". Without a current search it is a new search.
         Added in Wingman 3.3."""
         parsed, found = await self._service().refine(text, show=show)
-        return self._summary(parsed, found)
+        return self._summary(parsed, found, show)
 
-    def _summary(self, parsed, found) -> Poe2SearchSummary:
+    @property
+    def immersive(self) -> bool:
+        """Immersive mode: searches with `show` find instant buyouts only and
+        open the vendor view (five at a time) instead of the overlay.
+        Added in Wingman 3.3."""
+        return self._service().settings.immersive
+
+    def set_immersive(self, on: bool) -> None:
+        """Switch immersive mode on or off (kept in the PoE2 settings); off
+        closes the vendor view."""
+        self._service().set_immersive(on)
+
+    @property
+    def vendor_page(self):
+        """The Poe2VendorPage the vendor view shows, or None while it is closed."""
+        return self._service().vendor()
+
+    async def turn_vendor_page(self, text: str):
+        """"next five", "show me more", "previous", "back to the first ones",
+        "page 3": the vendor view turns its page and the Poe2VendorPage comes
+        back. None when the text asks for something else (refine it) or the
+        view is closed."""
+        return await self._service().turn_vendor_page(text)
+
+    def close_vendor(self) -> None:
+        """Close the vendor view."""
+        self._service().close_vendor()
+
+    async def vendor_regex(self, text: str = "", from_build: bool = False, slot: Optional[str] = None, copy: bool = True):
+        """A search string for the game's vendor and stash search field from
+        English shorthand ("boots 30 ms fire res life", "rare ring ilvl 65",
+        "what my build wants"): a Poe2Regex with `regex`, `length`, `limit`,
+        `parts`, `dropped` and `unrecognized`. With `copy` it goes on the
+        clipboard for the user to paste (the game is never typed into).
+        Raises with a message for the user when nothing can be found."""
+        return await self._service().vendor_regex(text, from_build, slot, copy=copy)
+
+    async def copy_to_clipboard(self, text: str) -> None:
+        """Put text on the clipboard for the user to paste in game (PoE2's
+        clipboard watcher skips it). Raises OSError when it can't."""
+        await self._service().copy_text(text)
+
+    def _summary(self, parsed, found, show: bool = False) -> Poe2SearchSummary:
         from services.poe2.search_spec import sort_text
         from services.poe2.service import describe
 
@@ -2045,6 +2090,7 @@ class SkillPoe2:
             best=describe(found.results[0]) if found.results else None,
             search=service.describe(parsed.spec),
             sort=sort_text(parsed.spec),
+            vendor=service.vendor() if show and service.settings.immersive else None,
         )
 
     def screen_context(self) -> Optional[str]:

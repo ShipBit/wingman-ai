@@ -23,6 +23,7 @@ from api.interface import (
     Poe2SearchSpec,
     Poe2Status,
     Poe2TradeWhisper,
+    Poe2VendorPage,
     ScGameLogStatus,
     ScTelemetryStatus,
     TokenUsage,
@@ -271,6 +272,20 @@ class Poe2PurchaseCommand(WebSocketCommandModel):
 
     command: Literal["poe2_purchase"] = "poe2_purchase"
     purchase: Poe2Purchase
+
+
+class Poe2VendorCommand(WebSocketCommandModel):
+    """The vendor view (immersive mode) shows this page: a new search from
+    the Wingman, a refined one or another page."""
+
+    command: Literal["poe2_vendor"] = "poe2_vendor"
+    page: Poe2VendorPage
+
+
+class Poe2VendorCloseCommand(WebSocketCommandModel):
+    """The Wingman or the user closed the vendor view."""
+
+    command: Literal["poe2_vendor_close"] = "poe2_vendor_close"
 
 
 class Poe2StatusChangedCommand(WebSocketCommandModel):

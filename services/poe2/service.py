@@ -37,6 +37,8 @@ from api.commands import (
     Poe2StatusChangedCommand,
     Poe2ToggleOverlayCommand,
     Poe2TradeWhisperCommand,
+    Poe2VendorCloseCommand,
+    Poe2VendorCommand,
     WebSocketCommandModel,
 )
 from api.enums import LogType, Poe2ContactOutcome, Poe2Importance
@@ -51,6 +53,8 @@ from api.interface import (
     Poe2LiveHit,
     Poe2ParseResult,
     Poe2Purchase,
+    Poe2Regex,
+    Poe2RegexPart,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
     Poe2SavedSearchUpdate,
@@ -61,6 +65,7 @@ from api.interface import (
     Poe2StatEntry,
     Poe2Status,
     Poe2TradeWhisper,
+    Poe2VendorPage,
     Poe2View,
 )
 from services.event_subscribers import Subscriber
@@ -73,6 +78,7 @@ from services.poe2 import (
     item_parser,
     screen_context,
     trade_data,
+    vendor_regex,
 )
 from services.poe2.client_log import ClientLogWatcher, LogEvent, is_trade_request
 from services.poe2.clipboard_watcher import ClipboardWatcher
@@ -105,6 +111,7 @@ MAX_LISTINGS = 1000
 MAX_WHISPERS = 50
 MAX_HITS = 100
 MAX_VIEW = 6
+VENDOR_PAGE = 5
 HISTORY_SIZE = 50
 
 printr = Printr()
@@ -154,6 +161,8 @@ class _Current:
     summary: str
     results: list[Poe2ItemView] = field(default_factory=list)
     """Every listing fetched so far, in order."""
+    sort: str = ""
+    """The sort in words."""
 
 
 @dataclass
@@ -218,6 +227,10 @@ class Poe2Service:
         """Listing id -> the query it came from (summary, league)."""
         self._current: Optional[_Current] = None
         self._view: Optional[Poe2View] = None
+        self._vendor: Optional[_Current] = None
+        """The search the vendor view shows (immersive mode); None while closed."""
+        self._vendor_page = 0
+        self._regex_corpus: Optional[vendor_regex.Corpus] = None
         self._history = storage.history()
         self._purchases = storage.purchases()
         self._last_item: Optional[item_parser.ParsedItem] = None
@@ -635,10 +648,12 @@ class Poe2Service:
                 self._listing_query.pop(gone, None)
 
     async def search(
-        self, spec: Poe2SearchSpec, league: Optional[str] = None, show: bool = False
+        self, spec: Poe2SearchSpec, league: Optional[str] = None, show: bool = False, vendor: bool = False
     ) -> Poe2SearchResult:
         """Runs a search and fetches the first 20 listings. A newer search
-        replaces one still waiting for the rate limit (raises Superseded)."""
+        replaces one still waiting for the rate limit (raises Superseded).
+        `show` opens the overlay with the results; with `vendor` the vendor
+        view shows the first page instead."""
         await self.ensure_data()
         if is_empty(spec):
             raise NotFound('Say what you are looking for first, e.g. "ring life 80 res 2 div".')
@@ -677,19 +692,31 @@ class Poe2Service:
             league=league,
             web_url=web_url(league, query_id),
         )
+        current = _Current(
+            spec=spec.model_copy(deep=True),
+            league=league,
+            query_id=query_id,
+            total=total,
+            summary=described,
+            results=list(result.results),
+            sort=sort_text(spec, self._sort_stat_text(spec)),
+        )
         with self._lock:
-            self._current = _Current(
-                spec=spec.model_copy(deep=True),
-                league=league,
-                query_id=query_id,
-                total=total,
-                summary=described,
-                results=list(result.results),
-            )
+            self._current = current
         self._add_history(spec, league, described, total)
-        if show:
+        if vendor:
+            with self._lock:
+                self._vendor, self._vendor_page = current, 0
+            self._send(Poe2VendorCommand(page=self._vendor_page_view(current, 0)))
+        elif show:
             self._send(Poe2SearchResultsCommand(spec=spec, result=result))
         return result
+
+    def _sort_stat_text(self, spec: Poe2SearchSpec) -> Optional[str]:
+        if (spec.sort_by or "").startswith(STAT_SORT_PREFIX) and self._data:
+            entry = self._data.stat(spec.sort_by[len(STAT_SORT_PREFIX) :])
+            return entry.text if entry else None
+        return None
 
     def describe(self, spec: Poe2SearchSpec) -> str:
         data = self._data
@@ -706,8 +733,9 @@ class Poe2Service:
         self._remember(query_id, query, listings)
         views = [from_listing(l, query.league) for l in listings]
         with self._lock:
-            if self._current is not None and self._current.query_id == query_id:
-                self._current.results.extend(views)
+            for search in {id(s): s for s in (self._current, self._vendor) if s is not None}.values():
+                if search.query_id == query_id:
+                    search.results.extend(views)
         return Poe2SearchResult(
             query_id=query_id,
             total=query.total,
@@ -718,25 +746,195 @@ class Poe2Service:
         )
 
     async def search_text(self, text: str, show: bool = True) -> tuple[Poe2ParseResult, Poe2SearchResult]:
-        """Shorthand -> search. For the skill and the facade."""
+        """Shorthand -> search. For the skill and the facade. In immersive
+        mode a shown search finds instant buyouts only and goes to the
+        vendor view."""
         parsed = await self.parse(text)
-        return parsed, await self.search(parsed.spec, show=show)
+        vendor = self._immersive(parsed.spec, show)
+        return parsed, await self.search(parsed.spec, show=show, vendor=vendor)
 
     async def refine(self, text: str, show: bool = True) -> tuple[Poe2ParseResult, Poe2SearchResult]:
         """Applies shorthand to the current search instead of starting a new
         one: sorting ("most life first"), price caps, importance, stats added
-        or removed. Without a current search it is a new search."""
+        or removed. Without a current search it is a new search. In
+        immersive mode the vendor view's search is the one refined, and the
+        view starts again at its first page."""
         with self._lock:
-            current = self._current
+            current = self._vendor if show and self._settings.immersive and self._vendor else self._current
         if current is None:
             return await self.search_text(text, show=show)
         parsed = await self.parse(text, base=current.spec)
-        return parsed, await self.search(parsed.spec, league=current.league, show=show)
+        vendor = self._immersive(parsed.spec, show)
+        return parsed, await self.search(parsed.spec, league=current.league, show=show, vendor=vendor)
+
+    def _immersive(self, spec: Poe2SearchSpec, show: bool) -> bool:
+        """In immersive mode the Wingman's searches show in the vendor view
+        and find instant buyouts only, whatever the listing setting says."""
+        if not show or not self.settings.immersive:
+            return False
+        spec.status = "securable"
+        return True
+
+    # --- vendor view (immersive mode) -------------------------------------------------
+
+    def set_immersive(self, on: bool) -> Poe2Status:
+        """Immersive mode on or off, kept in the settings. Off closes the vendor view."""
+        status = self.update_settings(Poe2Settings(immersive=on))
+        if not on:
+            self.close_vendor()
+        return status
+
+    def _vendor_page_view(self, search: _Current, page: int) -> Poe2VendorPage:
+        with self._lock:
+            query = self._queries.get(search.query_id)
+            remaining = len(query.remaining) if query else 0
+            start = page * VENDOR_PAGE
+            items = list(search.results[start : start + VENDOR_PAGE])
+            has_next = len(search.results) > start + VENDOR_PAGE or remaining > 0
+        return Poe2VendorPage(
+            query_id=search.query_id,
+            summary=search.summary,
+            page=page,
+            page_size=VENDOR_PAGE,
+            total=search.total,
+            has_next=has_next,
+            items=items,
+        )
+
+    def vendor(self) -> Optional[Poe2VendorPage]:
+        """The page the vendor view shows; None while it is closed."""
+        with self._lock:
+            search, page = self._vendor, self._vendor_page
+        return self._vendor_page_view(search, page) if search else None
+
+    async def vendor_page(self, page: int) -> Poe2VendorPage:
+        """Another page of the vendor view's search (of the current search
+        when the view is closed). Fetches more listings from the trade site
+        when the page needs them; past the last listing it stays on the last
+        page."""
+        with self._lock:
+            search = self._vendor or self._current
+        if search is None:
+            raise NotFound("No search to show. Ask the Wingman for an item first.")
+        page = max(0, int(page))
+        while len(search.results) < (page + 1) * VENDOR_PAGE:
+            with self._lock:
+                query = self._queries.get(search.query_id)
+                more = bool(query and query.remaining)
+            if not more:
+                break
+            await self.more(search.query_id)
+        last = max(0, (len(search.results) - 1) // VENDOR_PAGE)
+        page = min(page, last)
+        with self._lock:
+            self._vendor, self._vendor_page = search, page
+        view = self._vendor_page_view(search, page)
+        self._send(Poe2VendorCommand(page=view))
+        return view
+
+    async def turn_vendor_page(self, text: str) -> Optional[Poe2VendorPage]:
+        """"next five", "show me more", "previous", "back to the first ones",
+        "page 3" turn the vendor view's page. None when the text asks for
+        something else (a refine) or the view is closed."""
+        with self._lock:
+            page, is_open = self._vendor_page, self._vendor is not None
+        if not is_open:
+            return None
+        wanted = paging(text, page)
+        if wanted is None:
+            return None
+        return await self.vendor_page(wanted)
+
+    def close_vendor(self) -> None:
+        """The Wingman or the user closed the vendor view."""
+        with self._lock:
+            was_open, self._vendor = self._vendor is not None, None
+            self._vendor_page = 0
+        if was_open:
+            self._send(Poe2VendorCloseCommand())
+
+    # --- vendor search string ---------------------------------------------------------
+
+    async def copy_text(self, text: str) -> None:
+        """Our own text on the clipboard; the clipboard watcher skips it."""
+        await asyncio.to_thread(self.clipboard.write, text)
+
+    async def vendor_regex(
+        self,
+        request: Optional[str] = None,
+        from_build: bool = False,
+        slot: Optional[str] = None,
+        copy: bool = False,
+    ) -> Poe2Regex:
+        """A search string for the game's vendor (and stash) search field:
+        what `request` names (stats with minimums, class, base, rarity, item
+        level, maximum required level, sockets) and with `from_build` the
+        build's key mods (of `slot`, else of every slot). With `copy` it goes
+        on the clipboard (the clipboard watcher skips it)."""
+        await self.ensure_data()
+        if self._regex_corpus is None:
+            game = await asyncio.to_thread(game_data.bundled)
+            self._regex_corpus = await asyncio.to_thread(vendor_regex.Corpus.from_game_data, game)
+        corpus = self._regex_corpus
+        request = (request or "").strip()
+        wants: list[vendor_regex.Want] = []
+        unrecognized: list[str] = []
+        category = None
+        if slot:
+            category = slot if "." in slot else self._parser.parse(slot, Poe2SearchSpec()).spec.category
+        mode = "any"
+        if request:
+            words = request
+            if vendor_regex.ALL_WORDS.search(words):
+                mode = "all"
+                words = vendor_regex.ALL_WORDS.sub(" ", words)
+            sockets, words = vendor_regex.take_sockets(words)
+            if vendor_regex.BUILD_WORDS.search(words):
+                from_build = True
+                words = vendor_regex.BUILD_WORDS.sub(" ", words)
+            parsed = self._parser.parse(words, Poe2SearchSpec()) if words.strip() else None
+            if parsed is not None:
+                spec = parsed.spec
+                unrecognized = [w for w in parsed.unrecognized if any(c.isalnum() for c in w)]
+                category = category or spec.category
+                wants += vendor_regex.wants_from_spec(corpus, spec)
+            if sockets:
+                wants.append(vendor_regex.sockets_want(corpus, sockets))
+        if category:
+            wants.insert(0, vendor_regex.class_want(category))
+        if from_build:
+            build = self._build
+            if build is None:
+                raise NotFound("No build loaded. Load a build guide first.")
+            wants += vendor_regex.build_wants(corpus, build, category)
+        stats = [w for w in wants if w.kind == "stat"]
+        if not wants or (from_build and not stats and not request):
+            raise NotFound('Say what the vendor should show, e.g. "boots movement speed 30 fire res".')
+        result = await asyncio.to_thread(vendor_regex.Generator(corpus).build, wants, mode)
+        if not result.regex:
+            raise NotFound("None of that has a wording the game's search can find.")
+        if copy:
+            await self.copy_text(result.regex)
+        return Poe2Regex(
+            regex=result.regex,
+            length=result.length,
+            limit=vendor_regex.LIMIT,
+            parts=[Poe2RegexPart(label=p.label, fragment=p.fragment) for p in result.parts],
+            dropped=result.dropped,
+            unrecognized=unrecognized,
+        )
 
     def screen_context(self) -> Optional[str]:
-        """What the overlay shows, for the Wingman's prompt (about 250 tokens
-        at most): the current search and the listings in view. None unless
-        PoE2 is on and the overlay is open on the results screen."""
+        """What the overlay or the vendor view shows, for the Wingman's prompt
+        (about 250 tokens at most): the search and the listings in view. None
+        unless the vendor view is open, or PoE2 is on and the overlay is open
+        on the results screen."""
+        vendor = self.vendor()
+        if vendor is not None:
+            with self._lock:
+                search = self._vendor
+            if search is not None:
+                return screen_context.vendor_block(vendor, search.sort, search.spec.stats)
         if not self.settings.enabled or not self.focus.overlay_open:
             return None
         with self._lock:
@@ -748,12 +946,8 @@ class Poe2Service:
             if not view.listing_ids:
                 items = current.results[: screen_context.MAX_LISTINGS]
             spec = current.spec
-        stat_text = None
-        if (spec.sort_by or "").startswith(STAT_SORT_PREFIX) and self._data:
-            entry = self._data.stat(spec.sort_by[len(STAT_SORT_PREFIX) :])
-            stat_text = entry.text if entry else None
         return screen_context.results_block(
-            current.summary, current.total, sort_text(spec, stat_text), items, spec.stats
+            current.summary, current.total, sort_text(spec, self._sort_stat_text(spec)), items, spec.stats
         )
 
     # --- search history -------------------------------------------------------------
@@ -1193,3 +1387,38 @@ def describe(item_view: Poe2ItemView) -> str:
         return f"{name} for {_clean(item_view.price_amount)} {item_view.price_currency or ''}".strip()
     return name
 
+
+_NEXT = {"next", "more", "further", "following", "forward", "another", "other", "others"}
+_PREVIOUS = {"previous", "prev", "back", "before", "earlier", "last"}
+_FIRST = {"first", "start", "beginning", "top", "best"}
+_FILLER = {
+    "show", "me", "us", "the", "ones", "one", "five", "5", "page", "results", "items", "listings",
+    "offers", "go", "to", "please", "let's", "lets", "see", "some", "a", "few", "again", "them",
+    "of", "page", "and", "turn", "flip", "what", "else", "have", "you", "got", "now", "set", "batch",
+}  # fmt: skip
+
+
+def paging(text: str, page: int) -> Optional[int]:
+    """The page a request asks for, from the page shown; None when the
+    request is not about paging ("with cold res" is a refine)."""
+    words = [w.strip(".,!?") for w in text.lower().split()]
+    words = [w for w in words if w]
+    if not words:
+        return None
+    for i, word in enumerate(words[:-1]):
+        if word == "page" and words[i + 1].isdigit():
+            rest = words[:i] + words[i + 2 :]
+            if all(w in _FILLER | _NEXT | _PREVIOUS | _FIRST for w in rest):
+                return max(0, int(words[i + 1]) - 1)
+            return None
+    if not all(w in _FILLER | _NEXT | _PREVIOUS | _FIRST for w in words):
+        return None
+    if any(w in _FIRST for w in words) and not any(w in _NEXT for w in words):
+        if "last" in words and "first" not in words:
+            return max(0, page - 1)
+        return 0
+    if any(w in _PREVIOUS for w in words):
+        return max(0, page - 1)
+    if any(w in _NEXT for w in words):
+        return page + 1
+    return None

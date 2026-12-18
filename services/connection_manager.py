@@ -132,6 +132,8 @@ class ConnectionManager:
         "poe2_status_changed",
         "poe2_rate_wait",
         "poe2_live_state",
+        "poe2_vendor",
+        "poe2_vendor_close",
         # Moments: an overlay that pops up later for an old copy only confuses.
         "poe2_item_copied",
         "poe2_search_results",
