@@ -3,7 +3,8 @@
 The operation ids are the function names here; the client generates its API
 from them. Errors: 404 for things that are gone or not an item, 409 when a
 newer search replaced this one, 422 for a build source Core can't import,
-429 when the trade site's limit blocks, 503 while the trade data cannot be
+429 when the trade site's limit blocks (`Poe2RateLimitError`: `detail` and
+`retry_after` in seconds, also as Retry-After header), 503 while the trade data cannot be
 loaded, 502 for other trade site answers and builds that could not be fetched.
 """
 
@@ -13,7 +14,9 @@ import asyncio
 
 from typing import TYPE_CHECKING, Callable, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 from api.interface import (
     Poe2BuildImportRequest,
@@ -32,6 +35,7 @@ from api.interface import (
     Poe2MoreRequest,
     Poe2OverlayState,
     Poe2ParseResult,
+    Poe2RateLimitError,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
     Poe2SearchRequest,
@@ -58,15 +62,39 @@ if TYPE_CHECKING:
 TAGS = ["poe2"]
 
 
+class _RateLimitedHTTP(HTTPException):
+    def __init__(self, error: RateLimited):
+        self.retry_after = int(error.seconds + 0.999)
+        super().__init__(status_code=429, detail=str(error), headers={"Retry-After": str(self.retry_after)})
+
+
+class _Poe2Route(APIRoute):
+    """Answers a 429 with `retry_after` in the body next to `detail`, so the
+    client needs no header or message parsing."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except _RateLimitedHTTP as error:
+                return JSONResponse(
+                    status_code=429,
+                    content=Poe2RateLimitError(detail=error.detail, retry_after=error.retry_after).model_dump(),
+                    headers=error.headers,
+                )
+
+        return route
+
+
 def _http_error(error: Exception) -> HTTPException:
     if isinstance(error, NotFound):
         return HTTPException(status_code=404, detail=str(error))
     if isinstance(error, Superseded):
         return HTTPException(status_code=409, detail="A newer search replaced this one.")
     if isinstance(error, RateLimited):
-        return HTTPException(
-            status_code=429, detail=str(error), headers={"Retry-After": str(int(error.seconds + 0.999))}
-        )
+        return _RateLimitedHTTP(error)
     if isinstance(error, (UnsupportedSource, NotABuild)):
         return HTTPException(status_code=422, detail=str(error))
     if isinstance(error, FetchFailed):
@@ -98,7 +126,12 @@ def create_router(
     config_service: Callable[[], Optional["ConfigService"]] = lambda: None,
 ) -> APIRouter:
     """`config_service` reaches the Wingman configs for the key bindings import."""
-    router = APIRouter(prefix="/poe2", tags=TAGS)
+    router = APIRouter(
+        prefix="/poe2",
+        tags=TAGS,
+        route_class=_Poe2Route,
+        responses={429: {"model": Poe2RateLimitError, "description": "The trade site's limit blocks."}},
+    )
 
     @router.get("/status", response_model=Poe2Status)
     async def get_poe2_status() -> Poe2Status:

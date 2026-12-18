@@ -42,6 +42,7 @@ def test_errors_map_to_status_codes(client, service, trade_site):
     trade_site.status_for["/api/trade2/search/"] = (429, {}, {"Retry-After": "12"})
     r = client.post("/poe2/search", json={"spec": {"category": "accessory.ring"}})
     assert r.status_code == 429 and r.headers["retry-after"] == "12"
+    assert r.json()["retry_after"] == 12 and "12 s" in r.json()["detail"]
     service.limiter._blocked_until.clear()  # or the next search waits out the 12 s
     trade_site.status_for["/api/trade2/search/"] = (400, {"error": {"message": "Invalid query"}}, {})
     r = client.post("/poe2/search", json={"spec": {"category": "accessory.ring"}})

@@ -3005,6 +3005,15 @@ class Poe2KeyBindings(BaseModel):
     bindings: list[Poe2KeyBinding] = Field(default_factory=list)
 
 
+class Poe2RateLimitError(BaseModel):
+    """The body of a 429 from /poe2: the trade site's limit blocks."""
+
+    detail: str
+    retry_after: int
+    """Seconds until the trade site takes the next request (also in the
+    Retry-After header)."""
+
+
 class Poe2KeyBindingsImportRequest(BaseModel):
     path: Optional[str] = None
     """The game's poe2_production_Config.ini. None: Core looks in the usual places."""
