@@ -1,0 +1,19 @@
+2026/12/14 10:00:01 100 9556bd46 [INFO Client 25445] Async connecting to fra.login.pathofexile2.com:21267
+2026/12/14 10:00:01 101 9556bd46 [INFO Client 25445] Connected to fra.login.pathofexile2.com in 4ms.
+2026/12/14 10:00:05 102 aa [DEBUG Client 25445] Generating level 15 area "G1_town" with seed 1
+2026/12/14 10:01:00 103 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: armour1_, name: Armour
+2026/12/14 10:10:00 104 fb80d93e [INFO Client 25445] : Kessa (Mercenary) is now level 12
+2026/12/14 10:10:30 105 fb80d93e [INFO Client 25445] : You have received 2 Passive Skill Points.
+2026/12/14 10:10:31 106 fb80d93e [INFO Client 25445] : You have received 2 Weapon Set Passive Skill Points.
+2026/12/14 10:11:00 107 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: melee1, name: Melee Damage
+2026/12/14 10:11:02 108 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: stun1, name: Stun
+2026/12/14 10:11:30 109 fb80d93e [INFO Client 25445] #Chatter: Successfully allocated passive skill id: brutal1, name: Brutal
+2026/12/14 10:12:00 110 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: strength999, name: From a newer patch
+2026/12/14 10:13:00 111 fa2ac15a [INFO Client 25445] Successfully unallocated passive skill id: stun1, name: Stun
+2026/12/14 10:13:05 112 fa2ac071 [INFO Client 25445] Successfully allocated passive skill id: armour1_, name: Armour
+2026/12/14 10:30:00 113 aa [INFO Client 25445] Closing game gracefully
+2026/12/14 20:00:01 200 9556bd46 [INFO Client 59118] Async connecting to fra.login.pathofexile2.com:21267
+2026/12/14 20:00:01 201 9556bd46 [INFO Client 59118] Connected to fra.login.pathofexile2.com in 5ms.
+2026/12/14 20:01:00 202 fa2ac071 [INFO Client 59118] Successfully allocated passive skill id: brutal1, name: Brutal
+2026/12/14 20:05:00 203 fb80d93e [INFO Client 59118] : Bramble (Witch) is now level 30
+2026/12/14 20:06:00 204 fa2ac071 [INFO Client 59118] Successfully allocated passive skill id: brutal1, name: Brutal
