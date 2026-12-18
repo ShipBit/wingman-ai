@@ -10,6 +10,7 @@ and attack speed count alike at the same importance.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -290,3 +291,78 @@ def summary(spec: Poe2SearchSpec, category_text: Optional[str] = None) -> str:
     if spec.price and spec.price.max is not None:
         parts.append(f"≤ {clean_number(spec.price.max)} {spec.price.currency or 'ex'}")
     return " · ".join(parts) if parts else "Everything"
+
+
+STAT_SORT_PREFIX = "stat."
+"""`sort_by` "stat.<stat id>" sorts by that stat, highest first (the trade
+site's own sort key, e.g. "stat.pseudo.pseudo_total_life")."""
+
+
+def stat_name(text: str) -> str:
+    """"+# total maximum Life" -> "total maximum Life"."""
+    return " ".join(re.sub(r"[+-]?#%?", " ", text).split())
+
+
+def stat_phrase(f: Poe2StatFilter) -> str:
+    """"total maximum Life 80+", "increased Attack Speed (high)"."""
+    phrase = stat_name(f.text)
+    if f.min is not None and f.max is not None:
+        phrase += f" {clean_number(f.min)}–{clean_number(f.max)}"
+    elif f.min is not None:
+        phrase += f" {clean_number(f.min)}+"
+    elif f.max is not None:
+        phrase += f" ≤{clean_number(f.max)}"
+    if is_weighted(f):
+        phrase += f" ({f.importance.value})"
+    return phrase
+
+
+def price_phrase(spec: Poe2SearchSpec) -> Optional[str]:
+    price = spec.price
+    if price is None or (price.min is None and price.max is None):
+        return None
+    currency = price.currency or "exalted"
+    if price.min is not None and price.max is not None:
+        return f"{clean_number(price.min)}–{clean_number(price.max)} {currency}"
+    if price.max is not None:
+        return f"≤ {clean_number(price.max)} {currency}"
+    return f"≥ {clean_number(price.min)} {currency}"
+
+
+def describe(spec: Poe2SearchSpec, category_text: Optional[str] = None, max_stats: int = 3) -> str:
+    """One line for the search history and the Wingman: "Ring · total
+    maximum Life 80+ · ≤ 2 divine"."""
+    parts: list[str] = []
+    if spec.name:
+        parts.append(spec.name)
+    if spec.type and spec.type != spec.name:
+        parts.append(spec.type)
+    if not spec.name and not spec.type and (category_text or spec.category):
+        parts.append(category_text or spec.category)
+    if spec.rarity and spec.rarity != "unique":
+        parts.append(spec.rarity)
+    active = [f for f in spec.stats if is_enabled(f)]
+    parts.extend(stat_phrase(f) for f in active[:max_stats])
+    if len(active) > max_stats:
+        parts.append(f"{len(active) - max_stats} more stats")
+    price = price_phrase(spec)
+    if price:
+        parts.append(price)
+    return " · ".join(parts) if parts else "Everything"
+
+
+def sort_text(spec: Poe2SearchSpec, stat_text: Optional[str] = None) -> str:
+    """How the results are sorted, in words. `stat_text` names a sort stat
+    that is not among the search's stats."""
+    key = spec.sort_by
+    if key is None:
+        return "best match" if uses_weights(spec) else "cheapest first"
+    if key == "price":
+        return "cheapest first"
+    if key.startswith(STAT_SORT_PREFIX):
+        stat_id = key[len(STAT_SORT_PREFIX) :]
+        row = next((f for f in spec.stats if f.stat_id == stat_id), None)
+        name = stat_name(row.text) if row else (stat_name(stat_text) if stat_text else stat_id)
+        return f"highest {name} first"
+    label = dict(SORT_OPTIONS).get(key, key)
+    return f"highest {label} first"

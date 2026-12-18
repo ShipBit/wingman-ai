@@ -2,6 +2,8 @@
 
 import json
 
+from api.enums import Poe2Importance
+
 from services.poe2.search_spec import request_body
 
 
@@ -125,7 +127,8 @@ def test_prop_filter(parser):
 def test_price_minimum_and_sort_cheapest(parser):
     r = parser.parse("belt life >3 div cheapest")
     assert r.spec.price.min == 3 and r.spec.price.max is None
-    assert r.spec.sort_by is None
+    # Cheapest first even when the search ranks by weights.
+    assert r.spec.sort_by == "price"
 
 
 def test_unknown_words_are_reported(parser):
@@ -140,3 +143,74 @@ def test_request_body(parser):
     assert '"id":"pseudo.pseudo_total_life"' in body
     assert '"price":{"max":2,"option":"divine"}' in body
     assert '"sort":{"price":"asc"}' in body
+
+
+# --- refining the search on screen ------------------------------------------------
+
+
+def _weighted_ring(parser):
+    spec = parser.parse("ring life 80 cold res 20 2 div").spec
+    for f in spec.stats:
+        f.importance = Poe2Importance.MID
+    return spec
+
+
+def test_refine_sorts_by_a_stat(parser):
+    base = _weighted_ring(parser)
+    spec = parser.parse("most life first", base=base).spec
+    assert spec.sort_by == "stat.pseudo.pseudo_total_life"
+    assert len(spec.stats) == 2  # life was there already
+    assert request_body(spec)["sort"] == {"stat.pseudo.pseudo_total_life": "desc"}
+    assert base.sort_by is None  # the base is not changed
+
+    # A stat not in the search yet is added to sort by it.
+    spec = parser.parse("highest mana", base=base).spec
+    assert spec.sort_by == "stat.pseudo.pseudo_total_mana"
+    assert [f.stat_id for f in spec.stats][-1] == "pseudo.pseudo_total_mana"
+    # Shorthand wordings resolve to the real stat.
+    spec = parser.parse("sort by attack speed", base=base).spec
+    assert spec.sort_by.startswith("stat.explicit.")
+
+    assert parser.parse("cheapest first", base=base).spec.sort_by == "price"
+    assert parser.parse("sort by dps", base=base).spec.sort_by == "dps"
+    best = parser.parse("best match", base=parser.parse("most life", base=base).spec).spec
+    assert best.sort_by is None
+
+
+def test_refine_price_cap(parser):
+    base = _weighted_ring(parser)
+    spec = parser.parse("under 50 ex", base=base).spec
+    assert spec.price.max == 50 and spec.price.currency == "exalted"
+    spec = parser.parse("cheaper than 1.5 divine", base=base).spec
+    assert spec.price.max == 1.5 and spec.price.currency == "divine"
+    assert parser.parse("any price", base=base).spec.price is None
+
+
+def test_refine_importance_and_values(parser):
+    base = _weighted_ring(parser)
+    spec = parser.parse("life is a must", base=base).spec
+    life, cold = spec.stats
+    assert life.importance == Poe2Importance.MUST and cold.importance == Poe2Importance.MID
+    spec = parser.parse("make cold res more important", base=base).spec
+    assert spec.stats[1].importance == Poe2Importance.HIGH
+    spec = parser.parse("must have cold res", base=base).spec
+    assert spec.stats[1].importance == Poe2Importance.MUST
+    assert spec.stats[0].importance == Poe2Importance.MID
+    # A new value replaces the base's.
+    spec = parser.parse("life 100", base=base).spec
+    assert spec.stats[0].min == 100 and len(spec.stats) == 2
+
+
+def test_refine_adds_and_removes_stats(parser):
+    base = _weighted_ring(parser)
+    spec = parser.parse("remove cold res", base=base).spec
+    assert [f.stat_id for f in spec.stats] == ["pseudo.pseudo_total_life"]
+    spec = parser.parse("add mana 40 without life", base=base).spec
+    assert [f.stat_id for f in spec.stats] == [
+        "pseudo.pseudo_total_cold_resistance",
+        "pseudo.pseudo_total_mana",
+    ]
+    assert spec.stats[-1].min == 40
+    # Sorting by a removed stat goes back to best match.
+    sorted_spec = parser.parse("most life first", base=base).spec
+    assert parser.parse("drop life", base=sorted_spec).spec.sort_by is None
