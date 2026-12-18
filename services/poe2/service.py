@@ -3,8 +3,9 @@ searches, saved searches, bookmarks and the build (docs/poe2.md).
 
 One service for the whole process, like services/sc_gamelog. It starts with
 Core and stays idle until PoE2 is used: no network before the first PoE2 call
-or an enabled live search. With PoE2 switched on in its settings it watches
-the clipboard and reads Client.txt, each in a thread of its own.
+or an enabled live search. With PoE2 switched on in its settings it loads the
+trade data (leagues, stats; normally from the 6 h cache), watches the
+clipboard and reads Client.txt, each in a thread of its own.
 
 The REST API (`/poe2`, services/poe2/api.py) runs on Core's main loop, the
 skill's tools on turn loops, the watchers in threads. So the state here sits
@@ -155,6 +156,7 @@ class Poe2Service:
         self.send: Optional[Callable[[WebSocketCommandModel], None]] = None
         """Set by WingmanCore: hands a command to the client (any thread)."""
         self._lock = threading.Lock()
+        self._status_lock = threading.Lock()
         self._settings = storage.settings()
         self._session_id, self._account = self._load_session()
         self.limiter = RateLimiter()
@@ -166,6 +168,8 @@ class Poe2Service:
         self._parser: Optional[QueryParser] = None
         self._data_error: Optional[str] = None
         self._data_loading = threading.Lock()
+        self._loader: Optional[threading.Thread] = None
+        """Loads the trade data in the background while PoE2 is enabled."""
         self._generation = 0
         self._queries: OrderedDict[str, _Query] = OrderedDict()
         self._listings: OrderedDict[str, dict] = OrderedDict()
@@ -211,6 +215,8 @@ class Poe2Service:
         elif self.client_log:
             self.client_log.stop()
             self.client_log = None
+        if s.enabled:
+            self._load_data_in_background()
         if any(x.live for x in self._saved):
             self.live.sync(self._saved)
 
@@ -262,8 +268,13 @@ class Poe2Service:
                 continue
             loop.call_soon_threadsafe(subscriber.offer, event)
 
-    def _status_changed(self) -> None:
-        self._send(Poe2StatusChangedCommand(status=self.status()))
+    def _status_changed(self) -> Poe2Status:
+        """Status taken and sent in one step, so a status sent later is never
+        older (the trade data loader and a settings change can race)."""
+        with self._status_lock:
+            status = self.status()
+            self._send(Poe2StatusChangedCommand(status=status))
+        return status
 
     # --- settings, session, status --------------------------------------------------
 
@@ -281,9 +292,7 @@ class Poe2Service:
             self._settings = merged
         self.storage.save_settings(merged)
         self.start()
-        status = self.status()
-        self._send(Poe2StatusChangedCommand(status=status))
-        return status
+        return self._status_changed()
 
     def set_overlay_open(self, is_open: bool) -> None:
         self.focus.overlay_open = is_open
@@ -412,6 +421,24 @@ class Poe2Service:
             return data
         finally:
             self._data_loading.release()
+
+    def _load_data_in_background(self) -> None:
+        """With PoE2 enabled the client needs the leagues before the first
+        search: load the trade data in a thread of its own (normally from the
+        6 h cache, no network) and tell the client when it is there or why not."""
+        with self._lock:
+            if self._data is not None or (self._loader is not None and self._loader.is_alive()):
+                return
+            self._loader = threading.Thread(target=self._load_data, name="poe2-trade-data", daemon=True)
+            loader = self._loader
+        loader.start()
+
+    def _load_data(self) -> None:
+        try:
+            asyncio.run(self.ensure_data())
+        except Exception as error:
+            _log(f"trade data not loaded: {error}", LogType.WARNING)
+        self._status_changed()
 
     def use_data(self, data: TradeData) -> None:
         """For tests: data without the network."""

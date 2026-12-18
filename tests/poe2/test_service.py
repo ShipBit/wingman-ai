@@ -3,6 +3,7 @@ contacting sellers, logging in, copied items, price checks, saved searches,
 bookmarks and builds."""
 
 import asyncio
+import os
 
 import pytest
 
@@ -195,6 +196,84 @@ def test_settings_persist_and_status(service):
     assert "Grinding Gear Games" in status.disclaimer
     assert not status.game_in_front  # PoE2 is not switched on
     assert Poe2Service.for_tests(service.storage.folder).settings.max_level == 40
+
+
+def _fresh(tmp_path, trade_site, cached: bool) -> Poe2Service:
+    """A service without trade data loaded; with `cached` the 6 h cache holds
+    the fixture's copy (no network needed)."""
+    import shutil
+
+    from services.poe2.trade_data import ENDPOINTS
+    from tests.poe2.conftest import FIXTURES
+
+    svc = Poe2Service.for_tests(str(tmp_path / "fresh"), transport=trade_site.transport())
+    if cached:
+        os.makedirs(svc.storage.trade_data_dir, exist_ok=True)
+        for name in ENDPOINTS:
+            shutil.copy(os.path.join(FIXTURES, f"{name}.json"), svc.storage.trade_data_dir)
+    svc.sent = []
+    svc.send = svc.sent.append
+    return svc
+
+
+def _wait_for_data(svc: Poe2Service) -> None:
+    if svc._loader is not None:
+        svc._loader.join(timeout=30)
+
+
+def test_enabled_loads_the_leagues_without_a_search(tmp_path, trade_site):
+    svc = _fresh(tmp_path, trade_site, cached=True)
+    before = svc.status()
+    assert before.leagues == [] and not before.data_loaded and before.league is None
+
+    svc.update_settings(Poe2Settings(enabled=True, clipboard=False, client_log=False))
+    _wait_for_data(svc)
+    status = svc.status()
+    assert status.data_loaded and status.data_error is None
+    assert "Conquerors of Wraeclast" in [l.id for l in status.leagues]
+    assert status.league == "Conquerors of Wraeclast"  # the default, settings.league is None
+    assert status.settings.league is None
+    assert trade_site.requests == []  # from the cache
+    last = [c for c in svc.sent if type(c).__name__ == "Poe2StatusChangedCommand"][-1]
+    assert last.status.data_loaded and last.status.leagues
+    svc.stop()
+
+
+def test_disabled_stays_idle(tmp_path, trade_site):
+    svc = _fresh(tmp_path, trade_site, cached=True)
+    svc.start()
+    svc.update_settings(Poe2Settings(max_level=50))
+    assert svc._loader is None and not svc.status().data_loaded
+
+
+def test_loading_in_the_background_says_why_it_failed(tmp_path, trade_site):
+    trade_site.offline = True
+    svc = _fresh(tmp_path, trade_site, cached=False)
+    svc.update_settings(Poe2Settings(enabled=True, clipboard=False, client_log=False))
+    _wait_for_data(svc)
+    status = svc.status()
+    assert not status.data_loaded and status.leagues == []
+    assert "Could not load the trade site's data" in status.data_error
+    last = [c for c in svc.sent if type(c).__name__ == "Poe2StatusChangedCommand"][-1]
+    assert last.status.data_error == status.data_error
+
+    # Switched on again (e.g. back online): it tries again.
+    trade_site.offline = False
+    for name in ("stats", "items", "static", "filters", "leagues"):
+        trade_site.status_for[f"/api/trade2/data/{name}"] = (200, _fixture_json(name), {})
+    svc.start()
+    _wait_for_data(svc)
+    assert svc.status().data_loaded and svc.status().data_error is None
+    svc.stop()
+
+
+def _fixture_json(name: str):
+    import json
+
+    from tests.poe2.conftest import FIXTURES
+
+    with open(os.path.join(FIXTURES, f"{name}.json"), "rb") as f:
+        return json.load(f)
 
 
 def test_trade_whispers_from_the_log(service):
