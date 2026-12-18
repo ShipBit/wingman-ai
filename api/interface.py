@@ -41,6 +41,7 @@ from api.enums import (
     Poe2Importance,
     Poe2InputMode,
     Poe2SlotModKind,
+    Poe2TreeNodeKind,
     RecordingDevice,
 )
 
@@ -3053,6 +3054,165 @@ class Poe2BuildImportRequest(BaseModel):
 class Poe2BuildStageRequest(BaseModel):
     stage: str
     """A stage id or name from `Poe2BuildProfile.stages`."""
+
+
+class Poe2TreeNode(BaseModel):
+    """A passive tree node as GGG's tree export has it, as the character
+    sees it (some classes see another passive on a node)."""
+
+    id: int
+    """GGG's node id."""
+    name: str
+    kind: Poe2TreeNodeKind
+    stats: list[str]
+    """Its stat lines, e.g. "10% increased Spell Damage"."""
+    x: int
+    y: int
+    """Position in tree units; y grows downward, as on screen."""
+    ascendancy: Optional[str] = None
+    """The ascendancy's name for ascendancy nodes, None on the main tree."""
+
+
+class Poe2TreeLandmark(BaseModel):
+    """A node the player already has, to find a target from."""
+
+    node: Poe2TreeNode
+    direction: str
+    """Where the target lies from it on screen: "up", "up-right", "right",
+    "down-right", "down", "down-left", "left", "up-left"."""
+    distance: int
+    """Straight-line distance in tree units."""
+
+
+class Poe2TreeTarget(BaseModel):
+    """The next node of the guide the player does not have, and the way there."""
+
+    node: Poe2TreeNode
+    path: list[Poe2TreeNode]
+    """The points to spend, in order, the target last: from the node next to
+    `from_node` to the target. Earlier targets of the same answer count as
+    taken."""
+    from_node: Optional[Poe2TreeNode] = None
+    """The allocated node the path starts at."""
+    landmark: Optional[Poe2TreeLandmark] = None
+    """The nearest notable, keystone, jewel socket or class start the player
+    has (the target's own ascendancy for ascendancy nodes)."""
+    description: str
+    """"3 points up-right of Blade Flurry: Strength, Attack Speed, then
+    Heavy Blade" (English, for the Wingman)."""
+
+
+class Poe2TreePoints(BaseModel):
+    """Passive points: level - 1 plus the quest points the player set. Weapon
+    set points are not counted."""
+
+    level: Optional[int] = None
+    level_source: Optional[str] = None
+    """"client_log" (the game's log, live) or "import" (the imported
+    character), None when neither knows."""
+    quest_points: int
+    total: Optional[int] = None
+    spent: int
+    """Main tree nodes allocated, the class start not counted."""
+    available: Optional[int] = None
+    """total - spent, never below 0; None without a level."""
+
+
+class Poe2TreeState(BaseModel):
+    """The player's current tree, as far as Core knows it: an imported
+    character (or build code) plus the points the player confirmed since."""
+
+    source: Optional[str] = None
+    """"mobalytics", "maxroll", "pob", or None while nothing is imported."""
+    url: Optional[str] = None
+    title: Optional[str] = None
+    imported_at: Optional[float] = None
+    class_name: Optional[str] = None
+    ascendancy: Optional[str] = None
+    level: Optional[int] = None
+    """The imported character's level."""
+    allocated: list[int]
+    """Every node the character has: main tree, ascendancy and weapon set
+    nodes, imported and confirmed."""
+    confirmed: list[int]
+    """Nodes the player confirmed since the import (POST /poe2/tree/allocate)."""
+    can_undo: bool
+    quest_points: int
+    points: Poe2TreePoints
+
+
+class Poe2TreeNext(BaseModel):
+    """Where the next points go: the guide's next nodes the player lacks."""
+
+    targets: list[Poe2TreeTarget]
+    """Main tree, in the guide's order."""
+    ascendancy: Optional[Poe2TreeTarget] = None
+    """The next ascendancy node of the guide, if any is missing."""
+    remaining: int
+    """Main tree nodes of the guide still missing."""
+    class_name: Optional[str] = None
+    ascendancy_name: Optional[str] = None
+    guide_title: str
+    known_tree: bool
+    """False while Core knows nothing of the character's tree (no import, no
+    confirmed points): the paths then start at the class start."""
+    points: Poe2TreePoints
+
+
+class Poe2TreeViewNode(Poe2TreeNode):
+    allocated: bool
+    target: bool
+    """In the guide."""
+    next: bool
+    """One of the next targets (GET /poe2/tree/next with count 3)."""
+    path: bool
+    """On the way to a next target (the target included)."""
+
+
+class Poe2TreeEdge(BaseModel):
+    a: int
+    b: int
+    arc: Optional[list[int]] = None
+    """[cx, cy]: the game draws this edge as the shorter arc around that
+    centre; None for a straight line."""
+    allocated: bool
+    """Both ends allocated."""
+
+
+class Poe2TreeView(BaseModel):
+    """A section of the tree for the overlay to draw."""
+
+    center_x: int
+    center_y: int
+    radius: int
+    center_node: Optional[int] = None
+    nodes: list[Poe2TreeViewNode]
+    """Every node within the radius, plus the far ends of their edges."""
+    edges: list[Poe2TreeEdge]
+    credit: str
+    """"Passive tree data © Grinding Gear Games ..." to show with it."""
+
+
+class Poe2TreeCurrentRequest(BaseModel):
+    """The player's character as the current tree: Mobalytics' character
+    page JSON (`data`, the same `character.build` object as for
+    POST /poe2/build, with `meta`), or in `url` a Maxroll planner, a pobb.in
+    or pastebin link or a Path of Building code."""
+
+    url: Optional[str] = None
+    title: Optional[str] = None
+    data: Optional[dict] = None
+
+
+class Poe2TreeAllocateRequest(BaseModel):
+    node_ids: list[int]
+    allocated: bool = True
+    """False takes the nodes away (a respec)."""
+
+
+class Poe2TreePointsRequest(BaseModel):
+    quest_points: int
+    """Passive points from quests so far."""
 
 
 class Poe2KeyBinding(BaseModel):

@@ -1,5 +1,5 @@
-"""PoE2 settings, saved searches, bookmarks, the search history, purchases
-and the build, as JSON in Wingman's
+"""PoE2 settings, saved searches, bookmarks, the search history, purchases,
+the build and the current passive tree, as JSON in Wingman's
 app data (APPDATA/WingmanAI/poe2/, not versioned, so updates keep them).
 
 The settings live here rather than in Wingman's settings.yaml: they belong to
@@ -151,6 +151,17 @@ class Storage:
                     pass
                 return
             self._write("build-source.json", json.dumps(source).encode())
+
+    # --- passive tree coach ------------------------------------------------------
+
+    def tree(self) -> Optional[dict]:
+        """The player's current tree (services/poe2/tree_coach.py)."""
+        with self._lock:
+            return self._load("tree.json", json.loads)
+
+    def save_tree(self, state: dict) -> None:
+        with self._lock:
+            self._write("tree.json", json.dumps(state).encode())
 
     # --- key bindings import ------------------------------------------------------
 

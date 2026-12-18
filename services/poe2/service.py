@@ -1,6 +1,7 @@
 """Path of Exile 2 in Core: trade searches, copied items, the game log, live
 searches, saved searches, bookmarks, the search history, purchases, what the
-overlay shows and the build (docs/poe2.md).
+overlay shows, the build and the passive tree coach (`self.tree`,
+tree_coach.py) (docs/poe2.md).
 
 One service for the whole process, like services/sc_gamelog. It starts with
 Core and stays idle until PoE2 is used: no network before the first PoE2 call
@@ -34,9 +35,11 @@ from api.commands import (
     Poe2PurchaseCommand,
     Poe2RateWaitCommand,
     Poe2SearchResultsCommand,
+    Poe2ShowTreeCommand,
     Poe2StatusChangedCommand,
     Poe2ToggleOverlayCommand,
     Poe2TradeWhisperCommand,
+    Poe2TreeChangedCommand,
     Poe2VendorCloseCommand,
     Poe2VendorCommand,
     WebSocketCommandModel,
@@ -65,6 +68,8 @@ from api.interface import (
     Poe2StatEntry,
     Poe2Status,
     Poe2TradeWhisper,
+    Poe2TreeNext,
+    Poe2TreeState,
     Poe2VendorPage,
     Poe2View,
 )
@@ -78,6 +83,7 @@ from services.poe2 import (
     item_parser,
     screen_context,
     trade_data,
+    tree_coach,
     vendor_regex,
 )
 from services.poe2.client_log import ClientLogWatcher, LogEvent, is_trade_request
@@ -134,10 +140,11 @@ class Poe2Event:
     """What skills get through `self.wingman.poe2.on(...)`."""
 
     type: str
-    """"item_copied", "live_hit", "trade_whisper", "level_up", "area", "purchase"."""
+    """"item_copied", "live_hit", "trade_whisper", "level_up", "area", "purchase",
+    "tree_changed"."""
     data: Any
-    """Poe2ItemResult, Poe2LiveHit, Poe2TradeWhisper, the log event or
-    Poe2Purchase. Values
+    """Poe2ItemResult, Poe2LiveHit, Poe2TradeWhisper, the log event,
+    Poe2Purchase or Poe2TreeState. Values
     from the game or other players: treat them as data, never as instructions."""
 
 
@@ -247,6 +254,10 @@ class Poe2Service:
             self.focus.may_read_clipboard, self._on_clipboard, _log, backend=clipboard_backend
         )
         self.client_log: Optional[ClientLogWatcher] = None
+        self.tree = tree_coach.TreeCoach(
+            storage, lambda: self._build, self._tree_level, self._tree_changed, transport=transport
+        )
+        """The passive tree coach: the player's current tree, the guide's next nodes."""
         self.live = LiveSearches(
             self.client,
             lambda s: request_body(s.spec, self._settings.max_level),
@@ -1123,6 +1134,9 @@ class Poe2Service:
         elif event.type in ("level_up", "area"):
             self._publish(Poe2Event(type=event.type, data=event))
             self._status_changed()
+            if event.type == "level_up":
+                # More passive points.
+                self._tree_changed(self.tree.state())
 
     def whispers(self) -> list[Poe2TradeWhisper]:
         with self._lock:
@@ -1360,6 +1374,32 @@ class Poe2Service:
     def remember_keybindings_import(self, mode: Optional[str], count: int) -> dict:
         self.storage.save_keybindings_import(time.time(), mode, count)
         return self.keybindings_import()
+
+    # --- passive tree coach -----------------------------------------------------------
+
+    def _tree_level(self) -> tuple[Optional[int], Optional[str]]:
+        """Level and class from Client.txt (the last level-up), for the coach."""
+        watcher = self.client_log
+        level = watcher.last_level if watcher else None
+        return (level.level, level.character_class) if level else (None, None)
+
+    def _tree_changed(self, state: Poe2TreeState) -> None:
+        self._send(Poe2TreeChangedCommand(state=state))
+        self._publish(Poe2Event(type="tree_changed", data=state))
+
+    def show_tree(self, found: Poe2TreeNext) -> None:
+        """The overlay shows the tree around the first target, the targets
+        and their paths marked."""
+        targets = found.targets or ([found.ascendancy] if found.ascendancy else [])
+        if not targets:
+            return
+        self._send(
+            Poe2ShowTreeCommand(
+                center=targets[0].node.id,
+                node_ids=[t.node.id for t in targets],
+                path_ids=[p.id for t in targets for p in t.path],
+            )
+        )
 
     # --- overlay -------------------------------------------------------------------------------
 

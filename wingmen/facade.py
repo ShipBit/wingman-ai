@@ -2123,12 +2123,43 @@ class SkillPoe2:
         """Show (True), hide (False) or toggle (None) the PoE2 overlay."""
         self._service().toggle_overlay(show)
 
+    async def next_passives(self, count: int = 1):
+        """Where the next passive points go: a Poe2TreeNext with the build
+        guide's next `count` main tree nodes the player lacks (each with
+        `path`, `landmark` and an English `description`), the next
+        ascendancy node and the points there are. The points named are what
+        `confirm_passives()` takes. Raises with a message for the user
+        without a build guide with a passive tree. Added in Wingman 3.3."""
+        import asyncio
+
+        return await asyncio.to_thread(self._service().tree.next, count, True)
+
+    async def confirm_passives(self) -> Optional[list]:
+        """The player took the points the last `next_passives` named: they
+        count as allocated (undo in the overlay). Their node ids, or None
+        when nothing was named. Added in Wingman 3.3."""
+        import asyncio
+
+        return await asyncio.to_thread(self._service().tree.confirm_suggested)
+
+    @property
+    def tree_state(self):
+        """Poe2TreeState: the player's current passive tree as far as Core
+        knows it, and the points there are. Added in Wingman 3.3."""
+        return self._service().tree.state()
+
+    def show_tree(self, found) -> None:
+        """Show the tree section around a Poe2TreeNext's first target in the
+        overlay, the targets and their paths marked."""
+        self._service().show_tree(found)
+
     def on(self, event_type: str, callback: Callable) -> "Subscription":
         """Call `callback(event)` for every new event of this type, or "*":
         "item_copied" (data: Poe2ItemResult), "live_hit" (Poe2LiveHit),
         "trade_whisper" (Poe2TradeWhisper), "level_up" and "area" (from
         Client.txt), "purchase" (Poe2Purchase: the user marked a listing as
-        bought in the overlay). The callback may be async; it runs on the caller's event
+        bought in the overlay), "tree_changed" (Poe2TreeState: an import,
+        confirmed points, a level-up). The callback may be async; it runs on the caller's event
         loop with its own queue. Returns a Subscription."""
         return Subscription(self._service().subscribe(event_type, callback))
 

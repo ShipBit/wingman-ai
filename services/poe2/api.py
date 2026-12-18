@@ -1,8 +1,9 @@
 """REST API of Path of Exile 2 in Core: /poe2/* (docs/poe2.md, REST API).
 
 The operation ids are the function names here; the client generates its API
-from them. Errors: 404 for things that are gone or not an item, 409 when a
-newer search replaced this one, 422 for a build source Core can't import,
+from them. Errors: 404 for things that are gone or not an item (also no
+build guide with a tree, an unknown tree node), 409 when a newer search
+replaced this one, 422 for a build source Core can't import,
 429 when the trade site's limit blocks (`Poe2RateLimitError`: `detail` and
 `retry_after` in seconds, also as Retry-After header), 503 while the trade data cannot be
 loaded, 502 for other trade site answers and builds that could not be fetched.
@@ -55,6 +56,12 @@ from api.interface import (
     Poe2Status,
     Poe2TextRequest,
     Poe2TradeWhisper,
+    Poe2TreeAllocateRequest,
+    Poe2TreeCurrentRequest,
+    Poe2TreeNext,
+    Poe2TreePointsRequest,
+    Poe2TreeState,
+    Poe2TreeView,
     Poe2VendorPage,
     Poe2VendorPageRequest,
     Poe2View,
@@ -66,6 +73,7 @@ from services.poe2.rate_limiter import Superseded
 from services.poe2.service import NotFound, NotReady, Poe2Service
 from services.poe2.setup import Poe2SetupService
 from services.poe2.trade_client import RateLimited, TradeError
+from services.poe2.tree_coach import NoGuide, UnknownNodes
 
 if TYPE_CHECKING:
     from services.config_service import ConfigService
@@ -100,7 +108,7 @@ class _Poe2Route(APIRoute):
 
 
 def _http_error(error: Exception) -> HTTPException:
-    if isinstance(error, NotFound):
+    if isinstance(error, (NotFound, NoGuide, UnknownNodes)):
         return HTTPException(status_code=404, detail=str(error))
     if isinstance(error, Superseded):
         return HTTPException(status_code=409, detail="A newer search replaced this one.")
@@ -121,14 +129,16 @@ def _http_error(error: Exception) -> HTTPException:
 async def _call(coro):
     try:
         return await coro
-    except (NotFound, Superseded, NotReady, TradeError, UnsupportedSource, NotABuild, FetchFailed) as error:
+    except (
+        NotFound, Superseded, NotReady, TradeError, UnsupportedSource, NotABuild, FetchFailed, NoGuide, UnknownNodes,
+    ) as error:  # fmt: skip
         raise _http_error(error) from error
 
 
 def _sync(fn, *args):
     try:
         return fn(*args)
-    except (NotFound, TradeError) as error:
+    except (NotFound, TradeError, NoGuide, UnknownNodes) as error:
         raise _http_error(error) from error
 
 
@@ -339,6 +349,63 @@ def create_router(
     @router.get("/build/upgrade", response_model=Poe2SearchSpec)
     async def get_poe2_build_upgrade(category: str) -> Poe2SearchSpec:
         return await _call(service().upgrade_search(category))
+
+    @router.get("/tree/current", response_model=Poe2TreeState)
+    async def get_poe2_tree_current() -> Poe2TreeState:
+        """The player's current passive tree as far as Core knows it, and the
+        passive points there are."""
+        return await asyncio.to_thread(service().tree.state)
+
+    @router.post("/tree/current", response_model=Poe2TreeState)
+    async def post_poe2_tree_current(request: Poe2TreeCurrentRequest) -> Poe2TreeState:
+        """The player's character as the current tree (not as the guide):
+        Mobalytics' character page JSON in `data`, or in `url` a Maxroll
+        planner, a pobb.in or pastebin link or a Path of Building code.
+        Confirmed points start over. 422 when it holds no tree."""
+        coach = service().tree
+        await asyncio.to_thread(lambda: coach.tree)
+        return await _call(coach.import_from(request.url, request.title, request.data))
+
+    @router.delete("/tree/current", response_model=Poe2TreeState)
+    async def delete_poe2_tree_current() -> Poe2TreeState:
+        """Forget the imported tree and the confirmed points (quest points stay)."""
+        return service().tree.clear()
+
+    @router.post("/tree/allocate", response_model=Poe2TreeState)
+    async def post_poe2_tree_allocate(request: Poe2TreeAllocateRequest) -> Poe2TreeState:
+        """The player took these nodes (`allocated` false: gave them back).
+        Unknown ids are skipped; 404 when none is on the tree."""
+        return await asyncio.to_thread(
+            _sync, service().tree.allocate, request.node_ids, request.allocated
+        )
+
+    @router.post("/tree/undo", response_model=Poe2TreeState)
+    async def post_poe2_tree_undo() -> Poe2TreeState:
+        """Takes the last allocate back. 404 when there is nothing to undo."""
+        state = await asyncio.to_thread(service().tree.undo)
+        if state is None:
+            raise HTTPException(status_code=404, detail="Nothing to undo.")
+        return state
+
+    @router.put("/tree/points", response_model=Poe2TreeState)
+    async def put_poe2_tree_points(request: Poe2TreePointsRequest) -> Poe2TreeState:
+        """Passive points from quests so far (counted on top of level - 1)."""
+        return await asyncio.to_thread(service().tree.set_quest_points, request.quest_points)
+
+    @router.get("/tree/next", response_model=Poe2TreeNext)
+    async def get_poe2_tree_next(count: int = 3) -> Poe2TreeNext:
+        """The guide's next main tree nodes the player lacks (1-10), each with
+        the way there and a landmark, and the next ascendancy node. 404
+        without a build guide with a passive tree."""
+        return await asyncio.to_thread(_sync, service().tree.next, count)
+
+    @router.get("/tree/view", response_model=Poe2TreeView)
+    async def get_poe2_tree_view(center: Optional[int] = None, radius: int = 1500) -> Poe2TreeView:
+        """The tree within `radius` tree units (100-6000) of a node (default:
+        the first next target, else the class start), with allocated,
+        guide, next and path flags, for the overlay to draw. 404 for an
+        unknown node."""
+        return await asyncio.to_thread(_sync, service().tree.view, center, radius)
 
     @router.get("/keybindings", response_model=Poe2KeyBindings)
     async def get_poe2_keybindings() -> Poe2KeyBindings:

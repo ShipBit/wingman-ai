@@ -443,6 +443,22 @@ class Poe2BuildSource(Enum):
     """A Path of Building export code, pasted or fetched from pobb.in or pastebin."""
 
 
+class Poe2TreeNodeKind(Enum):
+    """A passive tree node's kind (GGG's tree export)."""
+
+    NORMAL = "normal"
+    NOTABLE = "notable"
+    KEYSTONE = "keystone"
+    MASTERY = "mastery"
+    """A group's centre icon; no stats in PoE2, never on a path."""
+    JEWEL = "jewel"
+    """A jewel socket."""
+    ATTRIBUTE = "attribute"
+    """"+5 to any Attribute": the player picks Strength, Dexterity or Intelligence."""
+    START = "start"
+    """A class start."""
+
+
 class Poe2FeatureKind(Enum):
     """What a Path of Exile 2 feature on a shipped Wingman is."""
 
@@ -602,6 +618,10 @@ class Poe2BuildSourceEnumModel(BaseEnumModel):
     poe2_build_source: Poe2BuildSource
 
 
+class Poe2TreeNodeKindEnumModel(BaseEnumModel):
+    poe2_tree_node_kind: Poe2TreeNodeKind
+
+
 class Poe2FeatureKindEnumModel(BaseEnumModel):
     poe2_feature_kind: Poe2FeatureKind
 
@@ -645,6 +665,7 @@ ENUM_TYPES = {
     "Poe2BuildSource": Poe2BuildSourceEnumModel,
     "Poe2InputMode": Poe2InputModeEnumModel,
     "Poe2FeatureKind": Poe2FeatureKindEnumModel,
+    "Poe2TreeNodeKind": Poe2TreeNodeKindEnumModel,
     # Add new enums here as key-value pairs
 }
 

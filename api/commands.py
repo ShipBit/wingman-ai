@@ -23,6 +23,7 @@ from api.interface import (
     Poe2SearchSpec,
     Poe2Status,
     Poe2TradeWhisper,
+    Poe2TreeState,
     Poe2VendorPage,
     ScGameLogStatus,
     ScTelemetryStatus,
@@ -286,6 +287,27 @@ class Poe2VendorCloseCommand(WebSocketCommandModel):
     """The Wingman or the user closed the vendor view."""
 
     command: Literal["poe2_vendor_close"] = "poe2_vendor_close"
+
+
+class Poe2TreeChangedCommand(WebSocketCommandModel):
+    """The player's current passive tree changed: an import, confirmed or
+    undone points, quest points."""
+
+    command: Literal["poe2_tree_changed"] = "poe2_tree_changed"
+    state: Poe2TreeState
+
+
+class Poe2ShowTreeCommand(WebSocketCommandModel):
+    """The Wingman named the next passive points: the overlay shows the tree
+    around `center` (GET /poe2/tree/view) with these nodes marked."""
+
+    command: Literal["poe2_show_tree"] = "poe2_show_tree"
+    center: int
+    """The node to centre on (the first target)."""
+    node_ids: list[int]
+    """The targets named, in order."""
+    path_ids: list[int]
+    """Every point on the way, in order, the targets included."""
 
 
 class Poe2StatusChangedCommand(WebSocketCommandModel):
