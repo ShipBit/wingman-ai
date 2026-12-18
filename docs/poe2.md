@@ -60,9 +60,9 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 
 | Method and path | Body | Answer | Operation |
 |---|---|---|---|
-| `GET /poe2/status` | | `Poe2Status` (league, leagues, logged in, account, data loaded, max level, character name/class/level, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer) | `get_poe2_status` |
+| `GET /poe2/status` | | `Poe2Status` (league: `settings.league`, else the trade data's default league once loaded; leagues; logged in, account, data loaded, data error, max level, character name/class/level, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer) | `get_poe2_status` |
 | `PUT /poe2/settings` | `Poe2Settings`, partial: fields left out stay as they are, `null` sets null | `Poe2Status` | `put_poe2_settings` |
-| `GET /poe2/setup` | | `Poe2Setup` (the first-start step: `plays`, `settings`, `clipboard_supported`, `logged_in`, `account`, `keybindings_found`, `keybindings_path`, `disclaimer`, `wingmen: [{config_dir, wingman_file, features: Poe2Feature[]}]`) | `get_poe2_setup` |
+| `GET /poe2/setup` | | `Poe2Setup` (the first-start step: `plays`, `settings`, `clipboard_supported`, `logged_in`, `account`, `keybindings_found`, `keybindings_path`, `keybindings_imported_at`, `keybindings_imported_mode`, `keybindings_imported_count`, `disclaimer`, `wingmen: [{config_dir, wingman_file, features: Poe2Feature[]}]`) | `get_poe2_setup` |
 | `POST /poe2/plays?plays=` | (query `plays: bool`) | `Poe2Setup` after switching everything on or off | `post_poe2_plays` |
 | `POST /poe2/session` | `{poesessid}` | `Poe2Status`; 401 for a guest cookie | `post_poe2_session` |
 | `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
@@ -93,8 +93,8 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `PUT /poe2/build/{item_id}/mods/{mod_id}/key` | `{key}` | `Poe2BuildProfile` (both rings change together) | `put_poe2_build_key` |
 | `DELETE /poe2/build` | | | `delete_poe2_build` |
 | `GET /poe2/build/upgrade?category=` | | `Poe2SearchSpec` for an upgrade of that slot | `get_poe2_build_upgrade` |
-| `GET /poe2/keybindings` | | `Poe2KeyBindings` `{found, path, mode: null, bindings}`: whether the game's preferences file exists (not read) and the keys the PoE2 Wingmen use now | `get_poe2_keybindings` |
-| `POST /poe2/keybindings/import` | `{path?}` | `Poe2KeyBindings` `{found, path, mode: wasd/click, bindings: [{command, action, hotkey, mouse_button}]}` read from the file; rewrites the shipped PoE2 Wingmen's (Trader, Guide) comfort commands | `post_poe2_keybindings_import` |
+| `GET /poe2/keybindings` | | `Poe2KeyBindings` `{found, path, mode: null, bindings, imported_at, imported_mode, imported_count}`: whether the game's preferences file exists (not read), the keys the PoE2 Wingmen use now and the last import (all three null before the first) | `get_poe2_keybindings` |
+| `POST /poe2/keybindings/import` | `{path?}` | `Poe2KeyBindings` `{found, path, mode: wasd/click, bindings: [{command, action, hotkey, mouse_button}]}` read from the file, plus `imported_at`/`imported_mode`/`imported_count` of this import; rewrites the shipped PoE2 Wingmen's (Trader, Guide) comfort commands | `post_poe2_keybindings_import` |
 
 A stat row's `importance` is `off`, `low`, `mid`, `high`, `must` or null. Null is a plain required filter without weights (the shorthand parser's output); any level makes the search rank by the weighted sum (sort `statgroup.0`), with `must` and rows with a minimum or maximum also required.
 
@@ -109,7 +109,7 @@ Websocket events to the client (`api/commands.py`):
 | `poe2_trade_whisper` | `whisper: Poe2TradeWhisper` | yes |
 | `poe2_rate_wait` | `seconds, policy` | no |
 | `poe2_toggle_overlay` | `open` (true, false, null = toggle) | no |
-| `poe2_status_changed` | `status: Poe2Status` (login, settings, level, area) | no |
+| `poe2_status_changed` | `status: Poe2Status` (login, settings, level, area, trade data loaded or failed) | no |
 
 ## Phase 1 in Core: decisions
 
@@ -137,6 +137,8 @@ Websocket events to the client (`api/commands.py`):
 
 - **First-start setup** (`services/poe2/setup.py`, like `services/star_citizen/setup.py`): the client asks "Do you play Path of Exile 2?" while `Poe2Settings.plays` is null and posts the answer to `POST /poe2/plays`. Yes sets `plays`, `enabled` (the PoE2 service: clipboard and Client.txt in Core, overlay and Alt+T in the client; global, the user's call), `clipboard` and `client_log`, and puts the `PathOfExile2` skill on the shipped Wingmen (Trader, Guide). No sets `plays` and `enabled` off and takes the skill off them; `clipboard` and `client_log` keep their values (they do nothing while `enabled` is off). Other settings stay. Wingmen the user made are left alone. The Wingmen are written once each and the config reloads once, if it is the current one.
 - **The step's switches** are the normal endpoints: `PUT /poe2/settings` (partial) for `enabled`, `clipboard`, `client_log`; Core's Wingman skill toggle for each `Poe2Feature`. `Poe2Setup` also carries what the follow-ups need: `logged_in`/`account` (pathofexile.com login), `keybindings_found`/`keybindings_path` (the preferences file exists; not read), `clipboard_supported` (off on Linux) and GGG's `disclaimer`.
+- **Trade data while enabled**: with `Poe2Settings.enabled` on (at Core's start and when switched on) Core loads the trade data in a thread of its own, normally from the 6 h cache without network, so `GET /poe2/status` has `leagues` and the default `league` before the first search; `poe2_status_changed` follows when it is loaded or failed (`data_error` says why; switching on again retries). While disabled nothing loads until the first PoE2 call, as before. `league` is `settings.league`, else the league the trade data marks as default, so the client can preselect it; null until the data is there.
+- **Key bindings import remembered**: after a successful import (file found and read) Core keeps when (`imported_at`, Unix seconds like the other PoE2 times), the input mode and the number of comfort commands it changed (key set, removed or added; once per command even if both Wingmen have it; 0 when everything matched already) in `poe2/keybindings-import.json`, not in the settings (the client can't overwrite it). `GET /poe2/keybindings` and `Poe2Setup` return it, so the client shows "Imported on … (n commands) · Import again" instead of asking again.
 - **`plays`** lives in `poe2/settings.json` like the other PoE2 settings: no config migration. An existing `settings.json` has none, so the client asks once.
 - **Settings updates** are partial: the client sends only what changed.
 - **429** answers carry `retry_after` in the body (`Poe2RateLimitError`), so the client needs no header or message parsing.
