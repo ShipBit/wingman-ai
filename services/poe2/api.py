@@ -141,6 +141,7 @@ def create_router(
 
     @router.put("/settings", response_model=Poe2Status)
     async def put_poe2_settings(settings: Poe2Settings) -> Poe2Status:
+        """A partial update: fields left out stay as they are, null sets null."""
         return service().update_settings(settings)
 
     @router.post("/session", response_model=Poe2Status)

@@ -22,6 +22,10 @@ def test_status_and_settings(client):
     assert status["leagues"][0]["id"] == "Conquerors of Wraeclast"
     settings = status["settings"] | {"max_level": 50, "listing_status": "online"}
     assert client.put("/poe2/settings", json=settings).json()["max_level"] == 50
+    partial = client.put("/poe2/settings", json={"clipboard": False}).json()["settings"]
+    assert partial["max_level"] == 50 and partial["listing_status"] == "online" and not partial["clipboard"]
+    cleared = client.put("/poe2/settings", json={"max_level": None}).json()["settings"]
+    assert cleared["max_level"] is None and cleared["clipboard"] is False
 
 
 def test_parse_search_more_contact(client, trade_site):

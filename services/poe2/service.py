@@ -273,9 +273,13 @@ class Poe2Service:
             return self._settings.model_copy()
 
     def update_settings(self, settings: Poe2Settings) -> Poe2Status:
+        """Takes the fields set on `settings` (sent in the request); the
+        others stay as they are. An explicit null sets null."""
+        changes = settings.model_dump(exclude_unset=True)
         with self._lock:
-            self._settings = settings.model_copy()
-        self.storage.save_settings(settings)
+            merged = Poe2Settings.model_validate(self._settings.model_dump() | changes)
+            self._settings = merged
+        self.storage.save_settings(merged)
         self.start()
         status = self.status()
         self._send(Poe2StatusChangedCommand(status=status))
