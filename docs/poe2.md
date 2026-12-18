@@ -56,12 +56,14 @@ From `~/Developer/poe2-trade/mac/Core` and `mac/Web` (Swift) to Python, with the
 
 ## REST API (`/poe2`)
 
-Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; the operation ids are the function names there. Errors: 404 gone / not an item / no gear found, 409 a newer search replaced this one, 422 a build source or key bindings file Core can't import (the message says which sources work), 429 the trade site's limit (with `Retry-After`), 401 not logged in, 502 any other trade site answer or a build that could not be fetched (its message in `detail`), 503 trade data not loadable.
+Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; the operation ids are the function names there. Errors: 404 gone / not an item / no gear found, 409 a newer search replaced this one, 422 a build source or key bindings file Core can't import (the message says which sources work), 429 the trade site's limit (`Poe2RateLimitError` `{detail, retry_after}`, `retry_after` in seconds, also as `Retry-After` header), 401 not logged in, 502 any other trade site answer or a build that could not be fetched (its message in `detail`), 503 trade data not loadable.
 
 | Method and path | Body | Answer | Operation |
 |---|---|---|---|
 | `GET /poe2/status` | | `Poe2Status` (league, leagues, logged in, account, data loaded, max level, character name/class/level, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer) | `get_poe2_status` |
-| `PUT /poe2/settings` | `Poe2Settings` | `Poe2Status` | `put_poe2_settings` |
+| `PUT /poe2/settings` | `Poe2Settings`, partial: fields left out stay as they are, `null` sets null | `Poe2Status` | `put_poe2_settings` |
+| `GET /poe2/setup` | | `Poe2Setup` (the first-start step: `plays`, `settings`, `clipboard_supported`, `logged_in`, `account`, `keybindings_found`, `keybindings_path`, `disclaimer`, `wingmen: [{config_dir, wingman_file, features: Poe2Feature[]}]`) | `get_poe2_setup` |
+| `POST /poe2/plays?plays=` | (query `plays: bool`) | `Poe2Setup` after switching everything on or off | `post_poe2_plays` |
 | `POST /poe2/session` | `{poesessid}` | `Poe2Status`; 401 for a guest cookie | `post_poe2_session` |
 | `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
 | `PUT /poe2/overlay` | `{open}` | | `put_poe2_overlay` |
@@ -76,6 +78,7 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `POST /poe2/contact` | `{listing_id, hideout}` | `{outcome: sent/copy, whisper?}`: `copy` when not logged in, the client copies `whisper` | `post_poe2_contact` |
 | `GET /poe2/saved` | | `Poe2SavedSearch[]` (with `live_state`) | `get_poe2_saved` |
 | `POST /poe2/saved` | `{name?, spec, league?, live}` | `Poe2SavedSearch` | `post_poe2_saved` |
+| `PUT /poe2/saved/{id}` | `Poe2SavedSearchUpdate` `{name?, spec?}` | `Poe2SavedSearch`: same id, `live` and `created`; a new spec reconnects a live search | `put_poe2_saved` |
 | `DELETE /poe2/saved/{id}` | | | `delete_poe2_saved` |
 | `PUT /poe2/saved/{id}/live` | `{live}` | `Poe2SavedSearch` | `put_poe2_saved_live` |
 | `GET /poe2/live-hits` | | `Poe2LiveHit[]` (newest first, 100) | `get_poe2_live_hits` |
@@ -91,7 +94,7 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `DELETE /poe2/build` | | | `delete_poe2_build` |
 | `GET /poe2/build/upgrade?category=` | | `Poe2SearchSpec` for an upgrade of that slot | `get_poe2_build_upgrade` |
 | `GET /poe2/keybindings` | | `Poe2KeyBindings` `{found, path, mode: null, bindings}`: whether the game's preferences file exists (not read) and the keys the PoE2 Wingmen use now | `get_poe2_keybindings` |
-| `POST /poe2/keybindings/import` | `{path?}` | `Poe2KeyBindings` `{found, path, mode: wasd/click, bindings: [{command, action, hotkey, mouse_button}]}` read from the file; rewrites the PoE2 Wingmen's comfort commands | `post_poe2_keybindings_import` |
+| `POST /poe2/keybindings/import` | `{path?}` | `Poe2KeyBindings` `{found, path, mode: wasd/click, bindings: [{command, action, hotkey, mouse_button}]}` read from the file; rewrites the shipped PoE2 Wingmen's (Trader, Guide) comfort commands | `post_poe2_keybindings_import` |
 
 A stat row's `importance` is `off`, `low`, `mid`, `high`, `must` or null. Null is a plain required filter without weights (the shorthand parser's output); any level makes the search rank by the weighted sum (sort `statgroup.0`), with `must` and rows with a minimum or maximum also required.
 
@@ -127,8 +130,16 @@ Websocket events to the client (`api/commands.py`):
 - **Profile**: `Poe2BuildProfile` gained `source`, `class_name`, `ascendancy`, `level`, `skills`, `passives` (`allocated`, `priority` with names from Mobalytics, `ascendancy`, `weapon_sets`), `stages` and `stage`; items `slot`, `base`, `rarity`, `item_level`, `requirements`, `trade_query`; mods `mod_id`, `kind`, `high`. All with defaults, so a `build.json` from phase 1 still loads. Maxroll's history gives no names and doesn't mark ascendancy nodes, and Path of Building's node list neither: the coach needs the tree export for those.
 - **Stages**: Maxroll profiles and Path of Building tree specs. The source (planner JSON or PoB code) is kept in `poe2/build-source.json`, so `PUT /poe2/build/stage` re-parses without fetching. Path of Building stages change only the tree; the items come from the active item set.
 - **Fetching**: Core fetches only the link the user pasted (`maxroll.gg` guide page → `data-poe2-profile`, `planners.maxroll.gg`, `pobb.in/<id>/raw`, `pastebin.com/raw/<id>`), with the honest User-Agent, one httpx client per call, 8 MB at most. Page text posted to `POST /poe2/build` (Icy Veins) is searched for pobb.in/pastebin links first; the first that imports wins, else the text parser runs. Mobalytics' JSON always wins over its text.
-- **Key bindings**: `GET` only checks that the file exists; the file is read only by `POST /poe2/keybindings/import`, and only a file named `poe2_production_Config.ini` (UTF-8 or UTF-16, at most 1 MB). Every Wingman in the "Path of Exile 2" config gets its comfort commands rewritten with `save_wingman_commands` (the commands part of the YAML only); the config reloads if it is the current one. Bound: the key goes into the command's first key press (recorded codes dropped). Unbound (`0`): the command is removed; a later import with the key bound brings it back from the Wingman's template. Mouse buttons: left as they are, reported as `mouse_button`. Actions the file doesn't list: left alone and not reported. `OpenPortal` is added to Wingmen with comfort commands when `use_portal_scroll` is bound; `GoToHideout` gets the `chat` key for its first press. Layout-dependent keys (`;`, `[`, `'` …) are named as on a US layout.
+- **Key bindings**: `GET` only checks that the file exists; the file is read only by `POST /poe2/keybindings/import`, and only a file named `poe2_production_Config.ini` (UTF-8 or UTF-16, at most 1 MB). The Wingmen Wingman ships in the "Path of Exile 2" config (Trader and Guide: those with a template, found as the Star Citizen setup finds its Wingmen) get their comfort commands rewritten; Wingmen the user made are never touched with `save_wingman_commands` (the commands part of the YAML only); the config reloads if it is the current one. Bound: the key goes into the command's first key press (recorded codes dropped). Unbound (`0`): the command is removed; a later import with the key bound brings it back from the Wingman's template. Mouse buttons: left as they are, reported as `mouse_button`. Actions the file doesn't list: left alone and not reported. `OpenPortal` is added to Wingmen with comfort commands when `use_portal_scroll` is bound; `GoToHideout` gets the `chat` key for its first press. Layout-dependent keys (`;`, `[`, `'` …) are named as on a US layout.
 - **Requirements**: `httpx==0.28.1` and `websockets==16.1.1` pinned.
+
+## Phase 3 in Core: decisions
+
+- **First-start setup** (`services/poe2/setup.py`, like `services/star_citizen/setup.py`): the client asks "Do you play Path of Exile 2?" while `Poe2Settings.plays` is null and posts the answer to `POST /poe2/plays`. Yes sets `plays`, `enabled` (the PoE2 service: clipboard and Client.txt in Core, overlay and Alt+T in the client; global, the user's call), `clipboard` and `client_log`, and puts the `PathOfExile2` skill on the shipped Wingmen (Trader, Guide). No sets `plays` and `enabled` off and takes the skill off them; `clipboard` and `client_log` keep their values (they do nothing while `enabled` is off). Other settings stay. Wingmen the user made are left alone. The Wingmen are written once each and the config reloads once, if it is the current one.
+- **The step's switches** are the normal endpoints: `PUT /poe2/settings` (partial) for `enabled`, `clipboard`, `client_log`; Core's Wingman skill toggle for each `Poe2Feature`. `Poe2Setup` also carries what the follow-ups need: `logged_in`/`account` (pathofexile.com login), `keybindings_found`/`keybindings_path` (the preferences file exists; not read), `clipboard_supported` (off on Linux) and GGG's `disclaimer`.
+- **`plays`** lives in `poe2/settings.json` like the other PoE2 settings: no config migration. An existing `settings.json` has none, so the client asks once.
+- **Settings updates** are partial: the client sends only what changed.
+- **429** answers carry `retry_after` in the body (`Poe2RateLimitError`), so the client needs no header or message parsing.
 
 ## Skill `path_of_exile_2`
 
