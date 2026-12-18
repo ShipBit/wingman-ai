@@ -62,9 +62,9 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 
 | Method and path | Body | Answer | Operation |
 |---|---|---|---|
-| `GET /poe2/status` | | `Poe2Status` (league: `settings.league`, else the trade data's default league once loaded; leagues; logged in, account, data loaded, data error, max level, character name/class/level, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer) | `get_poe2_status` |
-| `PUT /poe2/settings` | `Poe2Settings`, partial: fields left out stay as they are, `null` sets null | `Poe2Status` | `put_poe2_settings` |
-| `GET /poe2/setup` | | `Poe2Setup` (the first-start step: `plays`, `settings`, `clipboard_supported`, `logged_in`, `account`, `keybindings_found`, `keybindings_path`, `keybindings_imported_at`, `keybindings_imported_mode`, `keybindings_imported_count`, `disclaimer`, `wingmen: [{config_dir, wingman_file, features: Poe2Feature[]}]`) | `get_poe2_setup` |
+| `GET /poe2/status` | | `Poe2Status` (league: the active character's league, else `settings.league`, else the trade data's default league once loaded; leagues; logged in, account, data loaded, data error, `max_level` as searches use it (`settings.max_level`, else the active character's level with `level_follows_character`, else null), character name/class/level of the player's last level-up in Client.txt, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer, `active_character: {id, name, class_name, ascendancy, level, league, build_title, stage}` or null; `stage` is the stage's name) | `get_poe2_status` |
+| `PUT /poe2/settings` | `Poe2Settings`, partial: fields left out stay as they are, `null` sets null; inside `overlay` too | `Poe2Status` | `put_poe2_settings` |
+| `GET /poe2/setup` | | `Poe2Setup` (the first-start step and the Setup tab: `plays`, `settings`, `clipboard_supported`, `logged_in`, `account`, `keybindings_found`, `keybindings_path`, `keybindings_imported_at`, `keybindings_imported_mode`, `keybindings_imported_count`, `disclaimer`, `wingmen: [{config_dir, wingman_file, features: Poe2Feature[]}]`, `characters` (not archived), `builds` (of all characters), `client_log_found` (Client.txt exists; not read)) | `get_poe2_setup` |
 | `POST /poe2/plays?plays=` | (query `plays: bool`) | `Poe2Setup` after switching everything on or off | `post_poe2_plays` |
 | `POST /poe2/session` | `{poesessid}` | `Poe2Status`; 401 for a guest cookie | `post_poe2_session` |
 | `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
@@ -98,15 +98,24 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `GET /poe2/bookmarks` | | `Poe2ItemView[]` | `get_poe2_bookmarks` |
 | `POST /poe2/bookmarks` | `Poe2ItemView` | `Poe2ItemView[]` | `post_poe2_bookmark` |
 | `DELETE /poe2/bookmarks/{id}` | | `Poe2ItemView[]` | `delete_poe2_bookmark` |
-| `GET /poe2/build` | | `Poe2BuildProfile` or null | `get_poe2_build` |
-| `POST /poe2/build` | `{url, title, text, data?}` (`data`: Mobalytics' `character.build` plus `meta` {name, class, ascendancy, level}) | `Poe2BuildProfile` | `post_poe2_build` |
+| `GET /poe2/characters` | | `Poe2Characters` `{characters: Poe2Character[], active_character_id}` | `get_poe2_characters` |
+| `POST /poe2/characters` | `{name, class_name?, league?}` (class or ascendancy name; league null: the current trade league) | `Poe2Character` (source `manual`); a name that exists gives that character; the first character becomes active | `post_poe2_character` |
+| `PATCH /poe2/characters/{id}` | `{name?, class_name?, league?, archived?}` | `Poe2Character`; 422 for a name another character has, 404 unknown id | `patch_poe2_character` |
+| `DELETE /poe2/characters/{id}` | | with its builds and tree; another becomes active if it was; Client.txt's first read doesn't add it again (its next level-up does) | `delete_poe2_character` |
+| `POST /poe2/characters/{id}/activate` | | `Poe2Character` | `post_poe2_character_activate` |
+| `POST /poe2/characters/{id}/builds` | `Poe2CharacterBuildRequest`: `{source, stage?}` (link or PoB code, fetched as `/poe2/build/import`) or `{url, title, text, data?}` (the page the client loaded, as `POST /poe2/build`) | `Poe2Build`; becomes the character's active build; a build from the same link replaces it (same id); 422 with neither, errors as the two build endpoints | `post_poe2_character_build` |
+| `DELETE /poe2/characters/{id}/builds/{build_id}` | | the last one left becomes active if it was | `delete_poe2_character_build` |
+| `POST /poe2/characters/{id}/builds/{build_id}/activate` | | `Poe2Build` | `post_poe2_character_build_activate` |
+| `PUT /poe2/characters/{id}/builds/{build_id}/stage` | `{stage}` (id or name) | `Poe2Build` of that stage, from the copy kept at import; 404 for a build without stages | `put_poe2_character_build_stage` |
+| `GET /poe2/build` | | the active character's active build (`Poe2BuildProfile`) or null | `get_poe2_build` |
+| `POST /poe2/build` | `{url, title, text, data?}` (`data`: Mobalytics' `character.build` plus `meta` {name, class, ascendancy, level}) | `Poe2BuildProfile`; added to the active character (a new "Character n" without one) as its active build | `post_poe2_build` |
 | `POST /poe2/build/import` | `{source, stage?}` (Maxroll guide/planner link, pobb.in/pastebin link, PoB code) | `Poe2BuildProfile`; 422 for other sources | `post_poe2_build_import` |
 | `PUT /poe2/build/stage` | `{stage}` (id or name) | `Poe2BuildProfile` of that stage, from the copy kept at import | `put_poe2_build_stage` |
 | `PUT /poe2/build/{item_id}/mods/{mod_id}/key` | `{key}` | `Poe2BuildProfile` (both rings change together) | `put_poe2_build_key` |
-| `DELETE /poe2/build` | | | `delete_poe2_build` |
+| `DELETE /poe2/build` | | removes the active character's active build | `delete_poe2_build` |
 | `GET /poe2/build/upgrade?category=` | | `Poe2SearchSpec` for an upgrade of that slot | `get_poe2_build_upgrade` |
 | `GET /poe2/tree/current` | | `Poe2TreeState` `{source, url, title, imported_at, class_name, ascendancy, level, character_name, allocated, confirmed, can_undo, quest_points, points}` (`points`: `{level, level_source, quest_points, total, spent, available, character_name, note}`) (the player's current tree, see Passive tree coach) | `get_poe2_tree_current` |
-| `POST /poe2/tree/current` | `Poe2TreeCurrentRequest` `{url?, title?, data?}` (`data`: Mobalytics' `character.build` of a character page with `meta`, as for `POST /poe2/build`; or in `url` a Maxroll planner, pobb.in/pastebin link or PoB code of the character) | `Poe2TreeState`; confirmed points and undo start over; 422 without a tree, 502 when a link can't be fetched | `post_poe2_tree_current` |
+| `POST /poe2/tree/current` | `Poe2TreeCurrentRequest` `{url?, title?, data?}` (`data`: Mobalytics' `character.build` of a character page with `meta`, as for `POST /poe2/build`; or in `url` a Maxroll planner, pobb.in/pastebin link or PoB code of the character) | `Poe2TreeState`; the tree of the character of `meta.name` (added with source `import` when unknown), else of the active character; that character becomes active; confirmed points and undo start over; 422 without a tree, 502 when a link can't be fetched | `post_poe2_tree_current` |
 | `DELETE /poe2/tree/current` | | `Poe2TreeState` without import and confirmed points (quest points stay) | `delete_poe2_tree_current` |
 | `POST /poe2/tree/allocate` | `Poe2TreeAllocateRequest` `{node_ids, allocated: true}` (`false` gives them back) | `Poe2TreeState`; unknown ids skipped, 404 when none is on the tree | `post_poe2_tree_allocate` |
 | `POST /poe2/tree/undo` | | `Poe2TreeState` before the last allocate; 404 when there is nothing to undo | `post_poe2_tree_undo` |
@@ -122,7 +131,7 @@ Websocket events to the client (`api/commands.py`):
 
 | `command` | Payload | Queued while no client is connected |
 |---|---|---|
-| `poe2_item_copied` | `item: Poe2ParsedItem, spec, build_check` | no |
+| `poe2_item_copied` | `item: Poe2ParsedItem, spec, build_check` (opens the overlay; with `open_on_copy` off sent only while the overlay is open) | no |
 | `poe2_search_results` | `spec, result: Poe2SearchResult` (the Wingman searched: open the overlay) | no |
 | `poe2_live_hit` | `hit: Poe2LiveHit` | yes |
 | `poe2_live_state` | `search_id, state` (`connecting`, `live`, an error, null = off) | no |
@@ -135,10 +144,12 @@ Websocket events to the client (`api/commands.py`):
 | `poe2_vendor_close` | (the Wingman or the user closed the vendor view) | no |
 | `poe2_tree_changed` | `state: Poe2TreeState` (an import, confirmed or undone points, quest points, a level-up) | no |
 | `poe2_show_tree` | `center, node_ids, path_ids` (the Wingman named the next passive points: show `GET /poe2/tree/view?center=` with these marked) | no |
+| `poe2_characters_changed` | `characters: Poe2Character[], active_character_id` (any change: added, edited, removed, activated, a build or tree changed, a level-up) | no |
+| `poe2_character_switched` | `character: Poe2Character` (Client.txt showed another character playing and it became active: the toast) | no |
 
 ## Phase 1 in Core: decisions
 
-- **Settings** live in the service's own `APPDATA/WingmanAI/poe2/settings.json` (not versioned), next to `saved-searches.json`, `bookmarks.json`, `build.json` and the trade data cache `trade-data/`. No field in Wingman's settings, so no config migration. `enabled` (default off) is the switch for the clipboard and `Client.txt`; searches work without it.
+- **Settings** live in the service's own `APPDATA/WingmanAI/poe2/settings.json` (not versioned), next to `saved-searches.json`, `bookmarks.json`, `characters.json` (once `build.json`) and the trade data cache `trade-data/`. No field in Wingman's settings, so no config migration. `enabled` (default off) is the switch for the clipboard and `Client.txt`; searches work without it.
 - **Login cookie** in `poe2/session.json`, readable by the user only, not in `secrets.yaml`: the client lists those as API keys. Core checks a posted cookie with `/my-account` (guests get a POESESSID too).
 - **HTTP**: Core calls the trade site directly with `httpx` (one client per call) and the honest User-Agent. The prototype ran every request inside a logged-in webview for Cloudflare. If Cloudflare challenges Core's requests, the client has to proxy them; Core then says "The trade site wants a browser check".
 - **Clipboard**: macOS (`NSPasteboard.changeCount`) and Windows (`GetClipboardSequenceNumber`). Linux has no change counter without reading the clipboard, so there it is off (`clipboard_supported: false`). Only the counter is polled; the text is read once per change and only while the game or the overlay is in front.
@@ -206,6 +217,26 @@ For players who don't want the trade UI: the Wingman searches by voice and the c
 - The vendor view's search is kept apart from the overlay's current search, so a search in the overlay doesn't change the vendor's pages. Not persisted.
 - **Prompt**: while the vendor view is open the skill's prompt carries its page instead of the overlay's results (same 1000-character cap, five listings, "numbers are the tiles' order on this page").
 
+## Characters and builds in Core: decisions
+
+The UX plan is [poe2-ux.md](poe2-ux.md); this is Core's side (`services/poe2/characters.py`).
+
+- **Model** (`api/interface.py`): `Poe2Character {id, name, class_name?, ascendancy?, level?, league?, source: log|import|manual, archived, active_build_id?, builds: Poe2Build[], tree: Poe2CharacterTree}`, `Poe2CharacterTree {allocated, confirmed, imported_from? (mobalytics/maxroll/pob), imported_at?, quest_points}` (the coach's full state with undo stays inside; `GET /poe2/tree/current` shows it for the active character), `Poe2Build {id, title, source_kind: mobalytics|maxroll|pob|text|icyveins, source_url?, stage? (id), stages[], profile: Poe2BuildProfile, added_at}`, `active_character_id`. `class_name` is the base class, `ascendancy` set once the game logs one ("Master at Arms" → Duelist + Master at Arms, from the tree export's names).
+- **Storage**: `poe2/characters.json` (one file: characters, builds with their profiles, trees, the active id, names the user deleted), `poe2/build-sources/<build id>.json` (the Maxroll planner or PoB code per build, for stages without fetching).
+- **Migration** (first load without `characters.json`): the single `build.json` (+ `build-source.json`) and `tree.json` become one character: named after the imported character (`tree.json`'s `character_name`, source `import`); else the latest character in Client.txt whose class matches the guide's (or the tree's) class, read once, only when PoE2 and Client.txt reading are switched on (source `log`); else "Character 1" (`manual`). The old files move to `poe2/pre-characters/` as a backup.
+- **Discovery**: on start and when Client.txt reading is switched on, the watcher reads the log's last 32 MB once (lines with level-ups, deaths, areas, logins, players joining or leaving) and keeps following it. Every character the log shows as the player's (below) becomes a Character with source `log` or updates its class, ascendancy and level; without an active character the one that played last becomes active. Names the user deleted are not added again by that first read, only by a later level-up. A character's league is the current trade league when it is added (`settings.league`, else the trade data's default; filled in once the trade data is loaded); editable.
+- **Whose character**: Client.txt names a character only in level-ups and deaths, and party members' level-ups look the same as the player's own. The lines (checked 2026-12-18 on a Steam macOS log):
+  - `… [INFO Client 87921] Async connecting to fra.login.pathofexile2.com:21267` and `Connected to fra.login.pathofexile2.com in 4ms.`: a login (game start); starts a new session without a known character. No character name, and neither has entering an area (`Generating level 15 area "G1_town"`, `[SCENE] Set Source [Kingsmarch]`).
+  - `: Kessa (Mercenary) is now level 34` (the ascendancy instead of the class once there is one): a level-up.
+  - `: Kessa has been slain.`: a death.
+  - `: Visitor has joined the area.` / `has left the area.`: another player, for the rest of the session.
+  Rule (`client_log.OwnCharacters`): a known character's level-up or death is the player's; an unknown name's level-up is the player's only while the session has no character yet; later unknown ones are other players'. In the first read a session's new name is dropped again when a known character levels later in the same session (it was a party member who levelled first). Chat lines never match (they have no `] : ` before the name).
+- **Auto-switch** (`auto_switch_character`, default on): the player's character seen in the log becomes active when it isn't (`poe2_character_switched {character}`, also to skills as `character_switched`); an unknown one is added and activated. Off: new characters are added, nothing switches. The switch comes with the first level-up or death after a login or a character change, because nothing earlier names the character.
+- **What follows the active character**: the trade league (searches, saved searches use their own), the level limit (`settings.max_level` overrides; else the character's level while `level_follows_character`, default on; live searches too), the build (`GET /poe2/build`, build checks of copied items, `GET /poe2/build/upgrade`, the vendor regex `from_build`, the skill's build summary), the coach (plan = the active build, current tree = the character's tree, level = Client.txt's level-ups of that name only, else the import's, else the character's). Without a character: free search, no level limit, no build. Switching reloads the coach (`poe2_tree_changed`).
+- **Compat**: `/poe2/build*` work on the active character's active build; `POST /poe2/build` and `/poe2/build/import` add the build to the active character (a new "Character n" without one) and activate it. `/poe2/tree/*` work on the active character's tree; `POST /poe2/tree/current` merges by name.
+- **Settings** gained `overlay {screen: "auto"|<monitor name>, side: right|left, width: auto|compact|standard|wide, text_scale (0.9/1.0/1.15/1.3), dock_edge, shortcut: "Alt+T"}` (only kept; the client applies it; partial updates work inside it), `open_on_copy` (default on: a copied item opens the overlay; off, `poe2_item_copied` goes out only while the overlay is open, and the price check still has the item), `auto_switch_character`, `level_follows_character`.
+- **Voice**: the coach skill's second tool `set_active(character?, build?)` matches a character by name (exact, part, then a close spelling for misheard names), class or ascendancy, archived ones only when nothing else fits, and a build of it by stage name, title or site; a build only another character has switches both. Several fit: it returns "Which one: Kessa (Witchhunter 34), Kassandra (Mercenary 12)?" for the Wingman to ask. The PoE2 skill's prompt always carries one line: "Path of Exile 2 character: Kessa, Witchhunter level 34, league …; build: …, stage Endgame." (or "no character chosen (free search, no level limit)"). Facade: `self.wingman.poe2.characters`, `active_character`, `character_line`, `set_active(character, build)`.
+
 ## Skill `path_of_exile_2`
 
 `auto_activate: false` until the user plays PoE2; 3 tools, short returns:
@@ -217,7 +248,7 @@ For players who don't want the trade UI: the Wingman searches by voice and the c
 
 HUD: live-search hits and trade whispers as messages; the current search as a pinned info panel; the vendor search string.
 
-Prompt hook: while the overlay shows results or the vendor view is open, the skill's prompt carries the block above (`self.wingman.poe2.screen_context()`), after the tool list. A line in character about each purchase (see Phase 4).
+Prompt hook: always one line with the active character, level, league, build and stage (`self.wingman.poe2.character_line`); while the overlay shows results or the vendor view is open, also the block above (`self.wingman.poe2.screen_context()`), after the tool list. A line in character about each purchase (see Phase 4).
 
 ## Client
 
@@ -306,7 +337,7 @@ Not used (yet): GGG's character API (OAuth `account:characters`, once GGG takes 
 
 ### Skill `path_of_exile_2_coach`
 
-`PathOfExile2Coach` (api_version 3, `auto_activate: false`), on the Guide Wingman (template and the PoE2 setup step, Guide only). One tool, `next_passive_points(count=1, done=False)`: with `done` it first marks all the points named last time as taken (no per-point answer: the player says done after taking them); returns a few sentences (next node, what it gives in its first stat lines, the way from the landmark, the next ascendancy node, points free, or `points.note` when the level is unknown) and, with the `show_tree` switch (default on), sends `poe2_show_tree`. The `done` argument is one more than the plan's one-parameter tool: without it the player could only confirm points in the overlay.
+`PathOfExile2Coach` (api_version 3, `auto_activate: false`), on the Guide Wingman (template and the PoE2 setup step, Guide only). Two tools: `set_active(character, build)` (see Characters and builds) and `next_passive_points(count=1, done=False)`: with `done` it first marks all the points named last time as taken (no per-point answer: the player says done after taking them); returns a few sentences (next node, what it gives in its first stat lines, the way from the landmark, the next ascendancy node, points free, or `points.note` when the level is unknown) and, with the `show_tree` switch (default on), sends `poe2_show_tree`. The `done` argument is one more than the plan's one-parameter tool: without it the player could only confirm points in the overlay.
 
 ## Phases
 
