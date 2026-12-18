@@ -45,7 +45,7 @@ def test_default_switched_user(users_dir, boot_config_manager):
 
     cm = migrate(boot_config_manager)
 
-    assert config_names(users_dir) == ["General", "Star Citizen"]
+    assert config_names(users_dir) == ["General", "Path of Exile 2", "Star Citizen"]
     assert cm.find_default_config().name == "General"
     assert read_context(users_dir)["default_config"] == "General"
 
@@ -64,7 +64,7 @@ def test_deleted_config_stays_deleted_and_is_archived(
 
     cm = migrate(boot_config_manager)
 
-    assert config_names(users_dir) == ["General"]
+    assert config_names(users_dir) == ["General", "Path of Exile 2"]
     context = read_context(users_dir)
     assert context["default_config"] == "General"
     assert "Star Citizen" in context["deleted_template_configs"]
@@ -75,7 +75,7 @@ def test_deleted_config_stays_deleted_and_is_archived(
 
     # a restart does not resurrect it
     boot_config_manager()
-    assert config_names(users_dir) == ["General"]
+    assert config_names(users_dir) == ["General", "Path of Exile 2"]
     assert cm.find_default_config().name == "General"
 
 
@@ -97,6 +97,7 @@ def test_duplicated_configs_are_both_kept(users_dir, boot_config_manager):
 
     assert config_names(users_dir) == [
         "General",
+        "Path of Exile 2",
         "Star Citizen",
         "Star Citizen (2)",
     ]
@@ -110,6 +111,7 @@ def test_duplicated_configs_are_both_kept(users_dir, boot_config_manager):
     boot_config_manager()
     assert config_names(users_dir) == [
         "General",
+        "Path of Exile 2",
         "Star Citizen",
         "Star Citizen (2)",
     ]
@@ -127,7 +129,7 @@ def test_corrupted_underscore_dot_dir(users_dir, boot_config_manager):
 
     cm = migrate(boot_config_manager)
 
-    assert config_names(users_dir) == ["General", "Star Citizen"]
+    assert config_names(users_dir) == ["General", "Path of Exile 2", "Star Citizen"]
     assert cm.find_default_config().name == "Star Citizen"
 
 

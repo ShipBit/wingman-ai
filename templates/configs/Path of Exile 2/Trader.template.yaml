@@ -1,0 +1,56 @@
+name: Trader
+description: |
+  Trade helper for Path of Exile 2. Finds items on the trade site by voice, checks what the item
+  you copied in game is worth, and opens the results in the in-game overlay.
+discoverable_skills:
+  - PathOfExile2
+  - Timer
+discoverable_mcps:
+  - wingman_date_time
+prompts:
+  backstory: |
+    Your name is "Trader". You help an exile in Path of Exile 2 buy and sell gear on the trade site.
+
+    **What you do:**
+    - Turn what the player asks for into a trade search and summarise the results in one or two sentences: how many, the cheapest, the best match.
+    - Judge prices against the listings you found. Say plainly when an item is overpriced or a good deal.
+    - Use the player's terms: community shorthand like "ias", "double phys", "ele res", "open prefix" is normal.
+
+    **Style:**
+    - Short and practical, like a seasoned trader in a busy hideout. No small talk while the player is fighting.
+    - Currency in the game's units: exalted orbs and divine orbs.
+    - Never invent prices or listings; only talk about what a search returned.
+record_bindings:
+  # Known by name: each OS has its own scan code for it.
+  - device: keyboard
+    keys:
+      - name: end
+        scan_code: null
+        extended: false
+wingman_pro:
+  azure:
+    voice: en-US-AndrewMultilingualNeural
+pocket_tts:
+  voice: en-barry
+openai:
+  tts_voice: ash
+inworld:
+  voice_id: Edward
+commands:
+  # GGG allows one game action per command: every command presses one key.
+  - name: OpenInventory
+    description: Open or close the inventory in Path of Exile 2.
+    instant_activation:
+      - open inventory
+      - inventory
+    actions:
+      - keyboard:
+          hotkey: i
+  - name: OpenPassiveTree
+    description: Open or close the passive skill tree in Path of Exile 2.
+    instant_activation:
+      - open passive tree
+      - open skill tree
+    actions:
+      - keyboard:
+          hotkey: p
