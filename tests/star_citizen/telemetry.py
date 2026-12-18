@@ -64,10 +64,13 @@ class FakeGame:
         self._new = threading.Condition()
         self._closed = False
         self.calls = 0
+        self.probes = 0
+        self.probe_error = None
         self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
         if telemetry:
             request_cls, _ = message_classes()
             handler = grpc.method_handlers_generic_handler(SERVICE, {
+                "ListTriggerableActions": grpc.unary_unary_rpc_method_handler(self._probe),
                 "TelemetryStream": grpc.unary_stream_rpc_method_handler(
                     self._stream, request_deserializer=request_cls.FromString,
                     response_serializer=lambda message: message.SerializeToString())})
@@ -90,7 +93,19 @@ class FakeGame:
         self.close_stream()
         self.server.stop(0)
 
+    def _authorize(self, context):
+        if dict(context.invocation_metadata()).get("authorization") != "Bearer test":
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid passphrase")
+
+    def _probe(self, request, context):
+        self.probes += 1
+        if self.probe_error:
+            context.abort(self.probe_error, "probe failed")
+        self._authorize(context)
+        return b""
+
     def _stream(self, request, context):
+        self._authorize(context)
         self.calls += 1
         with self._new:
             sent = len(self._frames)  # a new caller gets what comes from now on

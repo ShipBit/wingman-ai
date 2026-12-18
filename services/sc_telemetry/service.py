@@ -1,18 +1,13 @@
 """Reads Star Citizen's own telemetry stream and hands the ship's and the pilot's state to skills.
 
-Star Citizen (4.10.2 and later) runs a local, read-only gRPC server on 127.0.0.1:2942 when the variable
-GRPC_CLIENT_SERVER_ENABLED=true is in the game's environment. It streams about 17 frames a second after the player
-has spawned: flight instruments, power, the warning lights, weapons, countermeasures and the pilot's vitals.
+Star Citizen 5.0 exposes authenticated loopback telemetry at about 20 frames per second.
 
 One reader for the whole process, started and stopped by `settings.sc_telemetry` (and only while the user plays Star
 Citizen). It runs in its own thread because the gRPC stream blocks. Skills see it as `self.wingman.sc_telemetry`
 (wingmen/facade.py): the current state, the recent events and subscriptions, the same shape as the log reader
 (services/sc_gamelog).
 
-The schema, the normalising and the event rules come from Mallachi's Star Citizen Telemetry skill and his field test.
-What changed with the move into Core: one stream instead of one per Wingman, the state lives in memory instead of in
-files, events are published without cooldowns (the skill that speaks decides how often), and the Windows switch is a
-Core setting.
+The event rules build on Mallachi's Star Citizen Telemetry skill and field tests.
 """
 
 from __future__ import annotations
@@ -61,7 +56,7 @@ def _log(message: str, color: LogType = LogType.WARNING) -> None:
 
 class _StateSubscriber:
     """Gets the latest state at most once per interval, and None once when telemetry stops being live. Polls the
-    frame counter on the event loop, so the reader thread never wakes a skill 17 times a second."""
+    frame counter on the event loop, so the reader thread never wakes a skill 20 times a second."""
 
     def __init__(self, service: "ScTelemetryService", callback: Callable, interval: float, loop) -> None:
         self.service = service
@@ -115,11 +110,13 @@ class ScTelemetryService:
         """Settings saved twice in a row must not start a second reader while the first is still stopping."""
         self._lock = threading.Lock()
         self._reader = None
+        self._connection = (None, "")
         self._generation = 0
         """Raised on every start and stop. Callbacks of an older reader thread are dropped."""
         self._handler = Handler()
         self._state: Optional[dict] = None
         self._last_frame_at = 0.0
+        self._sequence = None
         self._frames = 0
         self._failed_frames = 0
         self._reader_state = ""
@@ -133,7 +130,6 @@ class ScTelemetryService:
         self._game_log = GameLogCheck()
         self._game_without_telemetry = False
         self._game_checked_at = 0.0
-        self._variable_set: Optional[bool] = None
         self._published: Optional[ScTelemetryStatus] = None
         self._publishing: set[asyncio.Future] = set()
         self._logged_at: dict[str, float] = {}
@@ -145,11 +141,15 @@ class ScTelemetryService:
     def running(self) -> bool:
         return self._reader is not None
 
-    async def apply_settings(self, enabled: bool, game_path: str) -> None:
-        """Start or stop to match the settings, and set the game's switch on Windows."""
+    async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "") -> None:
+        """Reconnect only when the game endpoint or credentials change."""
         async with self._switching:
             self._game_path = game_path
-            await asyncio.to_thread(self._apply_variable, enabled)
+            await asyncio.to_thread(self._clean_legacy_variable)
+            connection = (port, passphrase if enabled else "")
+            if self.running and connection != self._connection:
+                await self._stop()
+            self._connection = connection
             if enabled and not self.running:
                 await self._start()
             elif not enabled:
@@ -179,20 +179,24 @@ class ScTelemetryService:
         generation = self._generation
         with self._lock:
             self._handler = Handler()
+            self._sequence = None
             self._state = None
             self._last_frame_at = 0.0
             self._failed_frames = 0
             self._reader_state = ""
             self._detail = None
+        port, passphrase = self._connection
+        address = reader.ADDRESS if port is None else f"127.0.0.1:{port}"
         self._reader = reader.TelemetryReader(
+            passphrase=passphrase,
             on_message=lambda message: self._on_message(generation, message),
             on_state=lambda state, detail: self._on_reader_state(generation, state, detail),
             on_error=lambda error: self._on_frame_error(generation, error),
-            address=reader.ADDRESS,
+            address=address,
         )
         self._reader.start()
         self._monitor_task = self._loop.create_task(self._monitor())
-        _log(f"waiting for the game on {reader.ADDRESS}", LogType.INFO)
+        _log(f"waiting for the game on {address}", LogType.INFO)
 
     async def _stop(self) -> None:
         if self._reader is None:
@@ -301,8 +305,6 @@ class ScTelemetryService:
         return ScTelemetryStatus(
             state=state,
             released=released(SC_TELEMETRY),
-            variable_managed=windows_env.MANAGED,
-            variable_set=self._variable_set,
             vehicle=vehicle if state == ScTelemetryState.LIVE else None,
             detail=self._unavailable or self._detail,
         )
@@ -316,6 +318,8 @@ class ScTelemetryService:
 
         if self._failed_frames >= FAILED_FRAMES_INCOMPATIBLE or self._reader_state == reader.INCOMPATIBLE:
             return ScTelemetryState.INCOMPATIBLE
+        if self._reader_state in ("passphrase_missing", "passphrase_wrong", "passphrase_pending"):
+            return ScTelemetryState(self._reader_state)
         if self._reader_state == reader.LIVE:
             return ScTelemetryState.LIVE if self._fresh() else ScTelemetryState.CONNECTED
         if self._reader_state == reader.CONNECTED:
@@ -353,8 +357,6 @@ class ScTelemetryService:
                     self._game_without_telemetry = await asyncio.to_thread(
                         self._game_log.game_without_telemetry, self._game_path, ENVIRONMENTS
                     )
-                    if windows_env.MANAGED:
-                        self._variable_set = await asyncio.to_thread(windows_env.is_set)
                 await self._publish_status()
             except asyncio.CancelledError:
                 raise
@@ -371,6 +373,20 @@ class ScTelemetryService:
         frame = self._to_dict(message)
         with self._lock:
             if generation != self._generation:
+                return
+            if "header" in frame:
+                sequence = int(frame["header"].get("sequence", 0))
+                if sequence == self._sequence:
+                    return
+                if self._sequence is not None and sequence < self._sequence:
+                    self._handler = Handler()
+                    self._recent.clear()
+                self._sequence = sequence
+            if "game" in frame and frame["game"].get("state") != "GAME_STATE_IN_GAME":
+                if self._state is not None:
+                    self._handler = Handler()
+                self._state = None
+                self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
             state = self._handler.latest
@@ -405,6 +421,10 @@ class ScTelemetryService:
                 # Every retry opens the call before the game refuses it. The same game stays incompatible until
                 # a frame comes or it closes.
                 return
+            if state not in (reader.CONNECTED, reader.LIVE):
+                self._state = None
+                self._last_frame_at = 0.0
+                self._handler = Handler()
             self._reader_state = state
             if state == reader.INCOMPATIBLE:
                 self._detail = detail
@@ -441,7 +461,7 @@ class ScTelemetryService:
                     subscriber.offer(event)
 
     def _log_limited(self, kind: str, message: str) -> None:
-        """At most one line per kind every LOG_EVERY_S: a fault can repeat 17 times a second."""
+        """At most one line per kind every LOG_EVERY_S: a fault can repeat 20 times a second."""
         now = time.monotonic()
         if now - self._logged_at.get(kind, -LOG_EVERY_S) >= LOG_EVERY_S:
             self._logged_at[kind] = now
@@ -449,47 +469,17 @@ class ScTelemetryService:
 
     # --- the switch in the game (Windows) -------------------------------------
 
-    def _apply_variable(self, enabled: bool) -> None:
-        """On: set the user variable if it is not set. Off: remove it, but only if Core set it. Runs in a
-        thread: the registry and the broadcast to every window block."""
+    def _clean_legacy_variable(self) -> None:
+        """Remove only the pre-5.0 switch recorded as ours."""
         if not windows_env.MANAGED:
-            self._variable_set = None
             return
         record = Path(get_generated_files_dir(DATA_DIR_NAME)) / VARIABLE_RECORD
         try:
-            set_by_core = bool(json.loads(record.read_text(encoding="utf-8")).get("set_by_core"))
-        except (OSError, ValueError, AttributeError):
-            set_by_core = False
-        try:
-            current = bool(windows_env.is_set())
-            if enabled and not current:
-                told = windows_env.set_variable(True)
-                self._write_record(record, True)
-                current = True
-                _log(
-                    "switched telemetry on in the game (GRPC_CLIENT_SERVER_ENABLED=true). It works after the RSI "
-                    "Launcher is quit completely and started again.",
-                    LogType.INFO,
-                )
-                if not told:
-                    _log("Windows did not confirm the new variable in time; sign out and in if the launcher misses it")
-            elif not enabled and current and set_by_core:
-                windows_env.set_variable(False)
-                self._write_record(record, False)
-                current = False
-                _log("switched telemetry off in the game again.", LogType.INFO)
-            self._variable_set = current
-        except OSError as error:
-            _log(f"cannot switch telemetry in the game: {error!r}", LogType.ERROR)
-            try:
-                self._variable_set = windows_env.is_set()
-            except OSError:
-                self._variable_set = None
-
-    @staticmethod
-    def _write_record(record: Path, set_by_core: bool) -> None:
-        try:
-            record.parent.mkdir(parents=True, exist_ok=True)
-            record.write_text(json.dumps({"set_by_core": set_by_core}), encoding="utf-8")
-        except OSError as error:
-            _log(f"cannot remember who set the variable: {error!r}")
+            if json.loads(record.read_text(encoding="utf-8")).get("set_by_core") is True:
+                if windows_env.is_set():
+                    windows_env.set_variable(False)
+                record.unlink(missing_ok=True)
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, AttributeError) as error:
+            _log(f"cannot clean up the old telemetry switch: {error!r}", LogType.ERROR)

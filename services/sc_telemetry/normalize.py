@@ -1,7 +1,7 @@
 """One telemetry frame (protobuf JSON dict, field names as in the schema) -> a plain, complete state dict.
 
 Missing fields read as their defaults (false, 0), because the stream leaves out default values. Values the game never
-fills (doors, presets, quantum fuel, manufacturer) are not reported as if they worked. Rules: the field-test report.
+fills (doors, presets, manufacturer) are not reported as if they worked. Rules: the field-test report.
 """
 from __future__ import annotations
 
@@ -111,6 +111,7 @@ def _vehicle(vehicle: dict | None) -> dict | None:
             "atmospheric_density": float(instruments.get("atmospheric_density", 0.0)),
             "g": g_current,
             "g_max": g_max,
+            "quantum_fuel": instruments.get("quantum_fuel"),
             "hydrogen_fuel": float(instruments.get("hydrogen_fuel", 0.0)),
             "boost_engaged": bool(boost.get("engaged", False)),
             "boost_output": float(boost.get("output", 0.0)),

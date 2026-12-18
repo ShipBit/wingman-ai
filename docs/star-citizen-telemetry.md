@@ -1,28 +1,23 @@
 # Star Citizen telemetry
 
-Star Citizen (4.10.2 and later) has a local, read-only gRPC server for its own telemetry. Core reads it
+Star Citizen 5.0 has a local, authenticated gRPC server for its own telemetry. Core reads it
 (`services/sc_telemetry`) and hands the ship's and the pilot's state to skills through `self.wingman.sc_telemetry`.
 Star Citizen Events reacts to it, next to the game log, and its `star_citizen_status` tool answers about the ship
 and the pilot.
 
-The schema, the rules for the quirks of the stream and the field test come from Mallachi's Star Citizen Telemetry
+The original 4.10.2 schema, the rules for the quirks of the stream and the field test come from Mallachi's Star Citizen Telemetry
 skill. His full report (every field, the warning lights, the quirks, what the API lacks):
 https://github.com/Diftic/wingman-skills/blob/feat/sc-telemetry/sc_telemetry/TELEMETRY_REPORT.md
 
-## How the game exposes it
+## Connecting to Star Citizen 5.0
 
-| | |
-|---|---|
-| Server | `127.0.0.1:2942`, gRPC over HTTP/2, insecure, no token. Core connects to loopback only and sends nothing but the empty request. |
-| Service | `sc.game.telemetry.v1.GameTelemetryService`, server-streaming RPC `TelemetryStream` (`services/sc_telemetry/sc_telemetry.proto`) |
-| Rate | about 17 frames a second, after the player has spawned. None in menus or while loading. |
-| Switch | `GRPC_CLIENT_SERVER_ENABLED=true` in the environment of `StarCitizen.exe` (undocumented, CIG's own) |
-| Proof | `Game.log` gets `Service 'sc.game.telemetry.v1.GameTelemetryService' registered` |
+Enable Game Telemetry in the game options. Core uses the secret `sc_telemetry_passphrase` and connects only to
+`127.0.0.1` on the configured port (default 2942). The game and Core must use the same port and passphrase.
+The passphrase goes in gRPC bearer metadata over an unencrypted local connection. Keep the port local.
 
-On Windows the game inherits the variable from the RSI Launcher, which reads the user environment when it starts.
-The setting (Settings > Star Citizen > Star Citizen telemetry) sets the user variable when it is on and removes it
-when it is off, but only if Wingman set it: a variable set by hand stays. Either way the launcher must be quit
-completely (tray icon too) and started again.
+Core authenticates with `ListTriggerableActions` before opening `TelemetryStream`. Menus may send no frames.
+After spawning, expect around 20 frames per second. See [SDK sources and licence](../services/sc_telemetry/proto/README.md).
+The Windows environment switch from earlier builds is removed only if Wingman recorded that it set it.
 
 ## What Core does with it
 
@@ -44,8 +39,10 @@ a shape Wingman does not know: a game patch changed it) and `unavailable` (this 
 ## Testing without the game
 
 `scripts/sc_telemetry_fake.py` is a fake game on `127.0.0.1:2942`: it flies a short session (power on, take off,
-a lock, hits, shields down, a quantum jump, a reward, low fuel, landing, going down, a respawn) at 17 frames a
+a lock, hits, shields down, a quantum jump, a reward, low fuel, landing, going down, a respawn) at 20 frames a
 second. Say you play Star Citizen and switch telemetry on in Settings > Star Citizen, then:
+
+Set `SC_FAKE_PASSPHRASE` to a test value and use that same value in Wingman.
 
 ```bash
 python scripts/sc_telemetry_fake.py                # telemetry alone
@@ -59,11 +56,4 @@ settings. `scripts/sc_gamelog_fake.py` plays the game log alone.
 
 ## Linux
 
-Everything but the Windows variable is plain Python. Under Wine or Proton the game's sockets are the host's, so the
-stream on `127.0.0.1:2942` should reach a native Wingman unchanged. **Not verified on Linux yet.**
-
-1. Start the game with the variable: Lutris > Configure > System options > Environment variables
-   `GRPC_CLIENT_SERVER_ENABLED` = `true`, or Steam launch options `GRPC_CLIENT_SERVER_ENABLED=true %command%`.
-2. Check `Game.log` for the "registered" line, then `ss -ltn | grep 2942` on the host.
-3. If the port is open, Settings > Star Citizen shows the telemetry as live once you have spawned.
-4. If the port is only open inside the Wine prefix: run Wingman in the same prefix, or forward the port.
+Wine and Proton should share the host loopback interface. This has not been verified with 5.0.

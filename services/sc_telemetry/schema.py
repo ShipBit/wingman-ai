@@ -1,8 +1,6 @@
 """The telemetry message classes, built at runtime from the bundled schema.
 
-`schema.desc` is the serialized FileDescriptorSet of `sc_telemetry.proto` (rebuild it with
-`python -m grpc_tools.protoc -Iservices/sc_telemetry --descriptor_set_out=services/sc_telemetry/schema.desc
-services/sc_telemetry/sc_telemetry.proto`).
+See proto/README.md for the SDK version and rebuild command.
 Building the classes from it, instead of shipping generated `_pb2` modules, keeps the service independent of the
 protobuf version Wingman happens to have: generated code refuses to load on a runtime version mismatch.
 The classes live in their own descriptor pool, so they never clash with another library's messages.
@@ -21,15 +19,21 @@ STREAM_METHOD = f"/{SERVICE}/TelemetryStream"
 
 
 @lru_cache(maxsize=1)
-def message_classes() -> tuple[type, type]:
-    """(TelemetryStreamRequest, TelemetryStreamResponse)."""
+def schema_pool() -> descriptor_pool.DescriptorPool:
     files = descriptor_pb2.FileDescriptorSet.FromString(SCHEMA_FILE.read_bytes())
     pool = descriptor_pool.DescriptorPool()
     for file_proto in files.file:
         pool.AddSerializedFile(file_proto.SerializeToString())
-    request = pool.FindMessageTypeByName(f"{PACKAGE}.TelemetryStreamRequest")
-    response = pool.FindMessageTypeByName(f"{PACKAGE}.TelemetryStreamResponse")
-    return message_factory.GetMessageClass(request), message_factory.GetMessageClass(response)
+    return pool
+
+
+def message_class(name: str) -> type:
+    descriptor = schema_pool().FindMessageTypeByName(f"{PACKAGE}.{name}")
+    return message_factory.GetMessageClass(descriptor)
+
+
+def message_classes() -> tuple[type, type]:
+    return message_class("TelemetryStreamRequest"), message_class("TelemetryStreamResponse")
 
 
 def to_dict(message) -> dict:

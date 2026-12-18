@@ -975,6 +975,7 @@ class WingmanCore(WebSocketUser):
         self.settings_service.settings_events.subscribe(
             "sc_telemetry_settings_changed", self._apply_sc_telemetry_settings
         )
+        self.secret_keeper.secret_events.subscribe("secrets_saved", self._telemetry_secret_saved)
         ScTelemetryService().status_callback = self._broadcast_sc_telemetry_status
 
         self.parakeet = Parakeet(
@@ -1184,9 +1185,15 @@ class WingmanCore(WebSocketUser):
     async def get_sc_gamelog_status(self) -> ScGameLogStatus:
         return ScGameLogService().status()
 
+    async def _telemetry_secret_saved(self, secrets: dict):
+        if ScTelemetryService().running:
+            await self._apply_sc_telemetry_settings(self.settings_service.settings)
+
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
         await ScTelemetryService().apply_settings(
-            telemetry_on(settings), settings.star_citizen.game_path
+            telemetry_on(settings), settings.star_citizen.game_path,
+            port=settings.sc_telemetry.port,
+            passphrase=self.secret_keeper.secrets.get("sc_telemetry_passphrase", ""),
         )
 
     async def _broadcast_sc_telemetry_status(self, status: ScTelemetryStatus):

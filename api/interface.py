@@ -1872,14 +1872,10 @@ class ScGameLogStatus(BaseModel):
 
 
 class ScTelemetrySettings(BaseModel):
-    """Core reads Star Citizen's own telemetry stream (ship and pilot, about 17
-    times a second) and hands it to skills (services/sc_telemetry,
-    `self.wingman.sc_telemetry`). Runs only while `star_citizen.plays` is true."""
+    """Star Citizen telemetry over authenticated loopback gRPC at about 20 Hz."""
 
     enabled: bool
-    """On Windows, on also sets the user variable GRPC_CLIENT_SERVER_ENABLED
-    that switches telemetry on in the game, and off removes it again if Core
-    set it. Elsewhere the user sets it in their launcher."""
+    port: int = Field(ge=1, le=65535)
 
 
 class ScTelemetryStatus(BaseModel):
@@ -1889,10 +1885,6 @@ class ScTelemetryStatus(BaseModel):
     released: bool
     """False on a channel the feature has not reached yet (services/features.py):
     the client shows nothing of it then."""
-    variable_managed: bool
-    """Core can switch telemetry in the game itself (Windows)."""
-    variable_set: Optional[bool] = None
-    """Whether the game's switch is set; None where Core cannot see it."""
     vehicle: Optional[str] = None
     """The ship the pilot sits in, while live."""
     detail: Optional[str] = None

@@ -1,6 +1,7 @@
 """Plays a short Star Citizen flight into Wingman's telemetry, for testing without the game.
 
-Runs a fake game on 127.0.0.1:2942 that streams telemetry the way Star Citizen does, 17 frames a second. In
+Runs a fake game on 127.0.0.1:2942 that streams telemetry the way Star Citizen does, 20 frames a second.
+Set SC_FAKE_PASSPHRASE to the same test passphrase as Wingman. In
 Wingman, say you play Star Citizen and switch on telemetry (Settings > Star Citizen), then run from the repo root:
 
     python scripts/sc_telemetry_fake.py                  # one step every 10 s
@@ -29,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-FRAMES_PER_SECOND = 17
+FRAMES_PER_SECOND = 20
 FLOAT_MAX = 3.4028234663852886e38
 NO_PLANET = 3.4e38
 """The game sends 3.4028235e38 outside a planet's frame; this is the largest value a float field takes here."""
@@ -160,21 +161,38 @@ def frames(delay: float, start: float = 0.0) -> list[tuple[float, dict]]:
 
 
 class FakeGame:
-    """Streams the current frame 17 times a second to everyone who asks."""
+    """Streams the current frame 20 times a second to everyone who asks."""
 
     def __init__(self) -> None:
         self.frame: dict = Pilot().frame()
         self.stopped = threading.Event()
 
+    def authenticate(self, request, context):
+        import grpc
+        import os
+
+        secret = os.environ.get("SC_FAKE_PASSPHRASE")
+        if not secret:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "set SC_FAKE_PASSPHRASE")
+        if dict(context.invocation_metadata()).get("authorization") != f"Bearer {secret}":
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "wrong passphrase")
+        return b""
+
     def stream(self, request, context):
+        self.authenticate(request, context)
         from google.protobuf.json_format import ParseDict
 
         from services.sc_telemetry.schema import message_classes
 
         response_cls = message_classes()[1]
         print("  Wingman connected")
+        sequence = 0
         while context.is_active() and not self.stopped.is_set():
-            yield ParseDict(_clamped(self.frame), response_cls())
+            sequence += 1
+            frame = ParseDict(_clamped(self.frame), response_cls())
+            frame.header.sequence = sequence
+            frame.game.state = 3
+            yield frame
             time.sleep(1 / FRAMES_PER_SECOND)
 
 
@@ -195,6 +213,7 @@ def serve(game: FakeGame):
 
     request_cls, _ = message_classes()
     handler = grpc.method_handlers_generic_handler(SERVICE, {
+        "ListTriggerableActions": grpc.unary_unary_rpc_method_handler(game.authenticate),
         "TelemetryStream": grpc.unary_stream_rpc_method_handler(
             game.stream, request_deserializer=request_cls.FromString,
             response_serializer=lambda message: message.SerializeToString())})
