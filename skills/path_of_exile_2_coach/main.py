@@ -1,5 +1,6 @@
-"""Path of Exile 2 passive tree coach for the Wingman: one tool, "where does
-my next point go?".
+"""Path of Exile 2 passive tree coach for the Wingman: "where does my next
+point go?", and switching the character or build the coach (and the trade
+search) follows.
 
 The work happens in Core's PoE2 service (`self.wingman.poe2`, the coach in
 services/poe2/tree_coach.py): the build guide's tree, the player's current
@@ -7,7 +8,7 @@ tree and the way from one to the other. This skill turns the answer into a
 few spoken sentences and shows the tree section in the PoE2 overlay.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from api.interface import SettingsConfig, SkillConfig
 from skills.skill_base import Skill, tool
@@ -115,3 +116,24 @@ class PathOfExile2Coach(Skill):
             except Exception as error:  # the answer stands without the overlay
                 self.log.warning(f"Could not show the tree: {error}", server_only=True)
         return said + answer(found, count)
+
+    @tool(
+        description=(
+            "Switch the user's active Path of Exile 2 character and/or build: trade searches, "
+            "build checks and the passive coach follow it. character: a name, class or ascendancy "
+            '("Kessa", "my Mercenary"); build: a build title or stage ("Endgame", "the Titan guide"). '
+            "Returns the new active character, or a question to ask the user when several fit."
+        )
+    )
+    async def set_active(self, character: Optional[str] = None, build: Optional[str] = None) -> str:
+        """
+        Switch the active Path of Exile 2 character and/or build.
+
+        Args:
+            character: The character's name, class or ascendancy.
+            build: The build's title or stage.
+        """
+        try:
+            return await self.wingman.poe2.set_active(character, build)
+        except Exception as error:
+            return f"Not switched: {error}"

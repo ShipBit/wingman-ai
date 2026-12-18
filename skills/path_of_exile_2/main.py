@@ -94,12 +94,19 @@ class PathOfExile2(Skill):
     # --- prompt -------------------------------------------------------------------
 
     async def get_prompt(self) -> str | None:
-        """The tools, plus what the overlay shows while it is open on the
-        results (about 250 tokens at most)."""
+        """The tools, the active character in one line, plus what the overlay
+        shows while it is open on the results (about 250 tokens at most)."""
         prompt = await super().get_prompt()
         if not prompt:
             tools = self.get_tools_description()
             prompt = f"Available tools:\n{tools}" if tools else ""
+        try:
+            line = self.wingman.poe2.character_line
+        except Exception as error:  # the prompt must not fail over it
+            self.log.warning(f"No character line: {error}", server_only=True)
+            line = ""
+        if line:
+            prompt = f"{prompt}\n\n{line}" if prompt else line
         screen = None
         if self.wingman.poe2.available:
             try:

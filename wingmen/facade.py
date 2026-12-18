@@ -2153,13 +2153,39 @@ class SkillPoe2:
         overlay, the targets and their paths marked."""
         self._service().show_tree(found)
 
+    @property
+    def characters(self):
+        """Poe2Characters: the player's characters (name, class, level, league,
+        builds, tree) and `active_character_id`. Added in Wingman 3.3."""
+        return self._service().character_list()
+
+    @property
+    def active_character(self):
+        """Poe2ActiveCharacter (name, class, ascendancy, level, league, build
+        title, stage) or None. Added in Wingman 3.3."""
+        return self._service().characters.summary()
+
+    @property
+    def character_line(self) -> str:
+        """One line for a prompt: the active character, level, league, build
+        and stage (or that none is chosen). Added in Wingman 3.3."""
+        return self._service().character_line()
+
+    async def set_active(self, character: Optional[str] = None, build: Optional[str] = None) -> str:
+        """Switch the active character (by name, class or ascendancy) and/or
+        build (by title, stage or site) from spoken words. Returns a short
+        answer: the new active line, a question when the words fit several,
+        or what didn't match. Added in Wingman 3.3."""
+        return await self._service().set_active(character, build)
+
     def on(self, event_type: str, callback: Callable) -> "Subscription":
         """Call `callback(event)` for every new event of this type, or "*":
         "item_copied" (data: Poe2ItemResult), "live_hit" (Poe2LiveHit),
         "trade_whisper" (Poe2TradeWhisper), "level_up" and "area" (from
         Client.txt), "purchase" (Poe2Purchase: the user marked a listing as
         bought in the overlay), "tree_changed" (Poe2TreeState: an import,
-        confirmed points, a level-up). The callback may be async; it runs on the caller's event
+        confirmed points, a level-up), "character_switched" (Poe2Character:
+        Client.txt showed another character playing). The callback may be async; it runs on the caller's event
         loop with its own queue. Returns a Subscription."""
         return Subscription(self._service().subscribe(event_type, callback))
 
