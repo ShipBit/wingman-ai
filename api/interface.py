@@ -3116,6 +3116,12 @@ class Poe2TreePoints(BaseModel):
     """Main tree nodes allocated, the class start not counted."""
     available: Optional[int] = None
     """total - spent, never below 0; None without a level."""
+    character_name: Optional[str] = None
+    """The character Client.txt's level is from, when it is used."""
+    note: Optional[str] = None
+    """Said to the player when the level is unknown: Client.txt has no
+    level-up of this character (name, else the guide's class) and no
+    imported character gives one."""
 
 
 class Poe2TreeState(BaseModel):
@@ -3131,6 +3137,9 @@ class Poe2TreeState(BaseModel):
     ascendancy: Optional[str] = None
     level: Optional[int] = None
     """The imported character's level."""
+    character_name: Optional[str] = None
+    """The imported character's name (Mobalytics character pages give one);
+    Client.txt's level counts only for this character then."""
     allocated: list[int]
     """Every node the character has: main tree, ascendancy and weapon set
     nodes, imported and confirmed."""

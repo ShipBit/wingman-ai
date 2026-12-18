@@ -8,8 +8,13 @@ Three inputs:
 - the player's current tree: an imported character (Mobalytics character
   page JSON, or a Maxroll planner / Path of Building code of the character)
   plus the points the player confirms or takes back;
-- the character level from Client.txt for the points there are (level - 1
-  plus the quest points the player set; nothing else).
+- the character level for the points there are (level - 1 plus the quest
+  points the player set; nothing else): Client.txt's level-up of the same
+  character (the imported one's name, else the guide's class), else the
+  imported character's level.
+
+The class and ascendancy come from the guide first, then the imported
+character; Client.txt only fills gaps.
 
 The answer is the guide's next nodes the player lacks, each with the cheapest
 way there from a node the player has and a landmark to find it by. Paths
@@ -113,6 +118,7 @@ def current_from_mobalytics(build: dict) -> dict:
         "class_name": meta.get("class") or None,
         "ascendancy": meta.get("ascendancy") or None,
         "level": build_sources._int(meta.get("level")),
+        "character_name": str(meta.get("name") or "") or None,
         "allocated": _all_nodes(passives),
     }
 
@@ -211,19 +217,20 @@ class TreeCoach:
         self,
         storage,
         build: Callable[[], Any],
-        level_info: Callable[[], tuple[Optional[int], Optional[str]]],
+        levels: Callable[[], list[tuple[str, str, int]]],
         send: Callable[[Poe2TreeState], None] = lambda state: None,
         tree: Callable[[], PassiveTree] = None,
         transport=None,
     ):
-        """`build()` gives the loaded BuildProfile or None, `level_info()` the
-        level and class from Client.txt, `send(state)` tells the client and
-        skills that the current tree changed."""
+        """`build()` gives the loaded BuildProfile or None, `levels()` each
+        character's last level-up in Client.txt as (name, class, level), the
+        latest first, `send(state)` tells the client and skills that the
+        current tree changed."""
         from services.poe2 import passive_tree
 
         self.storage = storage
         self._build = build
-        self._level_info = level_info
+        self._levels = levels
         self._send = send
         self._tree = tree or passive_tree.bundled
         self._transport = transport
@@ -249,28 +256,55 @@ class TreeCoach:
         with self._lock:
             return {k: (list(v) if isinstance(v, list) else v) for k, v in self._state.items()}
 
+    def _guide_class(self) -> Optional[str]:
+        build = self._build()
+        if build is None:
+            return None
+        return self.tree.class_of(build.ascendancy) or self.tree.class_of(build.class_name)
+
+    def _log_entry(self, state: dict) -> Optional[tuple[str, str, int]]:
+        """Client.txt's last level-up of the character the coach plans for:
+        the imported character's name; an import without a name, its class
+        at its level or above; without an import, the guide's class (or,
+        without a guide, the latest). None when Client.txt has none of it."""
+        tree = self.tree
+        entries = [e for e in self._levels() or [] if e and e[0]]
+        name = state.get("character_name")
+        if name:
+            return next((e for e in entries if e[0].casefold() == str(name).casefold()), None)
+        if state.get("source"):
+            want = tree.class_of(state.get("ascendancy") or state.get("class_name"))
+            least = int(state.get("level") or 0)
+            return next((e for e in entries if want and tree.class_of(e[1]) == want and e[2] >= least), None)
+        build = self._build()
+        if build is None:
+            return entries[0] if entries else None
+        want = self._guide_class()
+        return next((e for e in entries if want and tree.class_of(e[1]) == want), None)
+
     def _who(self, state: Optional[dict] = None) -> tuple[Optional[str], Optional[str]]:
-        """(class, ascendancy): the imported character's, else Client.txt's
-        (the game logs the ascendancy once there is one), else the guide's."""
+        """(class, ascendancy): the guide's, else the imported character's,
+        else Client.txt's for the same character (the game logs the
+        ascendancy once there is one)."""
         tree = self.tree
         state = state if state is not None else self._copy()
-        _, log_class = self._level_info()
+        entry = self._log_entry(state)
+        log_class = entry[1] if entry else None
         build = self._build()
-        guide = (build.ascendancy or build.class_name) if build is not None else None
         cls = (
-            tree.class_of(state.get("ascendancy") or state.get("class_name"))
+            self._guide_class()
+            or tree.class_of(state.get("ascendancy") or state.get("class_name"))
             or tree.class_of(log_class)
-            or tree.class_of(guide)
         )
-        for name in (state.get("ascendancy"), log_class, build.ascendancy if build is not None else None):
+        for name in (build.ascendancy if build is not None else None, state.get("ascendancy"), log_class):
             found = tree.ascendancy_name(name)
             if found and tree.class_of(found) == cls:
                 return cls, found
-        # No name given: the ascendancy whose nodes the character, else the guide, has.
+        # No name given: the ascendancy whose nodes the guide, else the character, has.
         guide_nodes: list[int] = []
         if build is not None and build.passives is not None:
             guide_nodes = [p.id for p in build.passives.ascendancy] + list(build.passives.allocated)
-        for nodes in (state.get("allocated") or [], guide_nodes):
+        for nodes in (guide_nodes, state.get("allocated") or []):
             for n in nodes:
                 node = tree.nodes.get(n)
                 if node is not None and node.ascendancy and tree.class_of(node.ascendancy) == cls:
@@ -279,10 +313,25 @@ class TreeCoach:
 
     def _points(self, state: dict) -> Poe2TreePoints:
         tree = self.tree
-        log_level, _ = self._level_info()
-        level, source = (log_level, "client_log") if log_level else (state.get("level"), "import")
+        entry = self._log_entry(state)
+        character = None
+        if entry is not None:
+            character, _, level = entry
+            source = "client_log"
+        else:
+            level, source = state.get("level"), "import"
+        note = None
         if not level:
             level, source = None, None
+            what = "level" if state.get("allocated") else "level or passive tree"
+            note = (
+                f"The coach doesn't know the player's {what} yet: Client.txt has no level-up of "
+                "this character. Import the character (its Mobalytics character page) or confirm "
+                "the points taken."
+            )
+            other = next(iter(self._levels() or []), None)
+            if other:
+                note += f" (Client.txt's last level-up is another character's: {other[0]}, level {other[2]} {other[1]}.)"
         quest = int(state.get("quest_points") or 0)
         main, _ = tree.split(state.get("allocated") or [])
         spent = sum(1 for n in main if tree.nodes[n].kind != "start")
@@ -290,6 +339,7 @@ class TreeCoach:
         return Poe2TreePoints(
             level=level, level_source=source, quest_points=quest, total=total, spent=spent,
             available=max(0, total - spent) if total is not None else None,
+            character_name=character, note=note,
         )  # fmt: skip
 
     def state(self) -> Poe2TreeState:
@@ -303,6 +353,7 @@ class TreeCoach:
             class_name=cls,
             ascendancy=asc,
             level=state.get("level"),
+            character_name=state.get("character_name"),
             allocated=list(state.get("allocated") or []),
             confirmed=list(state.get("confirmed") or []),
             can_undo=bool(state.get("undo")),
@@ -325,6 +376,7 @@ class TreeCoach:
             "class_name": fields.get("class_name"),
             "ascendancy": fields.get("ascendancy"),
             "level": fields.get("level"),
+            "character_name": fields.get("character_name"),
             "allocated": known,
             "confirmed": [],
             "undo": [],

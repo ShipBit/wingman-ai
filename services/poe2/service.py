@@ -255,7 +255,7 @@ class Poe2Service:
         )
         self.client_log: Optional[ClientLogWatcher] = None
         self.tree = tree_coach.TreeCoach(
-            storage, lambda: self._build, self._tree_level, self._tree_changed, transport=transport
+            storage, lambda: self._build, self._tree_levels, self._tree_changed, transport=transport
         )
         """The passive tree coach: the player's current tree, the guide's next nodes."""
         self.live = LiveSearches(
@@ -1377,11 +1377,12 @@ class Poe2Service:
 
     # --- passive tree coach -----------------------------------------------------------
 
-    def _tree_level(self) -> tuple[Optional[int], Optional[str]]:
-        """Level and class from Client.txt (the last level-up), for the coach."""
+    def _tree_levels(self) -> list[tuple[str, str, int]]:
+        """(name, class, level) of each character's last level-up in
+        Client.txt, the latest first, for the coach."""
         watcher = self.client_log
-        level = watcher.last_level if watcher else None
-        return (level.level, level.character_class) if level else (None, None)
+        events = list(watcher.levels.values()) if watcher else []
+        return [(e.name, e.character_class, e.level) for e in reversed(events)]
 
     def _tree_changed(self, state: Poe2TreeState) -> None:
         self._send(Poe2TreeChangedCommand(state=state))

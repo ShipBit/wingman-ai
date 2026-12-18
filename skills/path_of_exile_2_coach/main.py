@@ -42,11 +42,17 @@ def _target_line(target, first: bool) -> str:
 def answer(found, count: int) -> str:
     """The tool's answer from a Poe2TreeNext: short, for speech."""
     lines = []
+    if found.points.note:
+        lines.append(found.points.note)
     if not found.known_tree:
-        lines.append(
-            "The player's current tree is unknown, so the way is counted from the class start "
-            "(import the character on Mobalytics, or say done after taking points)."
-        )
+        start = f"the {found.class_name} class start" if found.class_name else "the class start"
+        if found.points.note:
+            lines.append(f"The way is counted from {start}.")
+        else:
+            lines.append(
+                f"The player's current tree is unknown, so the way is counted from {start} "
+                "(import the character on Mobalytics, or say done after taking points)."
+            )
     if not found.targets:
         lines.append(f"The guide's main tree ({found.guide_title}) is complete.")
     for i, target in enumerate(found.targets[:count]):
