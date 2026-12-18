@@ -128,11 +128,13 @@ def _vehicle(vehicle: dict | None) -> dict | None:
             "boost_output": float(boost.get("output", 0.0)),
             "boost_reserves": float(boost.get("reserves", 0.0)),
             "boost_critical": bool(boost.get("critical", False)),
+            "radar_altitude_sent": "radar_altitude" in instruments,
             "altitude_sent": "altitude" in instruments,
         },
         "settings": {key: {"enabled": bool(settings.get(key, {}).get("enabled", False)),
                            "active": bool(settings.get(key, {}).get("active", False))} for key in SETTINGS}
         | {key: bool(settings.get(key, False)) for key in FLAG_SETTINGS},
+        "power_sent": "power" in state,
         "power": {flag: bool(state.get("power", {}).get(flag, False)) for flag in POWER_FLAGS},
         "lights": {light: _enum(lights.get(light), "ANNUNCIATOR_STATE_") for light in LIGHTS},
     }
@@ -189,7 +191,7 @@ def normalize(frame: dict) -> dict:
         "derived": {
             "in_planet_frame": in_planet,
             "heading_valid": in_planet,
-            "radar_valid": bool(vehicle) and instruments.get("radar_altitude") != altitude,
+            "radar_valid": in_planet and instruments["radar_altitude_sent"] and instruments["radar_altitude"] != altitude,
             "in_quantum_mode": bool(vehicle) and vehicle["lights"]["qdrv"] == "nominal",
         },
     }

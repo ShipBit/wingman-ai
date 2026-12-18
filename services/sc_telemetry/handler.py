@@ -43,12 +43,16 @@ class _Hold:
         self._pending: bool | None = None
         self._since = 0.0
 
-    def reset(self, value: bool) -> None:
+    def reset(self, value: bool | None) -> None:
         self.value, self._pending = value, None
 
-    def update(self, raw: bool, t: float) -> bool | None:
+    def update(self, raw: bool | None, t: float) -> bool | None:
         """The confirmed new value when it just changed, otherwise None."""
-        if raw == self.value:
+        # Missing readings interrupt the hold. The first known sample sets a silent baseline.
+        if self.value is None:
+            self.reset(raw)
+            return None
+        if raw is None or raw == self.value:
             self._pending = None
             return None
         if self._pending != raw:
@@ -57,6 +61,20 @@ class _Hold:
             self.value, self._pending = raw, None
             return raw
         return None
+
+
+def _ship_readings(vehicle: dict) -> tuple[bool | None, bool | None, bool | None]:
+    power = vehicle["power"]
+    powered = power["powerplants"] if vehicle["power_sent"] else None
+    engines_off = powered and not power["engines"]
+    shields, light = vehicle["shields"], vehicle["lights"]["shld"]
+    if shields is not None:
+        down = shields["level"] <= 0
+    elif light == "unspecified" or light.startswith("unknown_"):
+        down = None
+    else:
+        down = light == "major_on"
+    return powered, engines_off, down
 
 
 class Handler:
@@ -286,18 +304,18 @@ class Handler:
             self._vehicle_key = self._last_vehicle_name = key
             self._baseline(vehicle)
             return fired
-        lights, power, instr = vehicle["lights"], vehicle["power"], vehicle["instruments"]
+        lights, instr = vehicle["lights"], vehicle["instruments"]
+        powered, engines_off, shields_down = _ship_readings(vehicle)
         holds = self._holds
         shields = vehicle["shields"]
         travel = vehicle["quantum_travel"]
         for key, direct in (("jump", travel), ("shields_down", shields)):
             holds[key].on_s, holds[key].off_s = (0, 0) if direct is not None else self.config["holds"][key]
         changes = {
-            "powerplant": holds["powerplant"].update(power["powerplants"], t),
-            "engines_off": holds["engines_off"].update(power["powerplants"] and not power["engines"], t),
+            "powerplant": holds["powerplant"].update(powered, t),
+            "engines_off": holds["engines_off"].update(engines_off, t),
             "engines_damaged": holds["engines_damaged"].update(lights["thr"] == "minor_on", t),
-            "shields_down": holds["shields_down"].update(
-                shields["level"] <= 0 if shields is not None else lights["shld"] == "major_on", t),
+            "shields_down": holds["shields_down"].update(shields_down, t),
             # WPN MAJOR only (no power). MINOR also stays on while landed or after quantum mode with the guns firing
             # normally (live test 2026-10-29), so it says too little for an event.
             "weapons_major": holds["weapons_major"].update(lights["wpn"] == "major_on", t),
@@ -346,13 +364,14 @@ class Handler:
     def _baseline(self, vehicle: dict) -> None:
         """A new vehicle: take its current values silently, so entering a ship is not a burst of events."""
         self._holds = self._ship_holds()
-        lights, power, instr = vehicle["lights"], vehicle["power"], vehicle["instruments"]
-        self._holds["powerplant"].reset(power["powerplants"])
-        self._holds["engines_off"].reset(power["powerplants"] and not power["engines"])
+        lights, instr = vehicle["lights"], vehicle["instruments"]
+        powered, engines_off, shields_down = _ship_readings(vehicle)
+        self._holds["powerplant"].reset(powered)
+        self._holds["engines_off"].reset(engines_off)
         self._holds["engines_damaged"].reset(lights["thr"] == "minor_on")
         shields = vehicle["shields"]
         self._shield_ready = shields is not None and shields["level"] >= self.thresholds.shields_rearm
-        self._holds["shields_down"].reset(shields["level"] <= 0 if shields is not None else lights["shld"] == "major_on")
+        self._holds["shields_down"].reset(shields_down)
         self._holds["weapons_major"].reset(lights["wpn"] == "major_on")
         self._holds["boost_critical"].reset(instr["boost_critical"])
         self._holds["landed"].reset(vehicle["landed"])
