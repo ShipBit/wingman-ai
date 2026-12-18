@@ -109,6 +109,21 @@ Credits to show with game data: GGG's disclaimer, "Path of Exile 2 game data © 
 
 The skill's class name is `PathOfExile2`: the profile templates in `templates/configs/Path of Exile 2/` list it under `discoverable_skills`.
 
+## Build guides
+
+- **Mobalytics** (character and build pages): behind Cloudflare, so the client loads the page in a hidden webview, hovers the gear so the tooltips render, and posts the page text; Core parses it (`build_guide.py`).
+- **Maxroll** (`maxroll.gg/poe2/build-guides/<slug>` and `maxroll.gg/poe2/planner/<id>`): a guide page embeds its planner as `data-poe2-profile="<id>"`; the planner is plain JSON at `https://planners.maxroll.gg/profiles/poe2/<id>` (no Cloudflare, works with our honest User-Agent). It has several profiles per guide (e.g. Early Maps / Endgame / Aspirational), each with: equipment per slot (item ids into `items`, whose stats use the game's internal stat ids such as `base_maximum_life`: map them to trade stats with RePoE's `stat_translations`), skill gem setups, and the **passive tree as an ordered allocation history** of node ids (the same ids as GGG's tree export) plus quest rewards. That order is exactly what the passive tree coach needs. It is an undocumented endpoint of Maxroll's: fetch only the guide the user pasted, cache it, credit Maxroll.
+
+## Key bindings import
+
+Opt-in, once, on a button in the PoE2 settings ("Import my key bindings from the game"): Core reads the game's preferences file and rewrites the hotkeys of the PoE2 profile's comfort commands, so they match the user's own bindings.
+
+- File: `poe2_production_Config.ini`. macOS Steam: `~/Library/Application Support/Steam/steamapps/common/Path of Exile 2/Preferences/`; macOS standalone: `~/Library/Application Support/Path of Exile 2/Preferences/`; Windows: `Documents/My Games/Path of Exile 2/`; Linux (Proton): the same under `steamapps/compatdata/2694490/pfx/drive_c/users/steamuser/Documents/My Games/Path of Exile 2/`. Let the user pick it when none is found.
+- Section by `[GENERAL] user_input_mode`: `wasd` → `[WASD_ACTION_KEYS]`, otherwise `[ACTION_KEYS]` (the two differ, e.g. inventory on Tab and map on Z in WASD mode).
+- Values are Windows virtual-key codes with an optional modifier flag: `85 2` = Ctrl+U (1 Shift, 2 Ctrl, 4 Alt); `0` = unbound (the command is then disabled and the UI says so).
+- Command ↔ action: `OpenMap` open_map, `OpenCharacter` open_character_panel, `OpenInventory` open_inventory_panel, `OpenPassiveTree` open_passive_skills_panel, `OpenSkills` open_skill_panel, `OpenAtlasPassives` open_atlas_passives_screen, `OpenWorld` open_world_panel, `OpenChallenges` open_challenges_panel, `OpenSocial` open_social_panel, `OpenLadder` open_ladder_panel, `TakeScreenshot` take_screenshot, `OpenShop` open_microtransaction_panel, `OpenCosmetics` open_cosmetics_inventory, `OpenPortal` use_portal_scroll (added only when bound), `GoToHideout` uses chat (Enter).
+- GGG forbids programs that "interact with the game or its files". Reading the preferences file once, on the user's request, and never writing it, is our judgement call (Simon decided 2026-12-18); the settings say what is read and why. Never touch anything else in the game folder.
+
 ## Passive tree coach (idea, 2026-12-18)
 
 "Where does my next point go?" with the tree open in game.
