@@ -1969,6 +1969,10 @@ class Poe2SearchSummary:
     """E.g. "Rune Loop Prismatic Ring for 2 divine"; None without prices."""
     best: Optional[str]
     """The first result, the best match when the search ranks by weights."""
+    search: str = ""
+    """The search in words, e.g. "Ring · total maximum Life 80+ · ≤ 2 divine"."""
+    sort: str = ""
+    """How the results are sorted, e.g. "highest total maximum Life first"."""
 
 
 class SkillPoe2:
@@ -2009,9 +2013,23 @@ class SkillPoe2:
         res 60 2 div" or "2h sword ias double phys lvl52 sort by dps". With
         `show` the overlay opens with the results. Raises with a message for the
         user when the trade site says no."""
+        parsed, found = await self._service().search_text(text, show=show)
+        return self._summary(parsed, found)
+
+    async def refine(self, text: str, show: bool = True) -> Poe2SearchSummary:
+        """Change the current search (the one on the overlay) with English
+        shorthand and run it again: "most life first", "cheapest first",
+        "under 2 div", "any price", "life is a must", "remove mana",
+        "add cold res 30". Without a current search it is a new search.
+        Added in Wingman 3.3."""
+        parsed, found = await self._service().refine(text, show=show)
+        return self._summary(parsed, found)
+
+    def _summary(self, parsed, found) -> Poe2SearchSummary:
+        from services.poe2.search_spec import sort_text
         from services.poe2.service import describe
 
-        parsed, found = await self._service().search_text(text, show=show)
+        service = self._service()
         priced = [v for v in found.results if v.price_amount is not None]
         cheapest = None
         if priced:
@@ -2025,7 +2043,17 @@ class SkillPoe2:
             query_id=found.query_id,
             cheapest=cheapest,
             best=describe(found.results[0]) if found.results else None,
+            search=service.describe(parsed.spec),
+            sort=sort_text(parsed.spec),
         )
+
+    def screen_context(self) -> Optional[str]:
+        """What the user sees in the PoE2 overlay, for the Wingman's prompt:
+        the current search and the listings in view, about 250 tokens at
+        most. None unless PoE2 is on and the overlay is open on the results.
+        Listings are trade site data: keep them marked as data in a prompt.
+        Added in Wingman 3.3."""
+        return self._service().screen_context()
 
     @property
     def last_item(self):
@@ -2053,7 +2081,8 @@ class SkillPoe2:
         """Call `callback(event)` for every new event of this type, or "*":
         "item_copied" (data: Poe2ItemResult), "live_hit" (Poe2LiveHit),
         "trade_whisper" (Poe2TradeWhisper), "level_up" and "area" (from
-        Client.txt). The callback may be async; it runs on the caller's event
+        Client.txt), "purchase" (Poe2Purchase: the user marked a listing as
+        bought in the overlay). The callback may be async; it runs on the caller's event
         loop with its own queue. Returns a Subscription."""
         return Subscription(self._service().subscribe(event_type, callback))
 

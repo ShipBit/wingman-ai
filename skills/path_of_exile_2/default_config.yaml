@@ -9,8 +9,8 @@ tags:
   - Path of Exile 2
   - Game Integration
 description:
-  en: Searches the Path of Exile 2 trade site for you and checks what the item you just copied in game is worth. Results open in the PoE2 overlay; live-search hits and trade whispers show on the HUD. Needs Wingman 3.3. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
-  de: Sucht für dich auf der Handelsseite von Path of Exile 2 und prüft, was das Item wert ist, das du gerade im Spiel kopiert hast. Ergebnisse öffnen sich im PoE2-Overlay; Treffer der Live-Suchen und Handelsanfragen erscheinen im HUD. Braucht Wingman 3.3. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
+  en: Searches the Path of Exile 2 trade site for you, changes the search on screen when you talk about the results, and checks what the item you just copied in game is worth. Results open in the PoE2 overlay, and the Wingman sees what the overlay shows; it comments on what you buy. Live-search hits and trade whispers show on the HUD. Needs Wingman 3.3. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+  de: Sucht für dich auf der Handelsseite von Path of Exile 2, ändert die Suche auf dem Bildschirm, wenn du über die Ergebnisse sprichst, und prüft, was das Item wert ist, das du gerade im Spiel kopiert hast. Ergebnisse öffnen sich im PoE2-Overlay, und der Wingman sieht, was das Overlay zeigt; er kommentiert, was du kaufst. Treffer der Live-Suchen und Handelsanfragen erscheinen im HUD. Braucht Wingman 3.3. Dieses Produkt steht in keiner Verbindung zu Grinding Gear Games und wird nicht von Grinding Gear Games unterstützt.
 discovery_keywords:
   - path of exile
   - poe2
@@ -31,6 +31,12 @@ custom_properties:
   - id: hud_whispers
     name: Trade whispers on the HUD
     hint: A short message on the HUD when someone wants to buy from you.
+    property_type: boolean
+    value: true
+    required: false
+  - id: react_to_purchases
+    name: Comment on purchases
+    hint: The Wingman says a short line when you mark an item as bought in the overlay.
     property_type: boolean
     value: true
     required: false
