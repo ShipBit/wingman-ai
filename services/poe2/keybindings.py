@@ -4,8 +4,9 @@
 Opt-in, on the user's explicit call only: read the game's preferences file
 `poe2_production_Config.ini` once (never written, nothing else of the game
 folder is opened) and rewrite the hotkeys of the commands that open a panel
-in the Wingmen of the "Path of Exile 2" config. Until then Core only checks
-whether the file exists.
+in the Wingmen Wingman ships for the game (Trader and Guide in the "Path of
+Exile 2" config). Wingmen the user made are never touched. Until then Core
+only checks whether the file exists.
 
 The file stores Windows virtual-key codes with a modifier flag on every
 platform: `85 2` is Ctrl+U (1 Shift, 2 Ctrl, 4 Alt), `0` is unbound.
@@ -241,17 +242,28 @@ def apply(
     return out, changed
 
 
-def current(config_service: Optional["ConfigService"]) -> list[Poe2KeyBinding]:
-    """The comfort commands' keys as the PoE2 Wingmen have them now (first
-    Wingman that has the command)."""
-    if config_service is None:
-        return []
-    manager = config_service.config_manager
+def shipped_wingmen(manager) -> list[tuple]:
+    """(config dir, Wingman file) of every Wingman in the "Path of Exile 2"
+    config that Wingman ships a template for, as the first-start setup finds
+    them. Wingmen the user made are left out."""
     config_dir = manager.get_config_dir(CONFIG_NAME)
     if config_dir is None:
         return []
+    return [
+        (config_dir, wingman_file)
+        for wingman_file in manager.get_wingmen_configs(config_dir)
+        if manager.can_restore_wingman_from_template(config_dir=config_dir, wingman_file=wingman_file)
+    ]
+
+
+def current(config_service: Optional["ConfigService"]) -> list[Poe2KeyBinding]:
+    """The comfort commands' keys as the shipped PoE2 Wingmen have them now
+    (first Wingman that has the command)."""
+    if config_service is None:
+        return []
+    manager = config_service.config_manager
     found: dict[str, Optional[str]] = {}
-    for wingman_file in manager.get_wingmen_configs(config_dir):
+    for config_dir, wingman_file in shipped_wingmen(manager):
         try:
             config = manager.load_wingman_config(config_dir=config_dir, wingman_file=wingman_file)
         except Exception:
@@ -282,15 +294,13 @@ def _shipped(manager, wingman_name: str) -> list[CommandConfig]:
 
 
 async def write_to_wingmen(config_service: "ConfigService", bindings: list[Poe2KeyBinding]) -> list[str]:
-    """Rewrites the commands of every Wingman in the "Path of Exile 2" config
-    through Core's config manager; reloads the config when it is the current
-    one. Returns the Wingmen that changed."""
+    """Rewrites the commands of the shipped Wingmen in the "Path of Exile 2"
+    config through Core's config manager (the user's own Wingmen keep their
+    commands); reloads the config when it is the current one. Returns the
+    Wingmen that changed."""
     manager = config_service.config_manager
-    config_dir = manager.get_config_dir(CONFIG_NAME)
-    if config_dir is None:
-        return []
     changed_wingmen = []
-    for wingman_file in manager.get_wingmen_configs(config_dir):
+    for config_dir, wingman_file in shipped_wingmen(manager):
         config = manager.load_wingman_config(config_dir=config_dir, wingman_file=wingman_file)
         commands, changed = apply(list(config.commands or []), bindings, _shipped(manager, wingman_file.name))
         if not changed:

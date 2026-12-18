@@ -94,7 +94,8 @@ def test_commands_follow_the_game():
 
 
 class FakeConfigs:
-    """Core's config service and manager with two PoE2 Wingmen in memory."""
+    """Core's config service and manager in memory: the two shipped PoE2
+    Wingmen and one the user made ("Mine", a copy of the Guide)."""
 
     def __init__(self, current: str = "Path of Exile 2"):
         self.config_dir = ConfigDirInfo(
@@ -102,12 +103,13 @@ class FakeConfigs:
         )
         self.files = {
             name: WingmanConfigFileInfo(name=name, file=f"{name}.yaml", is_deleted=False, avatar="")
-            for name in ("Guide", "Trader")
+            for name in ("Guide", "Trader", "Mine")
         }
         self.commands = {
             name: [CommandConfig(**c) for c in template(f"Path of Exile 2/{name}.template.yaml")["commands"]]
-            for name in self.files
+            for name in ("Guide", "Trader")
         }
+        self.commands["Mine"] = deepcopy(self.commands["Guide"])
         self.saved = {}
         self.reloads = []
         self.templates_dir = os.path.join(os.path.dirname(FIXTURES), "no-templates")
@@ -119,6 +121,9 @@ class FakeConfigs:
 
     def get_wingmen_configs(self, config_dir):
         return list(self.files.values())
+
+    def can_restore_wingman_from_template(self, config_dir, wingman_file):
+        return wingman_file.name != "Mine"
 
     def load_wingman_config(self, config_dir, wingman_file):
         return SimpleNamespace(commands=deepcopy(self.commands[wingman_file.name]))
@@ -142,6 +147,10 @@ def test_import_rewrites_the_poe2_wingmen():
     assert "OpenPortal" in trader
     assert configs.reloads == ["Path of Exile 2"]
     assert keys(keybindings.current(configs))["OpenMap"] == "z"
+
+    # The user's own Wingman keeps every command, also the unbound OpenWorld.
+    assert "Mine" not in configs.saved
+    assert "OpenWorld" in {c.name for c in configs.commands["Mine"]}
 
     other = FakeConfigs(current="Star Citizen")
     asyncio.run(keybindings.write_to_wingmen(other, bindings))
