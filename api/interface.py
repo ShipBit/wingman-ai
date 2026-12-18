@@ -1,3 +1,5 @@
+import time
+import uuid
 from typing import Literal, Optional, Union
 from typing_extensions import Annotated, TypedDict
 from pydantic import (
@@ -33,6 +35,9 @@ from api.enums import (
     WingmanInitializationErrorType,
     WingmanProTtsProvider,
     PerplexityModel,
+    Poe2ContactOutcome,
+    Poe2Importance,
+    Poe2SlotModKind,
     RecordingDevice,
 )
 
@@ -2505,3 +2510,385 @@ class AvatarVariant(BaseModel):
     style: ImageStyle
     created: float
     """Unix timestamp."""
+
+
+# --- Path of Exile 2 (services/poe2, REST /poe2) ------------------------------
+# Not config: these are the request and response types of the PoE2 trade
+# feature. Its settings live in the service's own JSON file, so they need no
+# config migration.
+
+
+class Poe2StatFilter(BaseModel):
+    """One wanted stat of a trade search, e.g. "+# total maximum Life"."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    """Row id, stable while the user edits the search."""
+    stat_id: str
+    """The trade site's stat id, e.g. "pseudo.pseudo_total_life"."""
+    text: str
+    """The stat's wording with "#" for numbers, plain text."""
+    min: Optional[float] = None
+    max: Optional[float] = None
+    importance: Optional[Poe2Importance] = None
+    """None: a plain required filter without weights (the shorthand parser
+    and searches saved before weights). OFF: not part of the search."""
+    item_value: Optional[float] = None
+    """The value on a copied item, a hint next to the editable minimum."""
+    scale: Optional[float] = None
+    """A top roll of this stat in the slot. Weights are divided by it, so life
+    (about 150) and attack speed (about 15) count alike at the same importance."""
+
+
+class Poe2PropFilter(BaseModel):
+    """A numeric or option filter of the item, e.g. item level, armour, spirit."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    group: str
+    """The trade site's filter group, e.g. "equipment_filters"."""
+    key: str
+    """The filter's key in its group, e.g. "ar", "ilvl", "lvl"."""
+    label: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    enabled: bool = True
+    option: Optional[str] = None
+    """For option filters, e.g. "true"."""
+    input: Optional[str] = None
+    """For text filters, e.g. a seller account."""
+
+
+class Poe2PriceFilter(BaseModel):
+    min: Optional[float] = None
+    max: Optional[float] = None
+    currency: Optional[str] = None
+    """None means "Exalted Orb equivalent"; otherwise a currency id like "divine"."""
+
+
+class Poe2SearchSpec(BaseModel):
+    """The editable search. Core turns it into the trade site's query."""
+
+    name: Optional[str] = None
+    """A unique's name."""
+    type: Optional[str] = None
+    """A base type, e.g. "Sapphire Ring"."""
+    category: Optional[str] = None
+    """A trade category, e.g. "armour.gloves"."""
+    rarity: Optional[str] = None
+    """"unique", "rare", "magic", "normal" or "nonunique"."""
+    status: str = "securable"
+    """Listing status: "securable" (instant buyout), "online", "available", "any"."""
+    stats: list[Poe2StatFilter] = Field(default_factory=list)
+    props: list[Poe2PropFilter] = Field(default_factory=list)
+    price: Optional[Poe2PriceFilter] = None
+    indexed: Optional[str] = None
+    """Listed within, e.g. "1day", "3days", "1week"."""
+    corrupted: Optional[bool] = None
+    min_matching: Optional[int] = None
+    """Stat filters count as "at least n of them" instead of "all" (no weights then)."""
+    sort_by: Optional[str] = None
+    """None: best match with weights, else cheapest. "price": cheapest first.
+    Otherwise a trade sort key ("dps", "pdps", "ar", ...), highest first."""
+    defence: Optional[str] = None
+    """Defence types of an armour piece: "ar", "ev", "es", "ar_ev", "ar_es",
+    "ev_es" or "ar_ev_es"."""
+
+
+class Poe2League(BaseModel):
+    id: str
+    text: str
+
+
+class Poe2Settings(BaseModel):
+    """PoE2 settings, kept in the service's own poe2/settings.json."""
+
+    enabled: bool = False
+    """The user plays PoE2 and turned it on: Core watches the clipboard and
+    reads Client.txt (each with its own switch below). Searches work without it."""
+    league: Optional[str] = None
+    """None: the current softcore trade league."""
+    max_level: Optional[int] = None
+    """Searches without a level filter of their own only find items usable up to
+    this level. None: no limit."""
+    listing_status: str = "securable"
+    """Default listing status of new searches."""
+    clipboard: bool = True
+    """Read items copied in game (only when the clipboard changed and the game or
+    the overlay is in front)."""
+    client_log: bool = True
+    """Read the game's Client.txt for level, area and trade whispers."""
+    client_log_path: Optional[str] = None
+    """Client.txt chosen by the user. None: Core looks in the usual places."""
+    tolerance: float = 0.9
+    """A similar search wants at least this share of a copied item's values."""
+    use_build_for_copied_items: bool = True
+    live_sound: bool = True
+    live_notify: bool = True
+    whisper_notify: bool = True
+
+
+class Poe2Status(BaseModel):
+    league: Optional[str] = None
+    """The league searches go to."""
+    leagues: list[Poe2League]
+    logged_in: bool
+    account: Optional[str] = None
+    data_loaded: bool
+    """The trade site's stats and items are loaded (needed for parsing)."""
+    data_error: Optional[str] = None
+    max_level: Optional[int] = None
+    character_name: Optional[str] = None
+    character_class: Optional[str] = None
+    character_level: Optional[int] = None
+    """From the last level-up in Client.txt."""
+    area: Optional[str] = None
+    """Area code from Client.txt, e.g. "G4_town"."""
+    area_level: Optional[int] = None
+    game_in_front: bool
+    clipboard_supported: bool
+    """False where Core cannot watch the clipboard (Linux for now)."""
+    client_log_path: Optional[str] = None
+    """The Client.txt Core reads, None if none was found."""
+    settings: Poe2Settings
+    disclaimer: str
+    """GGG asks every tool to show this wherever PoE2 features appear."""
+
+
+class Poe2SessionRequest(BaseModel):
+    poesessid: str
+    """The POESESSID cookie from the client's login window."""
+
+
+class Poe2OverlayState(BaseModel):
+    open: bool
+    """The PoE2 overlay is open: Core may read the clipboard then."""
+
+
+class Poe2SlotMod(BaseModel):
+    stat_id: str
+    text: str
+    kind: Poe2SlotModKind
+    top: float
+    """A top-tier roll, used to balance weights."""
+
+
+class Poe2StatEntry(BaseModel):
+    id: str
+    text: str
+    type: str
+    """Stat group: "pseudo", "explicit", "implicit", ..."""
+
+
+class Poe2TextRequest(BaseModel):
+    text: str
+
+
+class Poe2ParseResult(BaseModel):
+    spec: Poe2SearchSpec
+    unrecognized: list[str]
+    """Words the parser could not place."""
+
+
+class Poe2ParsedMod(BaseModel):
+    line: str
+    group: str
+    """"explicit", "implicit", "rune", "enchant", "desecrated", "fractured", "crafted"."""
+    stat_id: Optional[str] = None
+    values: list[float]
+
+
+class Poe2ParsedItem(BaseModel):
+    """An item copied in game with Ctrl/Cmd+C."""
+
+    item_class: str
+    rarity: str
+    name: Optional[str] = None
+    base_type: str
+    category: Optional[str] = None
+    item_level: Optional[int] = None
+    quality: Optional[int] = None
+    gem_level: Optional[int] = None
+    required_level: Optional[int] = None
+    corrupted: bool
+    unidentified: bool
+    physical_dps: Optional[float] = None
+    elemental_dps: Optional[float] = None
+    total_dps: Optional[float] = None
+    armour: Optional[float] = None
+    evasion: Optional[float] = None
+    energy_shield: Optional[float] = None
+    spirit: Optional[float] = None
+    mods: list[Poe2ParsedMod]
+
+
+class Poe2BuildCheck(BaseModel):
+    """One mod the loaded build wants on this slot and whether the item has it."""
+
+    name: str
+    stat_id: Optional[str] = None
+    key: bool
+    """A must-have of the slot."""
+    has: bool
+
+
+class Poe2ItemResult(BaseModel):
+    item: Poe2ParsedItem
+    spec: Poe2SearchSpec
+    build_check: list[Poe2BuildCheck]
+
+
+class Poe2ModLine(BaseModel):
+    text: str
+    tier: Optional[str] = None
+    hash: Optional[str] = None
+
+
+class Poe2ModSection(BaseModel):
+    kind: str
+    """"enchant", "rune", "implicit", "fractured", "explicit", "desecrated",
+    "mutated" or "crafted", in tooltip order."""
+    lines: list[Poe2ModLine]
+
+
+class Poe2ItemView(BaseModel):
+    """A listing, ready to draw like the in-game tooltip. Bookmarks store it as is."""
+
+    id: str
+    name: str
+    type_line: str
+    rarity: Optional[str] = None
+    frame_type: Optional[int] = None
+    icon: Optional[str] = None
+    item_level: Optional[int] = None
+    properties: list[str]
+    requirements: Optional[str] = None
+    sections: list[Poe2ModSection]
+    corrupted: bool
+    note: Optional[str] = None
+    dps: Optional[float] = None
+    pdps: Optional[float] = None
+    edps: Optional[float] = None
+    score: Optional[float] = None
+    """The weighted-sum score when the search ranked by weights."""
+    price_amount: Optional[float] = None
+    price_currency: Optional[str] = None
+    seller: str
+    indexed: Optional[str] = None
+    """ISO 8601."""
+    online: bool
+    instant_buyout: bool
+    whisper: Optional[str] = None
+    league: Optional[str] = None
+    saved_at: Optional[float] = None
+    """Unix time it was bookmarked."""
+
+
+class Poe2SearchRequest(BaseModel):
+    spec: Poe2SearchSpec
+    league: Optional[str] = None
+    """None: the league from the settings."""
+
+
+class Poe2SearchResult(BaseModel):
+    query_id: str
+    total: int
+    results: list[Poe2ItemView]
+    has_more: bool
+    league: str
+    web_url: str
+    """The same search on the trade website."""
+
+
+class Poe2MoreRequest(BaseModel):
+    query_id: str
+
+
+class Poe2ContactRequest(BaseModel):
+    listing_id: str
+    hideout: bool
+    """Travel to the seller's hideout (instant buyout) instead of a whisper."""
+
+
+class Poe2ContactResult(BaseModel):
+    outcome: Poe2ContactOutcome
+    whisper: Optional[str] = None
+    """The whisper text for the user to paste in game (outcome COPY)."""
+
+
+class Poe2SavedSearch(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    name: str
+    spec: Poe2SearchSpec
+    league: str
+    live: bool = False
+    created: float = Field(default_factory=time.time)
+    live_state: Optional[str] = None
+    """"connecting", "live" or why it failed; None while live is off. Set by Core."""
+
+
+class Poe2SaveSearchRequest(BaseModel):
+    name: Optional[str] = None
+    """None: a summary of the search."""
+    spec: Poe2SearchSpec
+    league: Optional[str] = None
+    live: bool = False
+
+
+class Poe2LiveRequest(BaseModel):
+    live: bool
+
+
+class Poe2BuildMod(BaseModel):
+    display: str
+    """As shown in the guide, ranges kept: "(40-49)% increased Physical Damage"."""
+    tier: Optional[str] = None
+    """"P1", "S3"... None for implicits."""
+    stat_id: Optional[str] = None
+    stat_text: Optional[str] = None
+    low: Optional[float] = None
+    """Lower end of the guide's roll range."""
+    key: Optional[bool] = None
+    """Must-have for the slot. None: Core's default."""
+    name: str
+    """Short name without numbers."""
+    is_key: bool
+    """The effective must-have flag."""
+
+
+class Poe2BuildItem(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    name: str
+    item_class: str
+    category: Optional[str] = None
+    unique_name: Optional[str] = None
+    mods: list[Poe2BuildMod]
+
+
+class Poe2BuildProfile(BaseModel):
+    url: str
+    title: str
+    items: list[Poe2BuildItem]
+    stats: list[str]
+    """The guide's character totals as plain lines, e.g. "Life: 2985"."""
+    fetched: float
+
+
+class Poe2BuildRequest(BaseModel):
+    url: str
+    title: str
+    text: str
+    """The page's rendered text (document.body.innerText), tooltips open."""
+
+
+class Poe2TradeWhisper(BaseModel):
+    name: str
+    message: str
+    incoming: bool
+    """True: someone wants to buy from the user."""
+    at: float
+
+
+class Poe2LiveHit(BaseModel):
+    search_id: str
+    search_name: str
+    item: Poe2ItemView
+    at: float

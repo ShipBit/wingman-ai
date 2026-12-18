@@ -1,0 +1,549 @@
+LoL
+TFT
+Diablo 4
+PoE 2
+PoE
+WoW Forever
+New
+Destiny 2
+Marathon
+Gamebase
+Reviews, Previews, & More
+Download App
+Sign In
+Path of Exile 2
+GuideAuthor
+GuideCharacter
+PoE 2 Seasonal Character
+GuideCharacter
+Master at Arms
+Level 91
+Conquerors of Wraeclast
+By
+GuideAuthor
+Updated
+5 hours ago
+Latest Snapshot
+Day 4
+Day 3
+Day 2
+Hour 17
+Hour 2
+Hour 1
+Latest Snapshot
+17 Dec 2026 • 10:51 AM
+Share Character
+Stats
+
+Mapping
+
+Bossing
+Character
+Attributes
+Str
+194
+Dex
+89
+Int
+60
+Charges
+Endurance
+3
+Frenzy
+3
+Power
+3
+Movement Speed
++24%
+Defences
+Life
+2,985
+Energy Shield
+70
+Mana
+723
+Spirit
+156
+Armour
+4,988
+Evasion Rating
+9
+Deflection Rating
+1
+Physical Damage Reduction
+80%
+Resistances
+75%
+/
+75%
+/
+75%
+/
+47%
+Simulated survivability
+Effective Health Pool
+24k
+Max Hit
+3.5k
+/
+12.7k
+/
+12.7k
+/
+12.7k
+/
+5.7k
+Recovery
+Life Regeneration
+74.8/s
+Mana Regeneration
+36.2/s
+Energy Shield Recharge
+8.8/s
+Recharge Delay
+3.6 s
+Skill damage
+
+Set 1
+
+Set 2
+Sand of the Dunes
+4.7k
+Bloodied Blade
+13.1k
+Herald of Ash
+3.6k
+Blade Conduit
+1.9k
+Charged Slash
+9.2k per hit
+1 modifier isn’t counted
+Against a level 82 monster
+Table of Contents
+1. Equipment
+2. Skill Gems
+3. Passive Tree
+Back to top
+Become a Creator
+
+Want to earn rewards by sharing your builds with your community?
+
+Join Creator Program
+Equipment
+
+Set 1
+
+Set 2
+
+Trade
+
+
+Trade
+
+Trade
+
+
+
+Trade
+
+Trade
+
+Trade
+
+
+
+
+
+Jewels
+
+Skill Gems
+
+Support Gem Capacity
+
+Str
+75
+•
+Dex
+45
+•
+Int
+30
+
+Spirit Budget
+
+120
+
+Collapse Skills
+1
+
+Sand of the Dunes
+
+
+Prolonged Duration II
+
+Magnified Area II
+
+Lightning Attunement
+
+Sandstorm
+
+Chaos Attunement
+2
+
+Bloodied Blade
+
+
+Rapid Attacks II
+
+Rage III
+
+Cleaving Stance
+
+Vampirism
+
+Life Leech III
+3
+
+Herald of Ash
+
+Spirit 30
+
+
+Magnified Area II
+
+Searing Flame III
+
+Fire Exposure
+4
+
+War Banner
+
+Spirit 30
+
+
+Prolonged Duration II
+
+Magnified Area II
+
+Daresso's Passion
+5
+
+Overwhelming Presence
+
+Spirit 30
+
+6
+
+Blade Conduit
+
+
+Innervate
+
+Lightning Exposure
+
+Potent Exposure
+
+Prolonged Duration II
+7
+
+Intimidate
+
+
+Raging Cry
+
+Cooldown Recovery I
+
+Tireless
+8
+
+Berserk
+
+Spirit 30
+
+
+Cannibalism I
+
+Vitality I
+9
+
+Charged Slash
+
+
+Lightning Attunement
+
+Ancestral Call II
+
+Elemental Armament II
+
+Stun II
+
+Magnified Area II
+Passive Tree
+Main:
+7
+124
+Set 1:
+-1
+30
+Set 2:
+-1
+30
+Set 3:
+30
+30
+Remove Ads
+Switch language to German?
+
+You can change your language at any time within your Settings.
+
+Skip
+Switch to German
+
+ADVERTISEMENT
+Remove Ads
+Remove all ads
+Say goodbye to ads, support our team, see exclusive sneak peeks, and get a shiny new Discord role.
+REMOVE ADS
+
+Tyrant Blade
+
+Two Hand Swords
+
+Critical Hit Chance:
+5.00%
+
+Weapon Speed:
+1.2
+
+Minimum Range:
+16
+
+Maximum Range:
+16
+
+Physical Damage:
+338-623
+
+Quality:
++20%
+
+Attacks per Second:
+1.48
+
+Item Level:
+79
+
+Requires: Level 78, 102 Str, 73 Dex
+
+Gain 13% of Damage as Extra Chaos Damage
+Gain 5% of Damage as Extra Damage of all Elements
+Intimidate enemies in your Presence on kill
+Adds (21-32) to (36-54) Physical DamageP3
+(40-49)% increased Physical DamageP8
+(15-19)% increased Physical DamageP8
++(16-20) to Accuracy Rating
++(21-24) to DexterityS5
+(23-25)% increased Attack SpeedS2
++(31-33) to StrengthS2
+
+Emerald Ring
+
+Rings
+
+Requires: Level 26
+
++(120-160) to Accuracy Rating
+Adds (7-11) to (14-20) Physical Damage to AttacksP3
++(120-139) to maximum LifeP6
++(69-108) to maximum ManaP8
++(15-16)% to all Elemental ResistancesS2
++(31-35)% to Fire ResistanceS3
+Gain (21-27) Mana per enemy killedS3
+
+Paragon Greathelm
+
+Helmets
+
+Armour:
+524
+
+Quality:
++12%
+
+Item Level:
+81
+
+Requires: Level 75, 107 Str
+
++13% to Chaos Resistance
++(160-179) to maximum LifeP4
++(29-48) to maximum ManaP10
+(27-32)% increased ArmourP4
++(38-43)% of Armour also applies to Elemental DamageS2
++(26-30)% to Fire ResistanceS4
++(26-30)% to Lightning ResistanceS4
+
+Soldier Cuirass
+
+Body Armours
+
+Armour:
+1776
+
+Quality:
++20%
+
+Item Level:
+82
+
+Requires: Level 65, 121 Str
+
++75 to maximum Life
++75 to maximum Life
++(180-199) to maximum LifeP3
++(268-311) to ArmourP2
+(80-91)% increased ArmourP3
++(44-50)% of Armour also applies to Elemental DamageS1
++(31-35)% to Fire ResistanceS3
+(29.1-33) Life Regeneration per secondS2
+
+Solar Amulet
+
+Amulets
+
+Requires: Level 30
+
++(10-15) to Spirit
++(140-159) to maximum LifeP5
+(33-38)% increased ArmourP3
++(43-46) to SpiritP5
+(20-24)% increased Critical Damage BonusS4
++(21-24) to DexterityS5
++(21-25)% to Lightning ResistanceS5
+
+Sapphire Ring
+
+Rings
+
+Requires: Level 12
+
++(20-30)% to Cold Resistance
+Adds (6-10) to (12-17) Physical Damage to AttacksP4
++(100-119) to maximum LifeP7
++(124-167) to Accuracy RatingP6
++(15-16)% to all Elemental ResistancesS2
+Gain (21-27) Mana per enemy killedS3
++(28-30) to StrengthS3
+
+Vaal Mitts
+
+Gloves
+
+Armour:
+236
+
+Item Level:
+81
+
+Requires: Level 75, 94 Str
+
++13% to Chaos Resistance
++(140-159) to maximum LifeP5
+(27-32)% increased ArmourP4
++(451-550) to Accuracy RatingP2
+(11-13)% increased Attack SpeedS2
++(31-35)% to Lightning ResistanceS3
+(10-16)% increased Critical Hit ChanceS6
+
+Plate Belt
+
+Belts
+
+Requires: Level 24
+
++(140-180) to Armour
+Has (1-3) Charm Slots
++(160-179) to maximum LifeP4
++(49-68) to maximum ManaP9
++(69-107) to ArmourP7
++(20-23)% to Chaos ResistanceS2
++(31-35)% to Cold ResistanceS3
++(11-15)% to Lightning ResistanceS7
+
+Cryptic Leggings
+
+Boots
+
+Armour:
+255
+
+Energy Shield:
+70
+
+Item Level:
+81
+
+Requires: Level 80, 59 Str, 59 Int
+
+Regenerate 0.45% of maximum Life per second
++(80-99) to maximum LifeP8
+(80-91)% increased Armour and Energy ShieldP3
+30% increased Movement SpeedP2
++(36-40)% to Cold ResistanceS2
++(28-30) to IntelligenceS3
++(21-24) to StrengthS5
+
+Ultimate Life Flask
+
+Life Flasks
+
+Requires: Level 60
+
+(66-70)% increased Amount RecoveredP3
+(23-30)% increased maximum ChargesS6
+
+Amethyst Charm
+
+Charms
+
+Requires: Level 40
+
+Used when you take Chaos damage from a Hit
+Also grants (355-500) GuardP1
+Gains 0.15 Charges per SecondS1
+
+Grounding Charm
+
+Charms
+
+Requires: Level 32
+
+Used when you become Shocked
+(36-40)% increased DurationP1
+(21-23)% reduced Charges per useS4
+
+Thawing Charm
+
+Charms
+
+Requires: Level 12
+
+Used when you become Frozen
+(16-20)% increased DurationP5
+(31-38)% increased maximum ChargesS5
+
+Ultimate Mana Flask
+
+Mana Flasks
+
+Requires: Level 60
+
+(51-60)% more Recovery if used while on Low ManaP5
+(55-62)% increased maximum ChargesS2
+
+Heart of the Well
+
+Custom Desecrated prefix
+Custom Desecrated prefix
+Custom Desecrated suffix
+Custom Desecrated suffix

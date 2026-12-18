@@ -182,6 +182,21 @@ def get_persistent_memory_dir() -> str:
     return persistent_memory_path
 
 
+def get_poe2_dir() -> str:
+    """Path of Exile 2: settings, saved searches, bookmarks, the build and the
+    trade site's cached data. NOT versioned. Location: APPDATA/WingmanAI/poe2/
+    """
+    dirs = PlatformDirs(
+        appname=APP_NAME,
+        appauthor=APP_AUTHOR,
+        ensure_exists=True,
+        roaming=True,
+    )
+    poe2_path = path.join(dirs.user_data_dir, "poe2")
+    makedirs(poe2_path, exist_ok=True)
+    return poe2_path
+
+
 def _create_custom_voices_readme(custom_voices_path: str) -> None:
     """Create a readme file in the custom voices directory with instructions in all supported languages."""
     content = """# Voice Cloning

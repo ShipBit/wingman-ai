@@ -1,0 +1,6544 @@
+{
+"accessory.amulet": {
+"*": [
+[
+"33 Life Regeneration per second",
+"s"
+],
+[
+"50% increased Armour",
+"p"
+],
+[
+"24% increased Cast Speed",
+"s"
+],
+[
+"39% increased Critical Damage Bonus",
+"s"
+],
+[
+"40% increased Critical Hit Chance",
+"s"
+],
+[
+"50% increased Evasion Rating",
+"p"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"45% increased Spell Damage",
+"p"
+],
+[
+"50% increased maximum Energy Shield",
+"p"
+],
+[
+"8% increased maximum Life",
+"p"
+],
+[
+"8% increased maximum Mana",
+"p"
+],
+[
+"24% of Damage taken Recouped as Life",
+"s"
+],
+[
+"24% of Damage taken Recouped as Mana",
+"s"
+],
+[
+"+450 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+3 to Level of all Melee Skills",
+"s"
+],
+[
+"+3 to Level of all Minion Skills",
+"s"
+],
+[
+"+3 to Level of all Projectile Skills",
+"s"
+],
+[
+"+3 to Level of all Spell Skills",
+"s"
+],
+[
+"+3 to Level of all Trap Skills",
+"s"
+],
+[
+"+50 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+24 to all Attributes",
+"s"
+],
+[
+"+89 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+189 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+18% to all Elemental Resistances",
+"s"
+]
+]
+},
+"accessory.belt": {
+"*": [
+[
+"29 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"40% increased Charm Charges gained",
+"s"
+],
+[
+"33% increased Charm Effect Duration",
+"p"
+],
+[
+"40% increased Flask Charges gained",
+"s"
+],
+[
+"40% increased Flask Life Recovery rate",
+"p"
+],
+[
+"40% increased Flask Mana Recovery rate",
+"p"
+],
+[
+"23% reduced Charm Charges used",
+"s"
+],
+[
+"23% reduced Flask Charges used",
+"s"
+],
+[
+"+351 to Armour",
+"p"
+],
+[
+"+36 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Flasks gain 0.62 charges per Second",
+"p"
+]
+]
+},
+"accessory.ring": {
+"*": [
+[
+"18 Life Regeneration per second",
+"s"
+],
+[
+"20% increased Cast Speed",
+"s"
+],
+[
+"40% increased Chaos Damage",
+"p"
+],
+[
+"40% increased Cold Damage",
+"p"
+],
+[
+"40% increased Fire Damage",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"40% increased Lightning Damage",
+"p"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"+450 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+233 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+13 to all Attributes",
+"s"
+],
+[
+"+139 to maximum Life",
+"p"
+],
+[
+"+179 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+16% to all Elemental Resistances",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 53 Life per enemy killed",
+"s"
+],
+[
+"Gain 27 Mana per enemy killed",
+"s"
+],
+[
+"Leech 7.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 6.9% of Physical Attack Damage as Mana",
+"s"
+]
+]
+},
+"armour.boots": {
+"*": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour",
+"p"
+],
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ar": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour",
+"p"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ar_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+85 to Armour",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+25 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ar_ev": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+85 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+78 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ar_ev_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ev": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ev_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"35% increased Movement Speed",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"60% reduced Chill Duration on you",
+"s"
+],
+[
+"60% reduced Freeze Duration on you",
+"s"
+],
+[
+"60% reduced Shock duration on you",
+"s"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+78 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+352 to Stun Threshold",
+"s"
+],
+[
+"+25 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+]
+},
+"armour.buckler": {
+"*": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+261 to Evasion Rating",
+"p"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ev": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+261 to Evasion Rating",
+"p"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+]
+},
+"armour.chest": {
+"*": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour",
+"p"
+],
+[
+"110% increased Armour and Energy Shield",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"110% increased Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"110% increased Evasion and Energy Shield",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ar": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ar_es": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Energy Shield",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ar_ev": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ar_ev_es": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"es": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"110% increased Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ev": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+],
+"ev_es": [
+[
+"36 Life Regeneration per second",
+"s"
+],
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"110% increased Evasion and Energy Shield",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"56% reduced Duration of Bleeding on You",
+"s"
+],
+[
+"60% reduced Ignite Duration on you",
+"s"
+],
+[
+"56% reduced Poison Duration on you",
+"s"
+],
+[
+"+310 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+300 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+61 to Spirit",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+96 to maximum Energy Shield",
+"p"
+],
+[
+"+250 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+]
+]
+},
+"armour.crestshield": {
+"*": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Energy Shield",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+42 to maximum Energy Shield",
+"p"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+18% to all Elemental Resistances",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+]
+],
+"ar_es": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Energy Shield",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+42 to maximum Energy Shield",
+"p"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+18% to all Elemental Resistances",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+]
+]
+},
+"armour.focus": {
+"*": [
+[
+"27% increased Cast Speed",
+"s"
+],
+[
+"59% increased Critical Hit Chance for Spells",
+"s"
+],
+[
+"34% increased Critical Spell Damage Bonus",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"21% more Spell Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+1 to Level of all Spell Skills",
+"p"
+],
+[
+"+90 to maximum Energy Shield",
+"p"
+],
+[
+"+164 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"es": [
+[
+"27% increased Cast Speed",
+"s"
+],
+[
+"59% increased Critical Hit Chance for Spells",
+"s"
+],
+[
+"34% increased Critical Spell Damage Bonus",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"27% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"21% more Spell Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+1 to Level of all Spell Skills",
+"p"
+],
+[
+"+90 to maximum Energy Shield",
+"p"
+],
+[
+"+164 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+]
+},
+"armour.gloves": {
+"*": [
+[
+"100% increased Armour",
+"p"
+],
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ar": [
+[
+"100% increased Armour",
+"p"
+],
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ar_es": [
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+85 to Armour",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ar_ev": [
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+85 to Armour",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+78 to Evasion Rating",
+"p"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ar_ev_es": [
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+190 to Armour",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"es": [
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+60 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ev": [
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+176 to Evasion Rating",
+"p"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+],
+"ev_es": [
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"18% increased Rarity of Items found",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+36 to Dexterity",
+"s"
+],
+[
+"+78 to Evasion Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Melee Skills",
+"s"
+],
+[
+"+25 to maximum Energy Shield",
+"p"
+],
+[
+"+159 to maximum Life",
+"p"
+],
+[
+"+124 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Adds 24 to 37 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 29 to 45 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 4 to 71 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Gain 5 Life per Enemy Hit with Attacks",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+],
+[
+"Leech 9.9% of Physical Attack Damage as Life",
+"s"
+],
+[
+"Leech 8.9% of Physical Attack Damage as Mana",
+"s"
+]
+]
+},
+"armour.helmet": {
+"*": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour",
+"p"
+],
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+221 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+207 to Evasion Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+73 to maximum Energy Shield",
+"p"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ar": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour",
+"p"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+221 to Armour",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ar_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour and Energy Shield",
+"p"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+102 to Armour",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+29 to maximum Energy Shield",
+"p"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ar_ev": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"100% increased Armour and Evasion",
+"p"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+102 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+94 to Evasion Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ar_ev_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"110% increased Armour, Evasion and Energy Shield",
+"p"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+221 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+207 to Evasion Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+73 to maximum Energy Shield",
+"p"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+43% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Energy Shield",
+"p"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+73 to maximum Energy Shield",
+"p"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+]
+],
+"ev": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Evasion Rating",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+207 to Evasion Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+],
+"ev_es": [
+[
+"23 Life Regeneration per second",
+"s"
+],
+[
+"34% increased Critical Hit Chance",
+"s"
+],
+[
+"19% increased Energy Shield Recharge Rate",
+"s"
+],
+[
+"100% increased Evasion and Energy Shield",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"19% increased Rarity of Items found",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+94 to Evasion Rating",
+"p"
+],
+[
+"+36 to Intelligence",
+"s"
+],
+[
+"+2 to Level of all Minion Skills",
+"s"
+],
+[
+"+29 to maximum Energy Shield",
+"p"
+],
+[
+"+179 to maximum Life",
+"p"
+],
+[
+"+149 to maximum Mana",
+"p"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"Gain Deflection Rating equal to 23% of Evasion Rating",
+"s"
+]
+]
+},
+"armour.quiver": {
+"*": [
+[
+"16% increased Attack Speed",
+"s"
+],
+[
+"39% increased Critical Damage Bonus for Attack Damage",
+"s"
+],
+[
+"38% increased Critical Hit Chance for Attacks",
+"s"
+],
+[
+"45% increased Damage with Bow Skills",
+"p"
+],
+[
+"40% increased Projectile Speed",
+"p"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+1 to Level of all Projectile Skills",
+"s"
+],
+[
+"+26% Surpassing chance to Pierce a target",
+"s"
+],
+[
+"Adds 20 to 31 Cold damage to Attacks",
+"p"
+],
+[
+"Adds 24 to 36 Fire damage to Attacks",
+"p"
+],
+[
+"Adds 3 to 59 Lightning damage to Attacks",
+"p"
+],
+[
+"Adds 19 to 32 Physical Damage to Attacks",
+"p"
+],
+[
+"Bow Attacks have +60% Surpassing chance to fire an additional Projectile",
+"s"
+],
+[
+"Gain 53 Life per enemy killed",
+"s"
+],
+[
+"Gain 27 Mana per enemy killed",
+"s"
+]
+]
+},
+"armour.targe": {
+"*": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+141 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+],
+[
+"Hits against you have 54% reduced Critical Damage Bonus",
+"s"
+]
+],
+"ar": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+141 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+],
+[
+"Hits against you have 54% reduced Critical Damage Bonus",
+"s"
+]
+],
+"ar_ev": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+141 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+],
+[
+"Hits against you have 54% reduced Critical Damage Bonus",
+"s"
+]
+],
+"es": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+141 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+],
+[
+"Hits against you have 54% reduced Critical Damage Bonus",
+"s"
+]
+],
+"ev": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+149 to Armour",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+141 to Evasion Rating",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+],
+[
+"Gain Deflection Rating equal to 26% of Evasion Rating",
+"s"
+],
+[
+"Hits against you have 54% reduced Critical Damage Bonus",
+"s"
+]
+]
+},
+"armour.towershield": {
+"*": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"8% additional Physical Damage Reduction",
+"s"
+],
+[
+"110% increased Armour",
+"p"
+],
+[
+"110% increased Armour and Energy Shield",
+"p"
+],
+[
+"110% increased Armour and Evasion",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"110% increased Energy Shield",
+"p"
+],
+[
+"110% increased Evasion Rating",
+"p"
+],
+[
+"110% increased Evasion and Energy Shield",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+277 to Armour",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+]
+],
+"ar": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"8% additional Physical Damage Reduction",
+"s"
+],
+[
+"110% increased Armour",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+277 to Armour",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+]
+],
+"ev": [
+[
+"151 to 220 Physical Thorns damage",
+"p"
+],
+[
+"8% additional Physical Damage Reduction",
+"s"
+],
+[
+"110% increased Armour",
+"p"
+],
+[
+"30% increased Block chance",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+277 to Armour",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+304 to Stun Threshold",
+"s"
+],
+[
+"+199 to maximum Life",
+"p"
+],
+[
+"+50% of Armour also applies to Elemental Damage",
+"s"
+],
+[
+"+27% to Chaos Resistance",
+"s"
+],
+[
+"+45% to Cold Resistance",
+"s"
+],
+[
+"+45% to Fire Resistance",
+"s"
+],
+[
+"+45% to Lightning Resistance",
+"s"
+],
+[
+"+3% to Maximum Chaos Resistance",
+"s"
+],
+[
+"+3% to Maximum Cold Resistance",
+"s"
+],
+[
+"+3% to Maximum Fire Resistance",
+"s"
+],
+[
+"+3% to Maximum Lightning Resistance",
+"s"
+],
+[
+"+2% to all Maximum Elemental Resistances",
+"s"
+]
+]
+},
+"weapon.bow": {
+"*": [
+[
+"50% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+"s"
+],
+[
+"19% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"10% reduced Movement Speed Penalty from using Skills while moving",
+"s"
+],
+[
+"+650 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+4 to Level of all Projectile Skills",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Bow Attacks have +200% Surpassing chance to fire an additional Projectile",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.claw": {
+"*": [
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.crossbow": {
+"*": [
+[
+"19% increased Attack Speed",
+"s"
+],
+[
+"40% increased Cooldown Recovery Rate for Grenade Skills",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"10% reduced Movement Speed Penalty from using Skills while moving",
+"s"
+],
+[
+"+650 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+5 to Level of all Projectile Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Grenade Skills Fire 2 additional Projectiles",
+"s"
+],
+[
+"Grenade Skills Fire an additional Projectile",
+"s"
+],
+[
+"Grenade Skills have +1 Cooldown Use",
+"s"
+],
+[
+"Grenade Skills have +3 Cooldown Uses",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+],
+[
+"Loads 2 additional bolts",
+"s"
+],
+[
+"Loads an additional bolt",
+"s"
+]
+]
+},
+"weapon.dagger": {
+"*": [
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+10 to Maximum Darkness",
+"s"
+],
+[
+"+1 to Shade Limit",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.flail": {
+"*": [
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.oneaxe": {
+"*": [
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.onemace": {
+"*": [
+[
+"30% Surpassing chance for Slam Skills you use yourself to cause an Aftershock",
+"s"
+],
+[
+"50% chance when you gain an Endurance Charge to gain an additional Endurance Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+12 to Maximum Rage",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Break 100% increased Armour",
+"s"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Generate 2 Glory when you kill an enemy",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+],
+[
+"Skills which create Fissures have a 60% chance to create an additional Fissure",
+"s"
+],
+[
+"Warcries Empower an additional Attack",
+"s"
+]
+]
+},
+"weapon.onesword": {
+"*": [
+[
+"50% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+12 to Maximum Rage",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Break 100% increased Armour",
+"s"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Generate 2 Glory when you kill an enemy",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.sceptre": {
+"*": [
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"80% increased Presence Area of Effect",
+"s"
+],
+[
+"65% increased Spirit",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+4 to Level of all Minion Skills",
+"p"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+164 to maximum Mana",
+"p"
+],
+[
+"Allies in your Presence Regenerate 33 Life per second",
+"s"
+],
+[
+"Allies in your Presence deal 24 to 37 added Attack Cold Damage",
+"p"
+],
+[
+"Allies in your Presence deal 29 to 45 added Attack Fire Damage",
+"p"
+],
+[
+"Allies in your Presence deal 4 to 71 added Attack Lightning Damage",
+"p"
+],
+[
+"Allies in your Presence deal 19 to 32 added Attack Physical Damage",
+"p"
+],
+[
+"Allies in your Presence deal 119% increased Damage",
+"p"
+],
+[
+"Allies in your Presence have 16% increased Attack Speed",
+"s"
+],
+[
+"Allies in your Presence have 20% increased Cast Speed",
+"s"
+],
+[
+"Allies in your Presence have 39% increased Critical Damage Bonus",
+"s"
+],
+[
+"Allies in your Presence have 38% increased Critical Hit Chance",
+"s"
+],
+[
+"Allies in your Presence have +18% to all Elemental Resistances",
+"s"
+],
+[
+"Minions have 50% increased maximum Life",
+"s"
+]
+]
+},
+"weapon.spear": {
+"*": [
+[
+"50% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"100% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"10% reduced Movement Speed Penalty from using Skills while moving",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+4 to Level of all Melee Skills",
+"s"
+],
+[
+"+4 to Level of all Projectile Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 81 to 123 Cold Damage",
+"p"
+],
+[
+"Adds 101 to 154 Fire Damage",
+"p"
+],
+[
+"Adds 12 to 234 Lightning Damage",
+"p"
+],
+[
+"Adds 39 to 66 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.staff": {
+"*": [
+[
+"20% chance for Spell Skills to fire 2 additional Projectiles",
+"s"
+],
+[
+"50% chance when you gain a Power Charge to gain an additional Power Charge",
+"s"
+],
+[
+"48% increased Cast Speed",
+"s"
+],
+[
+"109% increased Critical Hit Chance for Spells",
+"s"
+],
+[
+"59% increased Critical Spell Damage Bonus",
+"s"
+],
+[
+"25% increased Curse Magnitudes",
+"s"
+],
+[
+"57% increased Decay inflicted",
+"s"
+],
+[
+"55% increased Exposure Effect",
+"s"
+],
+[
+"100% increased Flammability Magnitude",
+"s"
+],
+[
+"80% increased Freeze Buildup",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"104% increased Mana Regeneration Rate",
+"s"
+],
+[
+"37% increased Withered Magnitude",
+"s"
+],
+[
+"100% increased chance to Shock",
+"s"
+],
+[
+"99% more Spell Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+5 to Level of all Chaos Spell Skills",
+"p"
+],
+[
+"+5 to Level of all Cold Spell Skills",
+"p"
+],
+[
+"+5 to Level of all Fire Spell Skills",
+"p"
+],
+[
+"+5 to Level of all Lightning Spell Skills",
+"p"
+],
+[
+"+5 to Level of all Physical Spell Skills",
+"p"
+],
+[
+"+4 to Level of all Spell Skills",
+"p"
+],
+[
+"+328 to maximum Mana",
+"p"
+],
+[
+"+2 to maximum number of Elemental Infusions",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain 60% of Damage as Extra Cold Damage",
+"p"
+],
+[
+"Gain 60% of Damage as Extra Fire Damage",
+"p"
+],
+[
+"Gain 60% of Damage as Extra Lightning Damage",
+"p"
+]
+]
+},
+"weapon.talisman": {
+"*": [
+[
+"50% chance when you gain a Power Charge to gain an additional Power Charge",
+"s"
+],
+[
+"50% chance when you gain an Endurance Charge to gain an additional Endurance Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"30% increased bonuses gained from Shapeshifting forms",
+"s"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+5 to Level of all Melee Skills",
+"s"
+],
+[
+"+18 to Maximum Rage",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Generate 2 Glory when you kill an enemy",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+],
+[
+"Warcries Empower an additional Attack",
+"s"
+]
+]
+},
+"weapon.trap": {
+"*": [
+[
+"19% increased Attack Speed",
+"s"
+],
+[
+"38% increased Cooldown Recovery Rate for throwing Traps",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+650 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+5 to Level of all Trap Skills",
+"s"
+],
+[
+"+2 to Trap Limit",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.twoaxe": {
+"*": [
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+5 to Level of all Melee Skills",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.twomace": {
+"*": [
+[
+"30% Surpassing chance for Slam Skills you use yourself to cause an Aftershock",
+"s"
+],
+[
+"50% chance when you gain an Endurance Charge to gain an additional Endurance Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+5 to Level of all Melee Skills",
+"s"
+],
+[
+"+18 to Maximum Rage",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Break 100% increased Armour",
+"s"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Generate 2 Glory when you kill an enemy",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+],
+[
+"Skills which create Fissures have a 60% chance to create an additional Fissure",
+"s"
+],
+[
+"Warcries Empower an additional Attack",
+"s"
+]
+]
+},
+"weapon.twosword": {
+"*": [
+[
+"50% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"45% increased Magnitude of Damaging Ailments you inflict",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+5 to Level of all Melee Skills",
+"s"
+],
+[
+"+18 to Maximum Rage",
+"s"
+],
+[
+"+33 to Strength",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Break 100% increased Armour",
+"s"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Generate 2 Glory when you kill an enemy",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+},
+"weapon.wand": {
+"*": [
+[
+"20% chance for Spell Skills to fire 2 additional Projectiles",
+"s"
+],
+[
+"50% chance when you gain a Power Charge to gain an additional Power Charge",
+"s"
+],
+[
+"30% increased Cast Speed",
+"s"
+],
+[
+"73% increased Critical Hit Chance for Spells",
+"s"
+],
+[
+"39% increased Critical Spell Damage Bonus",
+"s"
+],
+[
+"25% increased Curse Magnitudes",
+"s"
+],
+[
+"57% increased Decay inflicted",
+"s"
+],
+[
+"55% increased Exposure Effect",
+"s"
+],
+[
+"100% increased Flammability Magnitude",
+"s"
+],
+[
+"80% increased Freeze Buildup",
+"s"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"69% increased Mana Regeneration Rate",
+"s"
+],
+[
+"37% increased Withered Magnitude",
+"s"
+],
+[
+"100% increased chance to Shock",
+"s"
+],
+[
+"57% more Spell Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+4 to Level of all Chaos Spell Skills",
+"p"
+],
+[
+"+4 to Level of all Cold Spell Skills",
+"p"
+],
+[
+"+4 to Level of all Fire Spell Skills",
+"p"
+],
+[
+"+4 to Level of all Lightning Spell Skills",
+"p"
+],
+[
+"+4 to Level of all Physical Spell Skills",
+"p"
+],
+[
+"+3 to Level of all Spell Skills",
+"p"
+],
+[
+"+164 to maximum Mana",
+"p"
+],
+[
+"+2 to maximum number of Elemental Infusions",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Gain 30% of Damage as Extra Cold Damage",
+"p"
+],
+[
+"Gain 30% of Damage as Extra Fire Damage",
+"p"
+],
+[
+"Gain 30% of Damage as Extra Lightning Damage",
+"p"
+]
+]
+},
+"weapon.warstaff": {
+"*": [
+[
+"50% chance when you gain a Power Charge to gain an additional Power Charge",
+"s"
+],
+[
+"28% increased Attack Speed",
+"s"
+],
+[
+"66% increased Critical Hit Chance",
+"s"
+],
+[
+"139% increased Elemental Damage with Attacks",
+"p"
+],
+[
+"15% increased Light Radius",
+"s"
+],
+[
+"179% increased Physical Damage",
+"p"
+],
+[
+"35% reduced Attribute Requirements",
+"s"
+],
+[
+"+550 to Accuracy Rating",
+"p"
+],
+[
+"+33 to Dexterity",
+"s"
+],
+[
+"+33 to Intelligence",
+"s"
+],
+[
+"+5 to Level of all Melee Skills",
+"s"
+],
+[
+"+25% to Critical Damage Bonus",
+"s"
+],
+[
+"Adds 114 to 173 Cold Damage",
+"p"
+],
+[
+"Adds 143 to 216 Fire Damage",
+"p"
+],
+[
+"Adds 18 to 328 Lightning Damage",
+"p"
+],
+[
+"Adds 51 to 86 Physical Damage",
+"p"
+],
+[
+"Causes 80% increased Stun Buildup",
+"s"
+],
+[
+"Gain 84 Life per enemy killed",
+"s"
+],
+[
+"Gain 45 Mana per enemy killed",
+"s"
+],
+[
+"Grants 5 Life per Enemy Hit",
+"s"
+],
+[
+"Leeches 9.9% of Physical Damage as Life",
+"s"
+],
+[
+"Leeches 8.9% of Physical Damage as Mana",
+"s"
+]
+]
+}
+}

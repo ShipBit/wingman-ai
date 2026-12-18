@@ -399,6 +399,37 @@ class McpAuthType(Enum):
     OAUTH = "oauth"
 
 
+class Poe2Importance(Enum):
+    """How much a wanted stat counts in a Path of Exile 2 trade search.
+
+    LOW, MID and HIGH rank the results by a weighted sum; MUST makes the stat a
+    required filter that also counts in the sum; OFF keeps the row but leaves
+    it out of the search."""
+
+    OFF = "off"
+    LOW = "low"
+    MID = "mid"
+    HIGH = "high"
+    MUST = "must"
+
+
+class Poe2SlotModKind(Enum):
+    """Where a stat of a slot's mod pool comes from: a total the trade site
+    adds up over all mods (COMMON), a prefix or a suffix."""
+
+    COMMON = "common"
+    PREFIX = "prefix"
+    SUFFIX = "suffix"
+
+
+class Poe2ContactOutcome(Enum):
+    """SENT: the trade site whispered the seller or sent the user to the
+    hideout. COPY: not logged in; the client copies `whisper` for the user."""
+
+    SENT = "sent"
+    COPY = "copy"
+
+
 # Pydantic models for enums
 class BaseEnumModel(BaseModel):
     class Config:
@@ -528,6 +559,18 @@ class PocketTtsQualityEnumModel(BaseEnumModel):
 
 
 # Enums and their corresponding model classes for dynamic schema generation
+class Poe2ImportanceEnumModel(BaseEnumModel):
+    poe2_importance: Poe2Importance
+
+
+class Poe2SlotModKindEnumModel(BaseEnumModel):
+    poe2_slot_mod_kind: Poe2SlotModKind
+
+
+class Poe2ContactOutcomeEnumModel(BaseEnumModel):
+    poe2_contact_outcome: Poe2ContactOutcome
+
+
 ENUM_TYPES = {
     "LogType": LogTypeEnumModel,
     "LogSource": LogSourceEnumModel,
@@ -557,6 +600,9 @@ ENUM_TYPES = {
     "PocketTtsQuality": PocketTtsQualityEnumModel,
     "ImageStyle": ImageStyleEnumModel,
     "ImageAspect": ImageAspectEnumModel,
+    "Poe2Importance": Poe2ImportanceEnumModel,
+    "Poe2SlotModKind": Poe2SlotModKindEnumModel,
+    "Poe2ContactOutcome": Poe2ContactOutcomeEnumModel,
     # Add new enums here as key-value pairs
 }
 
