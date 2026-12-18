@@ -79,9 +79,9 @@ MOBALYTICS_GUIDE = _passives(priority=[4, 6], allocated=[2, 3, 4, 5, 6, 10], asc
 
 @pytest.fixture
 def coach(tree, tmp_path):
-    holder = SimpleNamespace(build=_build(MOBALYTICS_GUIDE), level=(None, None), sent=[])
+    holder = SimpleNamespace(build=_build(MOBALYTICS_GUIDE), levels=[], sent=[])
     c = TreeCoach(
-        Storage(str(tmp_path / "poe2")), lambda: holder.build, lambda: holder.level,
+        Storage(str(tmp_path / "poe2")), lambda: holder.build, lambda: holder.levels,
         holder.sent.append, tree=lambda: tree,
     )  # fmt: skip
     c.holder = holder
@@ -253,7 +253,7 @@ def test_points_come_from_the_level_and_the_quest_points(coach):
     coach.import_current({"allocated": [1, 2, 3, 21], "level": 10})
     points = coach.set_quest_points(2).points
     assert (points.level, points.level_source, points.total, points.spent, points.available) == (10, "import", 11, 2, 9)
-    coach.holder.level = (30, "Titan")
+    coach.holder.levels = [("Smasher", "Titan", 30)]
     assert coach.state().points.level == 30 and coach.state().points.available == 29
 
 
@@ -277,6 +277,86 @@ def test_the_view_marks_what_to_draw(coach):
     assert next(e for e in view.edges if (e.a, e.b) == (1, 2)).allocated
     assert "Grinding Gear Games" in view.credit
     assert coach.view().center_node == 4  # the first next target
+
+
+# A second class, to tell characters apart.
+SMALL_TREE_TWO = {
+    **SMALL_TREE,
+    "nodes": {
+        **SMALL_TREE["nodes"],
+        "30": _node("DRUID", "start", -1000, 0, [31]),
+        "31": _node("Shapeshift", "normal", -1100, 0, [30]),
+        "40": _node("Shaman", "normal", -2000, 1000, [], asc="Shaman"),
+    },
+    "classes": {**SMALL_TREE["classes"], "Druid": {"start": 30, "ascendancies": ["Shaman"]}},
+    "ascendancies": {**SMALL_TREE["ascendancies"], "Shaman": {"class": "Druid", "start": 40}},
+}
+
+
+@pytest.fixture
+def two(tmp_path):
+    tree = PassiveTree.from_data(SMALL_TREE_TWO)
+    holder = SimpleNamespace(build=_build(MOBALYTICS_GUIDE), levels=[], sent=[])
+    c = TreeCoach(
+        Storage(str(tmp_path / "poe2")), lambda: holder.build, lambda: holder.levels,
+        holder.sent.append, tree=lambda: tree,
+    )  # fmt: skip
+    c.holder = holder
+    return c
+
+
+def test_another_characters_level_up_changes_neither_class_nor_level(two):
+    two.holder.levels = [("Leafy", "Shaman", 63)]
+    found = two.next(1)
+    assert (found.class_name, found.ascendancy_name) == ("Warrior", "Titan")
+    assert found.targets[0].path[0].id == 2  # from the guide's class start, not the Druid's
+    assert found.points.level is None and found.points.available is None
+    assert "doesn't know the player's level or passive tree" in found.points.note
+    assert "Leafy, level 63 Shaman" in found.points.note
+
+
+def test_the_guides_class_picks_its_characters_level_among_several(two):
+    two.holder.levels = [("Leafy", "Shaman", 63), ("Smasher", "Titan", 12)]
+    points = two.state().points
+    assert (points.level, points.level_source, points.character_name, points.note) == (12, "client_log", "Smasher", None)
+
+
+def test_an_imported_characters_name_must_match_client_txt(two):
+    two.import_current({"source": "mobalytics", "character_name": "Smasher", "class_name": "Warrior",
+                        "ascendancy": "Titan", "level": 20, "allocated": [2, 3]})  # fmt: skip
+    two.holder.levels = [("Other", "Titan", 50)]
+    points = two.state().points
+    assert (points.level, points.level_source, points.note) == (20, "import", None)
+    two.holder.levels = [("Other", "Titan", 50), ("smasher", "Titan", 24)]
+    assert two.state().points.level == 24  # switching back finds its own level
+
+
+def test_an_import_without_a_name_takes_its_class_at_its_level_or_above(two):
+    two.import_current({"source": "pob", "class_name": "Warrior", "level": 20, "allocated": [2]})
+    two.holder.levels = [("Leafy", "Shaman", 63), ("Old", "Warrior", 8)]
+    assert two.state().points.level_source == "import"
+    two.holder.levels = [("Leafy", "Shaman", 63), ("Smasher", "Warrior", 21)]
+    assert two.state().points.level == 21
+
+
+def test_the_guides_class_wins_over_the_imported_and_the_log(two):
+    two.import_current({"source": "mobalytics", "character_name": "Leafy", "class_name": "Druid",
+                        "ascendancy": "Shaman", "allocated": [31]})  # fmt: skip
+    two.holder.levels = [("Leafy", "Shaman", 63)]
+    state = two.state()
+    assert (state.class_name, state.ascendancy) == ("Warrior", "Titan")
+    assert state.points.level == 63  # the imported character's own level still counts
+    two.holder.build = None
+    assert (two.state().class_name, two.state().ascendancy) == ("Druid", "Shaman")
+
+
+def test_the_skill_says_the_level_is_unknown(two):
+    from skills.path_of_exile_2_coach.main import answer
+
+    two.holder.levels = [("Leafy", "Shaman", 63)]
+    text = answer(two.next(1), 1)
+    assert text.startswith("The coach doesn't know the player's level or passive tree yet")
+    assert "The way is counted from the Warrior class start." in text and "Points free" not in text
 
 
 # --- API and events -------------------------------------------------------------------------
@@ -341,9 +421,9 @@ def test_the_skill_names_the_next_point_and_shows_the_tree(coach):
     skill.wingman = SimpleNamespace(
         poe2=SimpleNamespace(next_passives=next_passives, confirm_passives=confirm_passives, show_tree=shown.append)
     )
-    coach.holder.level = (5, "Warrior")
+    coach.holder.levels = [("Smasher", "Warrior", 5)]
     text = asyncio.run(skill.next_passive_points())
-    assert text.startswith("The player's current tree is unknown")
+    assert text.startswith("The player's current tree is unknown, so the way is counted from the Warrior class start")
     assert "Next: Brutal (notable), 3 points up of Class start" in text
     assert "Brutal gives: 30% increased Melee Damage; +10 to Strength." in text
     assert "Next ascendancy point" in text and "Points free: 4 of 4" in text
