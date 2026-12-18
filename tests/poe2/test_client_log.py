@@ -49,7 +49,7 @@ def test_watcher_primes_and_follows(tmp_path):
     with open(log, "a", encoding="utf-8") as f:
         f.write(" level 55\n")
     offset, partial = watcher._read_new(offset, partial)
-    assert events[-1].type == "level_up" and watcher.last_level.level == 55
+    assert [e.type for e in events[-2:]] == ["level_up", "character"] and watcher.last_level.level == 55
     assert watcher.levels["Exile"].level == 55
 
     # A truncated (rotated) log is read from the start again.

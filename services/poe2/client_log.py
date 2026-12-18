@@ -1,4 +1,5 @@
-"""The game's Client.txt: area, level-ups and trade whispers.
+"""The game's Client.txt: area, level-ups, trade whispers and which of the
+player's characters is playing.
 
 Client.txt is the only file of the game installation GGG allows tools to
 read; the user switches this on in the PoE2 settings and is told about it.
@@ -18,19 +19,31 @@ from typing import Callable, Optional
 
 POLL_SECONDS = 0.75
 RESCAN_SECONDS = 30.0
-PRIME_BYTES = 400_000
-"""On start, the end of the log is read once for the current area and level."""
+PRIME_BYTES = 32_000_000
+"""On start, the end of the log is read once (at most this much) for the
+current area and the player's characters (their level-ups)."""
 
 _WHISPER = re.compile(r"\] @(From|To) (?:<[^>]*> )?([^:]+): (.*)$")
 _AREA = re.compile(r'Generating level (\d+) area "([^"]+)"')
 _LEVEL = re.compile(r"\] : (\S+) \(([^)]+)\) is now level (\d+)")
+_SLAIN = re.compile(r"\] : (\S+) has been slain\.$")
+_PRESENCE = re.compile(r"\] : (\S+) has (joined|left) the area\.$")
+_LOGIN = re.compile(r"\] (?:Async connecting|Connected) to \S*login\.pathofexile")
+_INTERESTING = re.compile(
+    r"^.*(?:is now level|Generating level|has been slain|the area\.|login\.pathofexile).*$", re.M
+)
+"""Lines the first read of the log looks at; the rest is skipped unparsed."""
 _STEAM_LIBRARY = re.compile(r'"path"\s+"([^"]+)"')
 
 
 @dataclass(frozen=True)
 class LogEvent:
     type: str
-    """"whisper_from", "whisper_to", "area", "level_up", "trade_accepted"."""
+    """"whisper_from", "whisper_to", "area", "level_up", "trade_accepted",
+    "slain" (a character died), "joined" / "left" (another player came or
+    went), "login" (the game connected to the login server), and
+    "character": one of the player's own characters was seen (OwnCharacters),
+    after the level-up or death that showed it."""
     name: str = ""
     """Whisper partner or character name."""
     message: str = ""
@@ -54,7 +67,103 @@ def parse_line(line: str) -> Optional[LogEvent]:
         )
     if line.endswith("] : Trade accepted."):
         return LogEvent(type="trade_accepted")
+    m = _SLAIN.search(line)
+    if m:
+        return LogEvent(type="slain", name=m.group(1))
+    m = _PRESENCE.search(line)
+    if m:
+        return LogEvent(type=m.group(2), name=m.group(1))
+    if _LOGIN.search(line):
+        return LogEvent(type="login")
     return None
+
+
+class OwnCharacters:
+    """Which level-ups and deaths are the player's own character's.
+
+    Client.txt names a character only in level-ups (": Kessa (Mercenary) is
+    now level 34", the ascendancy instead of the class once there is one)
+    and deaths (": Kessa has been slain."), and party members' level-ups
+    are logged the same way. Logging in ("Async connecting to
+    fra.login.pathofexile2.com") names no one, nor does entering an area. So:
+
+    - a login starts a session without a known character;
+    - a known character's level-up or death is the player's (a switch when
+      another was playing): `known` is the store of the player's characters;
+    - an unknown name's level-up is the player's only while the session has
+      no character yet; later ones are other players';
+    - a name that joined or left the area is another player's for the session.
+    """
+
+    def __init__(self, known: Callable[[str], bool] = lambda name: False):
+        self.known = known
+        self.current: Optional[str] = None
+        """The character playing in this session, as far as the log showed."""
+        self.others: set[str] = set()
+
+    def see(self, event: LogEvent) -> bool:
+        """True when the event is about the player's own character."""
+        if event.type == "login":
+            self.current, self.others = None, set()
+            return False
+        if event.type in ("joined", "left"):
+            self.others.add(event.name.casefold())
+            return False
+        if event.type not in ("level_up", "slain"):
+            return False
+        key = event.name.casefold()
+        if key in self.others:
+            return False
+        if self.current is not None and key == self.current.casefold():
+            return True
+        if self.known(event.name) or (self.current is None and event.type == "level_up"):
+            self.current = event.name
+            return True
+        return False
+
+
+@dataclass
+class ScanResult:
+    """The player's characters in the log's first read: the last own
+    level-up of each (the latest last) and the character of the last session."""
+
+    characters: dict[str, LogEvent]
+    current: Optional[str] = None
+
+
+def scan_text(text: str, known: Callable[[str], bool] = lambda name: False) -> ScanResult:
+    """The player's characters in a stretch of Client.txt. A name seen as the
+    player's in one session counts as known in later ones; a name that was
+    only a session's first level-up, until a known character showed up in
+    the same session, was another player's."""
+    seen: dict[str, LogEvent] = {}
+    session: list[str] = []
+    """Names first seen as the player's in this session, not known before it."""
+
+    def is_known(name: str) -> bool:
+        return name.casefold() in {n.casefold() for n in seen} or known(name)
+
+    own = OwnCharacters(is_known)
+    for match in _INTERESTING.finditer(text):
+        event = parse_line(match.group(0).strip())
+        if event is None:
+            continue
+        if event.type == "login":
+            session = []
+        was_known = event.type == "level_up" and is_known(event.name)
+        if not own.see(event):
+            continue
+        if event.type == "level_up":
+            if not was_known:
+                session.append(event.name)
+            elif session and event.name not in session:
+                # A known character played: the new name before it was a party member's.
+                for name in session:
+                    seen.pop(name, None)
+                session = []
+            seen.pop(event.name, None)
+            seen[event.name] = event
+    return ScanResult(characters=seen, current=own.current)
 
 
 def is_trade_request(message: str) -> bool:
@@ -161,17 +270,26 @@ class ClientLogWatcher:
         on_event: Callable[[LogEvent], None],
         override: Optional[str] = None,
         log: Callable[[str], None] = lambda _: None,
+        known: Callable[[str], bool] = lambda name: False,
+        on_scan: Callable[[ScanResult], None] = lambda result: None,
     ):
+        """`known(name)`: the name is one of the player's characters;
+        `on_scan(result)` gets the characters of the log's first read."""
         self._on_event = on_event
         self._override = override
         self._log = log
+        self._known = known
+        self._on_scan = on_scan
+        self.own = OwnCharacters(known)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.path: Optional[Path] = None
         self.last_area: Optional[LogEvent] = None
         self.last_level: Optional[LogEvent] = None
+        """The player's own last level-up."""
         self.levels: dict[str, LogEvent] = {}
-        """Each character's last level-up by name, the latest last."""
+        """Each character's last level-up by name, the latest last (party
+        members' too)."""
 
     def start(self) -> None:
         if self._thread:
@@ -211,7 +329,8 @@ class ClientLogWatcher:
             stop.wait(POLL_SECONDS)
 
     def _prime(self, path: Path) -> int:
-        """Reads the end once for the current area and level; returns the size."""
+        """Reads the end once for the current area and the player's
+        characters; returns the size."""
         try:
             size = path.stat().st_size
             with open(path, "rb") as f:
@@ -223,18 +342,24 @@ class ClientLogWatcher:
         return size
 
     def prime_from_text(self, text: str) -> None:
-        """The last area and every character's last level-up in the tail."""
-        for line in text.splitlines():
-            event = parse_line(line.strip())
+        """The last area, every character's last level-up and the player's
+        characters in the tail; the characters go to `on_scan`."""
+        for match in _INTERESTING.finditer(text):
+            event = parse_line(match.group(0).strip())
             if event is None:
                 continue
             if event.type == "area":
                 self.last_area = event
             elif event.type == "level_up":
                 self._level_up(event)
+        result = scan_text(text, self._known)
+        if result.characters:
+            self.last_level = list(result.characters.values())[-1]
+        # Live lines go on from the session the log ended in.
+        self.own.current = result.current
+        self._on_scan(result)
 
     def _level_up(self, event: LogEvent) -> None:
-        self.last_level = event
         self.levels.pop(event.name, None)
         self.levels[event.name] = event
 
@@ -265,4 +390,11 @@ class ClientLogWatcher:
             self.last_area = event
         elif event.type == "level_up":
             self._level_up(event)
+        own = self.own.see(event)
+        if own and event.type == "level_up":
+            self.last_level = event
         self._on_event(event)
+        if own:
+            self._on_event(
+                LogEvent(type="character", name=event.name, character_class=event.character_class, level=event.level)
+            )
