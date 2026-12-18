@@ -231,3 +231,9 @@ def test_item_views_from_listings(trade_site):
     implicit = next(s for s in views[0].sections if s.kind == "implicit")
     assert implicit.lines[0].text == "+23% to Cold Resistance"
     assert [Poe2ItemView.model_validate_json(v.model_dump_json()) for v in views] == views
+
+
+def test_unreachable_trade_site(service, trade_site):
+    trade_site.offline = True
+    with pytest.raises(TradeError, match="Could not reach the trade site"):
+        run(service.search_text("ring life"))

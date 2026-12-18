@@ -27,6 +27,9 @@ SLEEP_SLICE_SECONDS = 0.5
 class Superseded(Exception):
     """A newer search replaced this one while it waited; nothing was sent."""
 
+    def __init__(self, message: str = "A newer search replaced this one."):
+        super().__init__(message)
+
 
 @dataclass(frozen=True)
 class Rule:

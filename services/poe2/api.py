@@ -8,6 +8,8 @@ while the trade data cannot be loaded, 502 for other trade site answers.
 
 from __future__ import annotations
 
+import asyncio
+
 from typing import Callable, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -81,7 +83,8 @@ def create_router(service: Callable[[], Poe2Service] = Poe2Service) -> APIRouter
 
     @router.get("/status", response_model=Poe2Status)
     async def get_poe2_status() -> Poe2Status:
-        return service().status()
+        # Off the loop: on Linux the window check runs xprop.
+        return await asyncio.to_thread(service().status)
 
     @router.put("/settings", response_model=Poe2Status)
     async def put_poe2_settings(settings: Poe2Settings) -> Poe2Status:

@@ -56,6 +56,7 @@ class FakeTradeSite:
         self.status_for = {}
         """path prefix -> (status, body, headers) to answer instead."""
         self.logged_in = True
+        self.offline = False
 
     def transport(self):
         import httpx
@@ -69,6 +70,8 @@ class FakeTradeSite:
 
         path = request.url.path
         self.requests.append(request)
+        if self.offline:
+            raise httpx.ConnectError("offline", request=request)
         for prefix, (status, body, headers) in self.status_for.items():
             if path.startswith(prefix):
                 return httpx.Response(status, json=body, headers=headers)

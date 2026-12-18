@@ -121,7 +121,10 @@ class TradeClient:
             transport=self._transport,
             follow_redirects=follow_redirects,
         ) as client:
-            r = await client.request(method, path, headers=headers, content=content)
+            try:
+                r = await client.request(method, path, headers=headers, content=content)
+            except httpx.HTTPError as error:
+                raise TradeError(f"Could not reach the trade site: {error}") from error
         result = Response(status=r.status_code, headers=dict(r.headers), body=r.content)
         self.limiter.update(policy, result.headers)
         return result
