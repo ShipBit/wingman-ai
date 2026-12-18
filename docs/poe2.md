@@ -14,7 +14,7 @@ All PoE2 features are free. Only LLM usage depends on the user's plan, as everyw
 - Keep to the rate limits: parse `X-Rate-Limit-<rule>` and `X-Rate-Limit-<rule>-State` headers, honour `Retry-After`, wait instead of sending into a block, never retry 4xx in a loop. The state headers count requests from other programs on the same connection too.
 - Macros: one function and one game action per invocation. Voice commands for PoE2 must not chain key presses.
 - No commercial use of GGG's IP: PoE2 features stay outside the paywall.
-- The trade endpoints (`/api/trade2/*`) are not part of GGG's documented API. Community tools use them openly; before a public release we ask GGG (oauth@grindinggear.com).
+- The trade endpoints (`/api/trade2/*`) are not part of GGG's documented API. Community tools use them openly; before a public release we ask GGG (the developer docs name no contact for this: "We are currently unable to process new applications"; try support@grindinggear.com or the forum).
 - Honest User-Agent: `WingmanAI/<version> (+https://www.wingman-ai.com)`.
 
 ## Architecture
