@@ -372,6 +372,7 @@ app.include_router(core.config_service.router)
 app.include_router(core.settings_service.router)
 app.include_router(core.hud_service.router)
 app.include_router(core.voice_service.router)
+app.include_router(core.poe2_router)
 
 app.include_router(system_manager.router)
 app.include_router(secret_keeper.router)

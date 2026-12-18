@@ -116,6 +116,8 @@ from services.model_downloader import ModelDownloader
 from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
 from services.lan_address import lan_addresses
 from services.sc_gamelog.service import ScGameLogService
+from services.poe2.api import create_router as create_poe2_router
+from services.poe2.service import Poe2Service
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen.game_folder import inspect_game_folder
 from services.star_citizen.setup import StarCitizenSetupService, log_reader_on, telemetry_on
@@ -222,6 +224,8 @@ class WingmanCore(WebSocketUser):
         self.client_account_name: str = ""
 
         self.router = APIRouter()
+        # Path of Exile 2: /poe2/* (services/poe2/api.py).
+        self.poe2_router = create_poe2_router()
         tags = ["core"]
         self.router.add_api_route(
             methods=["GET"],
@@ -1025,6 +1029,8 @@ class WingmanCore(WebSocketUser):
         )
         self.secret_keeper.secret_events.subscribe("secrets_saved", self._telemetry_secret_saved)
         ScTelemetryService().status_callback = self._broadcast_sc_telemetry_status
+        # Path of Exile 2 talks to the client from its own threads too.
+        Poe2Service().send = self._send_poe2_command
 
         self.parakeet = Parakeet(
             settings=self.settings_service.settings.stt.parakeet,
@@ -1216,6 +1222,10 @@ class WingmanCore(WebSocketUser):
             server_only=True,
         )
 
+        # 8. Path of Exile 2: clipboard and Client.txt, if the user switched
+        # PoE2 on. No network until PoE2 is used.
+        await asyncio.to_thread(Poe2Service().start)
+
     async def _apply_sc_gamelog_settings(self, settings: SettingsConfig):
         enabled = log_reader_on(settings)
         game_path = settings.star_citizen.game_path
@@ -1236,6 +1246,11 @@ class WingmanCore(WebSocketUser):
             await self._connection_manager.broadcast(
                 ScGameLogStateChangedCommand(status=status)
             )
+
+    def _send_poe2_command(self, command):
+        """Any thread or loop: hands the command to the main loop."""
+        if self._connection_manager:
+            WebSocketUser.ensure_async(self._connection_manager.broadcast(command))
 
     # GET /sc-gamelog/status
     async def get_sc_gamelog_status(self) -> ScGameLogStatus:
@@ -5077,6 +5092,7 @@ class WingmanCore(WebSocketUser):
         await self._stop_hud_server()
         await ScGameLogService().stop()
         await ScTelemetryService().stop()
+        Poe2Service().stop()
 
         # The wingmen first: their skills (radio chatter, timers) may still
         # be synthesizing, and their memory checkpoint needs the models.

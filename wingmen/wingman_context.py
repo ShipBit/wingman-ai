@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from wingmen.facade import (
         SkillAi, SkillAudio, SkillCommands, SkillTools, SkillTts, SkillStt,
         SkillLocalAiView, SkillMemory, SkillConversation, SkillSecrets, SkillSkills,
-        SkillSettings, SkillSystemOne, SkillScGameLog, SkillScTelemetry, SkillStarCitizen, SkillUi, SkillHud, SpokenLanguageInfo,
+        SkillSettings, SkillSystemOne, SkillScGameLog, SkillScTelemetry, SkillPoe2, SkillStarCitizen, SkillUi, SkillHud, SpokenLanguageInfo,
     )
     from wingmen.wingman import Wingman
 
@@ -67,6 +67,7 @@ class WingmanContext:
         self.__system_one = None
         self.__sc_gamelog = None
         self.__sc_telemetry = None
+        self.__poe2 = None
         self.__star_citizen = None
         self.__screen = None
         self.__ui = None
@@ -245,6 +246,14 @@ class WingmanContext:
             from wingmen.facade import SkillScTelemetry
             self.__sc_telemetry = SkillScTelemetry()
         return self.__sc_telemetry
+
+    @property
+    def poe2(self) -> "SkillPoe2":
+        """Path of Exile 2 trade, run by Core: searches, the copied item, price checks, events."""
+        if self.__poe2 is None:
+            from wingmen.facade import SkillPoe2
+            self.__poe2 = SkillPoe2()
+        return self.__poe2
 
     @property
     def star_citizen(self) -> "SkillStarCitizen":
