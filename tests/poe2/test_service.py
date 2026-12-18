@@ -10,6 +10,7 @@ from api.enums import Poe2ContactOutcome, Poe2Importance
 from api.interface import (
     Poe2BuildRequest,
     Poe2SaveSearchRequest,
+    Poe2SavedSearchUpdate,
     Poe2SearchSpec,
     Poe2Settings,
 )
@@ -167,6 +168,25 @@ def test_saved_searches_and_bookmarks_persist(service, trade_site):
     assert again.saved() == [] and again.bookmarks() == []
     with pytest.raises(NotFound):
         again.delete_saved("nope")
+
+
+def test_a_saved_search_is_renamed_and_changed_under_its_id(service):
+    spec = run(service.parse("ring life 80")).spec
+    synced = []
+    service.live.sync = lambda searches: synced.append([s.spec for s in searches])
+    saved = service.save_search(Poe2SaveSearchRequest(spec=spec, live=True))
+
+    renamed = service.update_saved(saved.id, Poe2SavedSearchUpdate(name="My ring"))
+    assert renamed.id == saved.id and renamed.live and renamed.spec == spec
+    other = run(service.parse("ring cold res 30")).spec
+    changed = service.update_saved(saved.id, Poe2SavedSearchUpdate(spec=other))
+    assert changed.name == "My ring" and changed.spec == other and changed.created == saved.created
+    assert synced[-1] == [other]  # the live search reconnects with the new search
+
+    again = Poe2Service.for_tests(service.storage.folder)
+    assert [(s.id, s.name, s.live) for s in again.saved()] == [(saved.id, "My ring", True)]
+    with pytest.raises(NotFound):
+        service.update_saved("nope", Poe2SavedSearchUpdate(name="x"))
 
 
 def test_settings_persist_and_status(service):

@@ -63,6 +63,9 @@ def test_item_slots_stats_saved_bookmarks(client):
 
     saved = client.post("/poe2/saved", json={"spec": item["spec"], "name": "My ring"}).json()
     assert client.get("/poe2/saved").json()[0]["name"] == "My ring"
+    renamed = client.put(f"/poe2/saved/{saved['id']}", json={"name": "Ring for the witch"}).json()
+    assert renamed["id"] == saved["id"] and renamed["spec"] == saved["spec"]
+    assert client.put("/poe2/saved/nope", json={"name": "x"}).status_code == 404
     assert client.delete(f"/poe2/saved/{saved['id']}").status_code == 200
     assert client.delete(f"/poe2/saved/{saved['id']}").status_code == 404
 

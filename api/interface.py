@@ -2835,6 +2835,16 @@ class Poe2SaveSearchRequest(BaseModel):
     live: bool = False
 
 
+class Poe2SavedSearchUpdate(BaseModel):
+    """Renames a saved search and/or replaces its search; id, live switch and
+    creation time stay."""
+
+    name: Optional[str] = None
+    """None: the name stays."""
+    spec: Optional[Poe2SearchSpec] = None
+    """None: the search stays. A new one restarts a running live search."""
+
+
 class Poe2LiveRequest(BaseModel):
     live: bool
 

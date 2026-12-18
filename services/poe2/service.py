@@ -47,6 +47,7 @@ from api.interface import (
     Poe2ParseResult,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
+    Poe2SavedSearchUpdate,
     Poe2SearchResult,
     Poe2SearchSpec,
     Poe2Settings,
@@ -746,6 +747,27 @@ class Poe2Service:
             saved = list(self._saved)
         self.storage.save_saved(saved)
         self.live.sync(saved)
+
+    def update_saved(self, search_id: str, update: Poe2SavedSearchUpdate) -> Poe2SavedSearch:
+        """A new name and/or a new search under the same id. A live search
+        stays live; with a new search its socket reconnects."""
+        changes = {}
+        if update.name is not None and update.name.strip():
+            changes["name"] = update.name.strip()
+        if update.spec is not None:
+            changes["spec"] = update.spec
+        with self._lock:
+            index = next((i for i, s in enumerate(self._saved) if s.id == search_id), None)
+            if index is None:
+                raise NotFound("No saved search with that id.")
+            search = self._saved[index].model_copy(update=changes, deep=True)
+            self._saved[index] = search
+            saved = list(self._saved)
+            state = self._live_states.get(search_id)
+        self.storage.save_saved(saved)
+        if search.live:
+            self.live.sync(saved)
+        return search.model_copy(update={"live_state": state})
 
     def set_live(self, search_id: str, live: bool) -> Poe2SavedSearch:
         with self._lock:

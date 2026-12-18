@@ -105,6 +105,7 @@ class LiveSearches:
                 and current.search.spec == search.spec
                 and current.search.league == search.league
             ):
+                current.search = search  # a new name: the socket stays open
                 continue
             if current and current.task:
                 current.task.cancel()

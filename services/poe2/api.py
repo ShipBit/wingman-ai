@@ -38,6 +38,7 @@ from api.interface import (
     Poe2RateLimitError,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
+    Poe2SavedSearchUpdate,
     Poe2SearchRequest,
     Poe2SearchResult,
     Poe2SearchSpec,
@@ -202,6 +203,11 @@ def create_router(
     @router.delete("/saved/{search_id}", response_model=None)
     async def delete_poe2_saved(search_id: str) -> None:
         _sync(service().delete_saved, search_id)
+
+    @router.put("/saved/{search_id}", response_model=Poe2SavedSearch)
+    async def put_poe2_saved(search_id: str, request: Poe2SavedSearchUpdate) -> Poe2SavedSearch:
+        """Rename and/or replace the search; the id and the live switch stay."""
+        return _sync(service().update_saved, search_id, request)
 
     @router.put("/saved/{search_id}/live", response_model=Poe2SavedSearch)
     async def put_poe2_saved_live(search_id: str, request: Poe2LiveRequest) -> Poe2SavedSearch:
