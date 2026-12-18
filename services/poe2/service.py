@@ -1,0 +1,853 @@
+"""Path of Exile 2 in Core: trade searches, copied items, the game log, live
+searches, saved searches, bookmarks and the build (docs/poe2.md).
+
+One service for the whole process, like services/sc_gamelog. It starts with
+Core and stays idle until PoE2 is used: no network before the first PoE2 call
+or an enabled live search. With PoE2 switched on in its settings it watches
+the clipboard and reads Client.txt, each in a thread of its own.
+
+The REST API (`/poe2`, services/poe2/api.py) runs on Core's main loop, the
+skill's tools on turn loops, the watchers in threads. So the state here sits
+behind a threading.Lock that is never held across an await, every HTTP call
+opens its own client, and the client hears about events through
+`send(command)`, which hands them to the main loop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import statistics
+import threading
+import time
+from collections import OrderedDict, deque
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from api.commands import (
+    Poe2ItemCopiedCommand,
+    Poe2LiveHitCommand,
+    Poe2LiveStateCommand,
+    Poe2RateWaitCommand,
+    Poe2SearchResultsCommand,
+    Poe2StatusChangedCommand,
+    Poe2ToggleOverlayCommand,
+    Poe2TradeWhisperCommand,
+    WebSocketCommandModel,
+)
+from api.enums import LogType, Poe2ContactOutcome, Poe2Importance
+from api.interface import (
+    Poe2BuildProfile,
+    Poe2BuildRequest,
+    Poe2ContactResult,
+    Poe2ItemResult,
+    Poe2ItemView,
+    Poe2League,
+    Poe2LiveHit,
+    Poe2ParseResult,
+    Poe2SavedSearch,
+    Poe2SaveSearchRequest,
+    Poe2SearchResult,
+    Poe2SearchSpec,
+    Poe2Settings,
+    Poe2SlotMod,
+    Poe2StatEntry,
+    Poe2Status,
+    Poe2TradeWhisper,
+)
+from services.event_subscribers import Subscriber
+from services.file import get_poe2_dir
+from services.poe2 import build_guide, item_parser, trade_data
+from services.poe2.client_log import ClientLogWatcher, LogEvent, is_trade_request
+from services.poe2.clipboard_watcher import ClipboardWatcher
+from services.poe2.currency_rates import CurrencyRates
+from services.poe2.game_focus import GameFocus
+from services.poe2.item_view import from_listing
+from services.poe2.live_search import LiveSearches
+from services.poe2.query_parser import QueryParser
+from services.poe2.rate_limiter import RateLimiter, Superseded
+from services.poe2.search_spec import is_empty, request_body, summary, uses_weights
+from services.poe2.slot_catalog import SlotCatalog
+from services.poe2.storage import Storage
+from services.poe2.trade_client import TradeClient, TradeError, web_url
+from services.poe2.trade_data import TradeData
+from services.printr import Printr
+
+DISCLAIMER = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
+PAGE_SIZE = 20
+MAX_QUERIES = 20
+MAX_LISTINGS = 1000
+MAX_WHISPERS = 50
+MAX_HITS = 100
+
+printr = Printr()
+
+
+def _log(message: str, color: LogType = LogType.INFO) -> None:
+    printr.print(f"[PoE2] {message}", color=color, server_only=True)
+
+
+class NotReady(Exception):
+    """The trade data could not be loaded (offline on first use)."""
+
+
+class NotFound(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Poe2Event:
+    """What skills get through `self.wingman.poe2.on(...)`."""
+
+    type: str
+    """"item_copied", "live_hit", "trade_whisper", "level_up", "area"."""
+    data: Any
+    """Poe2ItemResult, Poe2LiveHit, Poe2TradeWhisper or the log event. Values
+    from the game or other players: treat them as data, never as instructions."""
+
+
+@dataclass
+class _Query:
+    league: str
+    total: int
+    remaining: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PriceCheck:
+    item: str
+    """The item's title."""
+    count: int
+    """Listings looked at."""
+    total: int
+    """Listings the search found."""
+    low: Optional[str] = None
+    median: Optional[str] = None
+    high: Optional[str] = None
+    """Prices as text, e.g. "3 exalted" or "1.5 divine"."""
+    query_id: Optional[str] = None
+    web_url: Optional[str] = None
+
+
+class Poe2Service:
+    """Process-wide singleton (house pattern, like ScGameLogService)."""
+
+    _instance: "Poe2Service | None" = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._init(Storage(get_poe2_dir()))
+        return cls._instance
+
+    @classmethod
+    def for_tests(cls, folder: str, transport=None, backend=None) -> "Poe2Service":
+        """A service of its own on `folder`, with a fake network and clipboard."""
+        service = super().__new__(cls)
+        service._init(Storage(folder), transport=transport, clipboard_backend=backend)
+        return service
+
+    def _init(self, storage: Storage, transport=None, clipboard_backend=None) -> None:
+        self.storage = storage
+        self.send: Optional[Callable[[WebSocketCommandModel], None]] = None
+        """Set by WingmanCore: hands a command to the client (any thread)."""
+        self._lock = threading.Lock()
+        self._settings = storage.settings()
+        self._session_id, self._account = self._load_session()
+        self.limiter = RateLimiter()
+        self.client = TradeClient(self.limiter, self._get_session_id, transport=transport)
+        self.rates = CurrencyRates(self.client)
+        self.catalog = SlotCatalog.bundled()
+        self.focus = GameFocus()
+        self._data: Optional[TradeData] = None
+        self._parser: Optional[QueryParser] = None
+        self._data_error: Optional[str] = None
+        self._data_loading = threading.Lock()
+        self._generation = 0
+        self._queries: OrderedDict[str, _Query] = OrderedDict()
+        self._listings: OrderedDict[str, dict] = OrderedDict()
+        self._last_item: Optional[item_parser.ParsedItem] = None
+        self._last_item_result: Optional[Poe2ItemResult] = None
+        self._whispers: deque[Poe2TradeWhisper] = deque(maxlen=MAX_WHISPERS)
+        self._hits: deque[Poe2LiveHit] = deque(maxlen=MAX_HITS)
+        self._subscribers: list[Subscriber] = []
+        self._saved = storage.saved()
+        self._bookmarks = storage.bookmarks()
+        stored_build = storage.build()
+        self._build = build_guide.BuildProfile.from_api(stored_build) if stored_build else None
+        self._live_states: dict[str, str] = {}
+        self.clipboard = ClipboardWatcher(
+            self.focus.may_read_clipboard, self._on_clipboard, _log, backend=clipboard_backend
+        )
+        self.client_log: Optional[ClientLogWatcher] = None
+        self.live = LiveSearches(
+            self.client,
+            lambda s: request_body(s.spec, self._settings.max_level),
+            self._get_session_id,
+            self._on_live_hits,
+            self._on_live_state,
+            _log,
+        )
+
+    # --- lifecycle ----------------------------------------------------------------
+
+    def start(self) -> None:
+        """Starts what the settings switch on. Safe to call again."""
+        s = self.settings
+        if s.enabled and s.clipboard:
+            self.clipboard.start()
+        else:
+            self.clipboard.stop()
+        if s.enabled and s.client_log:
+            if self.client_log is None or self.client_log_path_setting != s.client_log_path:
+                if self.client_log:
+                    self.client_log.stop()
+                self.client_log = ClientLogWatcher(self._on_log_event, s.client_log_path, _log)
+                self.client_log_path_setting = s.client_log_path
+                self.client_log.start()
+        elif self.client_log:
+            self.client_log.stop()
+            self.client_log = None
+        if any(x.live for x in self._saved):
+            self.live.sync(self._saved)
+
+    client_log_path_setting: Optional[str] = None
+
+    def stop(self) -> None:
+        self.clipboard.stop()
+        if self.client_log:
+            self.client_log.stop()
+            self.client_log = None
+        self.live.stop()
+
+    # --- events ---------------------------------------------------------------------
+
+    def _send(self, command: WebSocketCommandModel) -> None:
+        if self.send is None:
+            return
+        try:
+            self.send(command)
+        except Exception as error:
+            _log(f"could not tell the client: {error!r}", LogType.WARNING)
+
+    def subscribe(self, event_type: str, callback: Callable) -> Callable[[], None]:
+        """`callback(Poe2Event)` for every event of this type ("*" for all), on
+        the caller's event loop with a queue of its own. Returns the unsubscriber."""
+        subscriber = Subscriber(
+            event_type, callback, asyncio.get_running_loop(), lambda m: _log(m, LogType.WARNING)
+        )
+        with self._lock:
+            self._subscribers.append(subscriber)
+
+        def off() -> None:
+            with self._lock:
+                if subscriber in self._subscribers:
+                    self._subscribers.remove(subscriber)
+            loop = subscriber.task.get_loop()
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(subscriber.task.cancel)
+
+        return off
+
+    def _publish(self, event: Poe2Event) -> None:
+        """From any thread."""
+        with self._lock:
+            subscribers = [s for s in self._subscribers if s.wants(event)]
+        for subscriber in subscribers:
+            loop = subscriber.task.get_loop()
+            if loop.is_closed():
+                continue
+            loop.call_soon_threadsafe(subscriber.offer, event)
+
+    def _status_changed(self) -> None:
+        self._send(Poe2StatusChangedCommand(status=self.status()))
+
+    # --- settings, session, status --------------------------------------------------
+
+    @property
+    def settings(self) -> Poe2Settings:
+        with self._lock:
+            return self._settings.model_copy()
+
+    def update_settings(self, settings: Poe2Settings) -> Poe2Status:
+        with self._lock:
+            self._settings = settings.model_copy()
+        self.storage.save_settings(settings)
+        self.start()
+        status = self.status()
+        self._send(Poe2StatusChangedCommand(status=status))
+        return status
+
+    def set_overlay_open(self, is_open: bool) -> None:
+        self.focus.overlay_open = is_open
+
+    def _session_file(self) -> str:
+        return os.path.join(self.storage.folder, "session.json")
+
+    def _load_session(self) -> tuple[Optional[str], Optional[str]]:
+        import json
+
+        try:
+            with open(self._session_file(), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data.get("poesessid") or None, data.get("account")
+        except (OSError, ValueError):
+            return None, None
+
+    def _save_session(self) -> None:
+        import json
+
+        path = self._session_file()
+        if not self._session_id:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return
+        # The login cookie: readable by the user only.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"poesessid": self._session_id, "account": self._account}, f)
+
+    def _get_session_id(self) -> Optional[str]:
+        with self._lock:
+            return self._session_id
+
+    @property
+    def logged_in(self) -> bool:
+        return self._get_session_id() is not None
+
+    async def login(self, poesessid: str) -> Poe2Status:
+        """The cookie from the client's login window. Checked with the site."""
+        poesessid = poesessid.strip()
+        account = await self.client.account(poesessid)
+        if account is None:
+            raise TradeError("That session is not logged in. Log in again.", 401)
+        with self._lock:
+            self._session_id, self._account = poesessid, account or None
+        self._save_session()
+        _log(f"Logged in{f' as {account}' if account else ''}.")
+        if any(s.live for s in self._saved):
+            self.live.sync(self._saved)
+        self._status_changed()
+        return self.status()
+
+    def logout(self) -> Poe2Status:
+        with self._lock:
+            self._session_id, self._account = None, None
+        self._save_session()
+        self.live.stop()
+        self._status_changed()
+        return self.status()
+
+    def league(self) -> str:
+        league = self.settings.league
+        if league:
+            return league
+        default = self._data.default_league if self._data else None
+        return default.id if default else "Standard"
+
+    def status(self) -> Poe2Status:
+        s = self.settings
+        watcher = self.client_log
+        area = watcher.last_area if watcher else None
+        level = watcher.last_level if watcher else None
+        data = self._data
+        with self._lock:
+            account = self._account
+            logged_in = self._session_id is not None
+            error = self._data_error
+        return Poe2Status(
+            league=self.league() if data or s.league else None,
+            leagues=[Poe2League(id=l.id, text=l.text) for l in (data.leagues if data else [])],
+            logged_in=logged_in,
+            account=account,
+            data_loaded=data is not None,
+            data_error=error,
+            max_level=s.max_level,
+            character_name=level.name if level else None,
+            character_class=level.character_class if level else None,
+            character_level=level.level if level else None,
+            area=area.area if area else None,
+            area_level=area.level if area else None,
+            game_in_front=self.focus.game_in_front() if s.enabled else False,
+            clipboard_supported=self.clipboard.supported,
+            client_log_path=str(watcher.path) if watcher and watcher.path else None,
+            settings=s,
+            disclaimer=DISCLAIMER,
+        )
+
+    # --- trade data -------------------------------------------------------------------
+
+    async def ensure_data(self, force: bool = False) -> TradeData:
+        """The trade site's stats and items: cached 6 h, loaded on first use."""
+        if self._data is not None and not force:
+            return self._data
+        while not self._data_loading.acquire(blocking=False):
+            await asyncio.sleep(0.2)  # another loop is loading it
+            if self._data is not None and not force:
+                return self._data
+        try:
+            if self._data is not None and not force:
+                return self._data
+            try:
+                data = await trade_data.load(
+                    self.storage.trade_data_dir, self.client.data, force_refresh=force
+                )
+            except Exception as error:
+                with self._lock:
+                    self._data_error = f"Could not load the trade site's data: {error}"
+                raise NotReady(self._data_error) from error
+            parser = QueryParser(data)
+            with self._lock:
+                self._data, self._parser, self._data_error = data, parser, None
+            _log(f"Trade data: {len(data.stats)} stats, {len(data.items)} items.")
+            return data
+        finally:
+            self._data_loading.release()
+
+    def use_data(self, data: TradeData) -> None:
+        """For tests: data without the network."""
+        self._data, self._parser = data, QueryParser(data)
+
+    # --- stats and slots ------------------------------------------------------------
+
+    async def slot_mods(self, category: str, defence: Optional[str]) -> list[Poe2SlotMod]:
+        data = await self.ensure_data()
+        return [
+            Poe2SlotMod(stat_id=m.stat.id, text=m.text, kind=m.kind, top=m.top)
+            for m in self.catalog.mods(category, defence or None, data)
+        ]
+
+    async def find_stats(self, query: str, limit: int = 12) -> list[Poe2StatEntry]:
+        data = await self.ensure_data()
+        from services.poe2.stat_index import plain
+
+        return [
+            Poe2StatEntry(id=s.id, text=plain(s.text), type=s.type)
+            for s in data.stat_index.search(query, limit=limit)
+        ]
+
+    def _scale(self, stat_id: str, category: Optional[str]) -> Optional[float]:
+        return self.catalog.top(stat_id, category, self._data) if self._data else None
+
+    def weigh(self, spec: Poe2SearchSpec, level: Callable[[Any], Poe2Importance]) -> None:
+        """Gives every stat an importance and a scale for the weights."""
+        for f in spec.stats:
+            f.importance = level(f)
+            if f.scale is None:
+                f.scale = self._scale(f.stat_id, spec.category)
+
+    # --- parsing --------------------------------------------------------------------
+
+    async def parse(self, text: str, base: Optional[Poe2SearchSpec] = None) -> Poe2ParseResult:
+        await self.ensure_data()
+        start = base if base is not None else Poe2SearchSpec(status=self.settings.listing_status)
+        result = self._parser.parse(text, start)
+        return Poe2ParseResult(spec=result.spec, unrecognized=result.unrecognized)
+
+    async def item(self, text: str) -> Poe2ItemResult:
+        """A copied item: what it is, a search for similar items with its mods
+        as wanted stats, and what the loaded build wants on that slot."""
+        data = await self.ensure_data()
+        item = item_parser.parse(text, data)
+        if item is None:
+            raise NotFound("That is not an item copied from Path of Exile 2.")
+        result = self.item_result(item)
+        with self._lock:
+            self._last_item, self._last_item_result = item, result
+        return result
+
+    def item_result(self, item: item_parser.ParsedItem) -> Poe2ItemResult:
+        data = self._data
+        s = self.settings
+        spec = item_parser.similar_spec(item, data, s.listing_status, s.tolerance)
+        checks = []
+        if item.rarity != "Unique":
+            # The item's mods become wanted stats without minimums (its values
+            # show as hints); implicits stay off. Sorting does the ranking.
+            for f in spec.stats:
+                f.min = None
+            self.weigh(
+                spec,
+                lambda f: Poe2Importance.OFF if f.stat_id.startswith("implicit.") else Poe2Importance.MID,
+            )
+            if (item.category or "").startswith("weapon"):
+                spec.sort_by = "dps"
+            spec.defence = item.defence
+            build = self._build
+            if s.use_build_for_copied_items and build is not None:
+                key, rest = build.key_and_rest(item.category)
+                checks = build_guide.check(item, key + rest, item.category)
+                key_ids = {m.stat_id for m in key}
+                wanted = {m.stat_id for m in key + rest}
+                if wanted:
+                    self.weigh(
+                        spec,
+                        lambda f: Poe2Importance.HIGH
+                        if f.stat_id in key_ids
+                        else (Poe2Importance.MID if f.stat_id in wanted else Poe2Importance.OFF),
+                    )
+        return Poe2ItemResult(item=item.to_api(), spec=spec, build_check=checks)
+
+    def last_item(self) -> Optional[Poe2ItemResult]:
+        with self._lock:
+            return self._last_item_result
+
+    def _on_clipboard(self, text: str) -> None:
+        """Clipboard thread: the user copied something while the game or the
+        overlay was in front."""
+        if not item_parser.looks_like_item(text):
+            return
+        if self._data is None:
+            # A copy before any search: load the data on a loop of our own.
+            try:
+                asyncio.run(self.ensure_data())
+            except Exception as error:
+                _log(f"copied item ignored: {error}", LogType.WARNING)
+                return
+        item = item_parser.parse(text, self._data)
+        if item is None:
+            return
+        result = self.item_result(item)
+        with self._lock:
+            self._last_item, self._last_item_result = item, result
+        self._send(
+            Poe2ItemCopiedCommand(item=result.item, spec=result.spec, build_check=result.build_check)
+        )
+        self._publish(Poe2Event(type="item_copied", data=result))
+
+    # --- searching ---------------------------------------------------------------------
+
+    def _new_generation(self) -> Callable[[], bool]:
+        with self._lock:
+            self._generation += 1
+            mine = self._generation
+        return lambda: self._generation != mine
+
+    def _remember(self, query_id: str, query: _Query, listings: list[dict]) -> None:
+        with self._lock:
+            self._queries[query_id] = query
+            self._queries.move_to_end(query_id)
+            while len(self._queries) > MAX_QUERIES:
+                self._queries.popitem(last=False)
+            for listing in listings:
+                self._listings[listing.get("id", "")] = listing
+                self._listings.move_to_end(listing.get("id", ""))
+            while len(self._listings) > MAX_LISTINGS:
+                self._listings.popitem(last=False)
+
+    async def search(
+        self, spec: Poe2SearchSpec, league: Optional[str] = None, show: bool = False
+    ) -> Poe2SearchResult:
+        """Runs a search and fetches the first 20 listings. A newer search
+        replaces one still waiting for the rate limit (raises Superseded)."""
+        await self.ensure_data()
+        if is_empty(spec):
+            raise NotFound('Say what you are looking for first, e.g. "ring life 80 res 2 div".')
+        league = league or self.league()
+        superseded = self._new_generation()
+        body = request_body(spec, self.settings.max_level)
+        try:
+            answer = await self.client.search(
+                body,
+                league,
+                superseded=superseded,
+                on_wait=lambda s: self._send(Poe2RateWaitCommand(seconds=round(s, 1), policy="search")),
+            )
+        except TradeError as error:
+            if uses_weights(spec) and "too complex" in str(error).lower() and not self.logged_in:
+                raise TradeError(
+                    "Ranking by weights needs you to be logged in. Log in, or set the stats to Must have.",
+                    error.status,
+                ) from error
+            raise
+        query_id = answer.get("id", "")
+        ids = answer.get("result") or []
+        total = int(answer.get("total") or 0)
+        listings = await self.client.fetch(ids[:PAGE_SIZE], query_id, superseded=superseded)
+        self._remember(query_id, _Query(league=league, total=total, remaining=ids[PAGE_SIZE:]), listings)
+        result = Poe2SearchResult(
+            query_id=query_id,
+            total=total,
+            results=[from_listing(l, league) for l in listings],
+            has_more=len(ids) > PAGE_SIZE,
+            league=league,
+            web_url=web_url(league, query_id),
+        )
+        if show:
+            self._send(Poe2SearchResultsCommand(spec=spec, result=result))
+        return result
+
+    async def more(self, query_id: str) -> Poe2SearchResult:
+        with self._lock:
+            query = self._queries.get(query_id)
+            if query is None:
+                raise NotFound("That search is gone. Search again.")
+            ids, query.remaining = query.remaining[:PAGE_SIZE], query.remaining[PAGE_SIZE:]
+            has_more = bool(query.remaining)
+        listings = await self.client.fetch(ids, query_id)
+        self._remember(query_id, query, listings)
+        return Poe2SearchResult(
+            query_id=query_id,
+            total=query.total,
+            results=[from_listing(l, query.league) for l in listings],
+            has_more=has_more,
+            league=query.league,
+            web_url=web_url(query.league, query_id),
+        )
+
+    async def search_text(self, text: str, show: bool = True) -> tuple[Poe2ParseResult, Poe2SearchResult]:
+        """Shorthand -> search. For the skill and the facade."""
+        parsed = await self.parse(text)
+        return parsed, await self.search(parsed.spec, show=show)
+
+    async def contact(self, listing_id: str, hideout: bool) -> Poe2ContactResult:
+        """The site's whisper or "travel to hideout" when logged in, else the
+        whisper text for the user to paste in game."""
+        with self._lock:
+            listing = self._listings.get(listing_id)
+        if listing is None:
+            raise NotFound("That listing is gone. Search again.")
+        info = listing.get("listing") or {}
+        whisper_token, hideout_token = info.get("whisper_token"), info.get("hideout_token")
+        token = (hideout_token or whisper_token) if hideout else (whisper_token or hideout_token)
+        if self.logged_in and token:
+            await self.client.whisper(token)
+            return Poe2ContactResult(outcome=Poe2ContactOutcome.SENT)
+        if not info.get("whisper"):
+            raise TradeError('This listing has no whisper text. Log in to use "Travel to hideout".')
+        return Poe2ContactResult(outcome=Poe2ContactOutcome.COPY, whisper=info["whisper"])
+
+    # --- price check --------------------------------------------------------------------
+
+    async def price_check(self) -> Optional[PriceCheck]:
+        """Similar listings for the last copied item and their price range. None
+        when nothing was copied yet."""
+        with self._lock:
+            item, result = self._last_item, self._last_item_result
+        if item is None or result is None:
+            return None
+        spec = result.spec.model_copy(deep=True)
+        if item.rarity == "Unique" or not any(f.importance not in (None, Poe2Importance.OFF) for f in spec.stats):
+            spec.sort_by = "price"
+        found = await self.search(spec, show=True)
+        rates = None
+        try:
+            rates = await self.rates.current(found.league)
+        except TradeError as error:
+            _log(f"no exchange rates: {error}", LogType.WARNING)
+        priced = [(v.price_amount, v.price_currency) for v in found.results if v.price_amount and v.price_currency]
+        check = PriceCheck(
+            item=item.title, count=len(priced), total=found.total, query_id=found.query_id, web_url=found.web_url
+        )
+        if not priced:
+            return check
+        values: list[float] = []
+        if rates:
+            values = [x for x in (rates.to_exalted(a, c) for a, c in priced) if x is not None]
+        if values:
+            check.low, check.median, check.high = (
+                _price_text(min(values), rates),
+                _price_text(statistics.median(values), rates),
+                _price_text(max(values), rates),
+            )
+        else:
+            # No rates: the most common currency only.
+            common = max({c for _, c in priced}, key=lambda c: sum(1 for _, x in priced if x == c))
+            amounts = sorted(a for a, c in priced if c == common)
+            name = self._data.currency_name(common) if self._data else common
+            check.low = f"{_clean(amounts[0])} {name}"
+            check.median = f"{_clean(statistics.median(amounts))} {name}"
+            check.high = f"{_clean(amounts[-1])} {name}"
+        return check
+
+    # --- game log -----------------------------------------------------------------------
+
+    def _on_log_event(self, event: LogEvent) -> None:
+        """Client.txt thread."""
+        if event.type in ("whisper_from", "whisper_to"):
+            if not is_trade_request(event.message):
+                return
+            whisper = Poe2TradeWhisper(
+                name=event.name, message=event.message, incoming=event.type == "whisper_from", at=time.time()
+            )
+            with self._lock:
+                self._whispers.appendleft(whisper)
+            self._send(Poe2TradeWhisperCommand(whisper=whisper))
+            self._publish(Poe2Event(type="trade_whisper", data=whisper))
+        elif event.type in ("level_up", "area"):
+            self._publish(Poe2Event(type=event.type, data=event))
+            self._status_changed()
+
+    def whispers(self) -> list[Poe2TradeWhisper]:
+        with self._lock:
+            return list(self._whispers)
+
+    # --- live searches --------------------------------------------------------------------
+
+    def _on_live_hits(self, search: Poe2SavedSearch, listings: list[dict]) -> None:
+        """Live thread."""
+        self._remember(f"live:{search.id}", _Query(league=search.league, total=0), listings)
+        for listing in listings:
+            hit = Poe2LiveHit(
+                search_id=search.id,
+                search_name=search.name,
+                item=from_listing(listing, search.league),
+                at=time.time(),
+            )
+            with self._lock:
+                self._hits.appendleft(hit)
+            self._send(Poe2LiveHitCommand(hit=hit))
+            self._publish(Poe2Event(type="live_hit", data=hit))
+
+    def _on_live_state(self, search_id: str, state: Optional[str]) -> None:
+        with self._lock:
+            if state is None:
+                self._live_states.pop(search_id, None)
+            else:
+                self._live_states[search_id] = state
+        self._send(Poe2LiveStateCommand(search_id=search_id, state=state))
+
+    def live_hits(self) -> list[Poe2LiveHit]:
+        with self._lock:
+            return list(self._hits)
+
+    # --- saved searches ---------------------------------------------------------------
+
+    def saved(self) -> list[Poe2SavedSearch]:
+        with self._lock:
+            return [s.model_copy(update={"live_state": self._live_states.get(s.id)}) for s in self._saved]
+
+    def save_search(self, request: Poe2SaveSearchRequest) -> Poe2SavedSearch:
+        data = self._data
+        name = request.name or summary(
+            request.spec, data.category_text(request.spec.category) if data else None
+        )
+        search = Poe2SavedSearch(
+            name=name, spec=request.spec, league=request.league or self.league(), live=request.live
+        )
+        with self._lock:
+            self._saved.insert(0, search)
+            saved = list(self._saved)
+        self.storage.save_saved(saved)
+        if search.live:
+            self.live.sync(saved)
+        return search
+
+    def delete_saved(self, search_id: str) -> None:
+        with self._lock:
+            before = len(self._saved)
+            self._saved = [s for s in self._saved if s.id != search_id]
+            if len(self._saved) == before:
+                raise NotFound("No saved search with that id.")
+            saved = list(self._saved)
+        self.storage.save_saved(saved)
+        self.live.sync(saved)
+
+    def set_live(self, search_id: str, live: bool) -> Poe2SavedSearch:
+        with self._lock:
+            search = next((s for s in self._saved if s.id == search_id), None)
+            if search is None:
+                raise NotFound("No saved search with that id.")
+            search.live = live
+            saved = list(self._saved)
+        self.storage.save_saved(saved)
+        self.live.sync(saved)
+        return search
+
+    # --- bookmarks --------------------------------------------------------------------------
+
+    def bookmarks(self) -> list[Poe2ItemView]:
+        with self._lock:
+            return list(self._bookmarks)
+
+    def add_bookmark(self, item: Poe2ItemView) -> list[Poe2ItemView]:
+        stored = item.model_copy(update={"saved_at": time.time()})
+        with self._lock:
+            self._bookmarks = [stored] + [b for b in self._bookmarks if b.id != item.id]
+            items = list(self._bookmarks)
+        self.storage.save_bookmarks(items)
+        return items
+
+    def delete_bookmark(self, item_id: str) -> list[Poe2ItemView]:
+        with self._lock:
+            self._bookmarks = [b for b in self._bookmarks if b.id != item_id]
+            items = list(self._bookmarks)
+        self.storage.save_bookmarks(items)
+        return items
+
+    # --- build ------------------------------------------------------------------------------
+
+    def build(self) -> Optional[Poe2BuildProfile]:
+        build = self._build
+        return build.to_api() if build else None
+
+    async def load_build(self, request: Poe2BuildRequest) -> Poe2BuildProfile:
+        data = await self.ensure_data()
+        items = build_guide.parse(request.text, data)
+        if not items:
+            raise NotFound("No gear found on that page. Mobalytics character pages work; other sites may not yet.")
+        build = build_guide.BuildProfile(
+            url=request.url, title=request.title, items=items, stats=build_guide.parse_stats(request.text)
+        )
+        self._build = build
+        api = build.to_api()
+        self.storage.save_build(api)
+        _log(f"Build loaded: {len(items)} items.")
+        return api
+
+    def set_build_key(self, item_id: str, mod_id: str, key: bool) -> Poe2BuildProfile:
+        build = self._build
+        if build is None or not build.set_key(item_id, mod_id, key):
+            raise NotFound("No such build item or mod.")
+        api = build.to_api()
+        self.storage.save_build(api)
+        return api
+
+    def clear_build(self) -> None:
+        self._build = None
+        self.storage.save_build(None)
+
+    def build_summary(self) -> Optional[str]:
+        build = self._build
+        return build.summary_for_ai() if build else None
+
+    async def upgrade_search(self, category: str) -> Poe2SearchSpec:
+        """A search for an upgrade of one build slot (key mods high, the rest medium)."""
+        build = self._build
+        if build is None:
+            raise NotFound("No build loaded.")
+        await self.ensure_data()
+        key, rest = build.key_and_rest(category)
+        spec = build_guide.upgrade_spec(build.items_for(category), key, rest, self.settings.listing_status)
+        for f in spec.stats:
+            f.scale = self._scale(f.stat_id, spec.category)
+        return spec
+
+    # --- overlay -------------------------------------------------------------------------------
+
+    def toggle_overlay(self, show: Optional[bool] = None) -> None:
+        self._send(Poe2ToggleOverlayCommand(open=show))
+
+
+def _clean(value: float) -> str:
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.1f}"
+
+
+def _price_text(exalted: float, rates) -> str:
+    """Exalted orbs below one divine, divines above."""
+    if rates and exalted >= rates.exalted_per_divine:
+        return f"{_clean(exalted / rates.exalted_per_divine)} divine"
+    return f"{_clean(exalted)} exalted"
+
+
+def describe(item_view: Poe2ItemView) -> str:
+    """One line for the HUD: "Rune Loop Prismatic Ring for 2 divine"."""
+    name = f"{item_view.name} {item_view.type_line}".strip()
+    if item_view.price_amount is not None:
+        return f"{name} for {_clean(item_view.price_amount)} {item_view.price_currency or ''}".strip()
+    return name
+

@@ -1,0 +1,197 @@
+"""REST API of Path of Exile 2 in Core: /poe2/* (docs/poe2.md, REST API).
+
+The operation ids are the function names here; the client generates its API
+from them. Errors: 404 for things that are gone or not an item, 409 when a
+newer search replaced this one, 429 when the trade site's limit blocks, 503
+while the trade data cannot be loaded, 502 for other trade site answers.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from fastapi import APIRouter, HTTPException
+
+from api.interface import (
+    Poe2BuildKeyRequest,
+    Poe2BuildProfile,
+    Poe2BuildRequest,
+    Poe2ContactRequest,
+    Poe2ContactResult,
+    Poe2ItemResult,
+    Poe2ItemView,
+    Poe2LiveHit,
+    Poe2LiveRequest,
+    Poe2MoreRequest,
+    Poe2OverlayState,
+    Poe2ParseResult,
+    Poe2SavedSearch,
+    Poe2SaveSearchRequest,
+    Poe2SearchRequest,
+    Poe2SearchResult,
+    Poe2SearchSpec,
+    Poe2SessionRequest,
+    Poe2Settings,
+    Poe2SlotMod,
+    Poe2StatEntry,
+    Poe2Status,
+    Poe2TextRequest,
+    Poe2TradeWhisper,
+)
+from services.poe2.rate_limiter import Superseded
+from services.poe2.service import NotFound, NotReady, Poe2Service
+from services.poe2.trade_client import RateLimited, TradeError
+
+TAGS = ["poe2"]
+
+
+def _http_error(error: Exception) -> HTTPException:
+    if isinstance(error, NotFound):
+        return HTTPException(status_code=404, detail=str(error))
+    if isinstance(error, Superseded):
+        return HTTPException(status_code=409, detail="A newer search replaced this one.")
+    if isinstance(error, RateLimited):
+        return HTTPException(
+            status_code=429, detail=str(error), headers={"Retry-After": str(int(error.seconds + 0.999))}
+        )
+    if isinstance(error, NotReady):
+        return HTTPException(status_code=503, detail=str(error))
+    if isinstance(error, TradeError):
+        status = 401 if error.status == 401 else 502
+        return HTTPException(status_code=status, detail=str(error))
+    raise error
+
+
+async def _call(coro):
+    try:
+        return await coro
+    except (NotFound, Superseded, NotReady, TradeError) as error:
+        raise _http_error(error) from error
+
+
+def _sync(fn, *args):
+    try:
+        return fn(*args)
+    except (NotFound, TradeError) as error:
+        raise _http_error(error) from error
+
+
+def create_router(service: Callable[[], Poe2Service] = Poe2Service) -> APIRouter:
+    router = APIRouter(prefix="/poe2", tags=TAGS)
+
+    @router.get("/status", response_model=Poe2Status)
+    async def get_poe2_status() -> Poe2Status:
+        return service().status()
+
+    @router.put("/settings", response_model=Poe2Status)
+    async def put_poe2_settings(settings: Poe2Settings) -> Poe2Status:
+        return service().update_settings(settings)
+
+    @router.post("/session", response_model=Poe2Status)
+    async def post_poe2_session(request: Poe2SessionRequest) -> Poe2Status:
+        return await _call(service().login(request.poesessid))
+
+    @router.delete("/session", response_model=Poe2Status)
+    async def delete_poe2_session() -> Poe2Status:
+        return service().logout()
+
+    @router.put("/overlay", response_model=None)
+    async def put_poe2_overlay(state: Poe2OverlayState) -> None:
+        service().set_overlay_open(state.open)
+
+    @router.post("/data/refresh", response_model=Poe2Status)
+    async def post_poe2_data_refresh() -> Poe2Status:
+        await _call(service().ensure_data(force=True))
+        return service().status()
+
+    @router.get("/slot-mods", response_model=list[Poe2SlotMod])
+    async def get_poe2_slot_mods(category: str, defence: Optional[str] = None) -> list[Poe2SlotMod]:
+        return await _call(service().slot_mods(category, defence))
+
+    @router.get("/stats", response_model=list[Poe2StatEntry])
+    async def get_poe2_stats(q: str, limit: int = 12) -> list[Poe2StatEntry]:
+        return await _call(service().find_stats(q, max(1, min(limit, 50))))
+
+    @router.post("/parse", response_model=Poe2ParseResult)
+    async def post_poe2_parse(request: Poe2TextRequest) -> Poe2ParseResult:
+        return await _call(service().parse(request.text))
+
+    @router.post("/item", response_model=Poe2ItemResult)
+    async def post_poe2_item(request: Poe2TextRequest) -> Poe2ItemResult:
+        return await _call(service().item(request.text))
+
+    @router.get("/item", response_model=Optional[Poe2ItemResult])
+    async def get_poe2_last_item() -> Optional[Poe2ItemResult]:
+        return service().last_item()
+
+    @router.post("/search", response_model=Poe2SearchResult)
+    async def post_poe2_search(request: Poe2SearchRequest) -> Poe2SearchResult:
+        return await _call(service().search(request.spec, request.league))
+
+    @router.post("/search/more", response_model=Poe2SearchResult)
+    async def post_poe2_search_more(request: Poe2MoreRequest) -> Poe2SearchResult:
+        return await _call(service().more(request.query_id))
+
+    @router.post("/contact", response_model=Poe2ContactResult)
+    async def post_poe2_contact(request: Poe2ContactRequest) -> Poe2ContactResult:
+        return await _call(service().contact(request.listing_id, request.hideout))
+
+    @router.get("/saved", response_model=list[Poe2SavedSearch])
+    async def get_poe2_saved() -> list[Poe2SavedSearch]:
+        return service().saved()
+
+    @router.post("/saved", response_model=Poe2SavedSearch)
+    async def post_poe2_saved(request: Poe2SaveSearchRequest) -> Poe2SavedSearch:
+        return service().save_search(request)
+
+    @router.delete("/saved/{search_id}", response_model=None)
+    async def delete_poe2_saved(search_id: str) -> None:
+        _sync(service().delete_saved, search_id)
+
+    @router.put("/saved/{search_id}/live", response_model=Poe2SavedSearch)
+    async def put_poe2_saved_live(search_id: str, request: Poe2LiveRequest) -> Poe2SavedSearch:
+        return _sync(service().set_live, search_id, request.live)
+
+    @router.get("/live-hits", response_model=list[Poe2LiveHit])
+    async def get_poe2_live_hits() -> list[Poe2LiveHit]:
+        return service().live_hits()
+
+    @router.get("/whispers", response_model=list[Poe2TradeWhisper])
+    async def get_poe2_whispers() -> list[Poe2TradeWhisper]:
+        return service().whispers()
+
+    @router.get("/bookmarks", response_model=list[Poe2ItemView])
+    async def get_poe2_bookmarks() -> list[Poe2ItemView]:
+        return service().bookmarks()
+
+    @router.post("/bookmarks", response_model=list[Poe2ItemView])
+    async def post_poe2_bookmark(item: Poe2ItemView) -> list[Poe2ItemView]:
+        return service().add_bookmark(item)
+
+    @router.delete("/bookmarks/{item_id}", response_model=list[Poe2ItemView])
+    async def delete_poe2_bookmark(item_id: str) -> list[Poe2ItemView]:
+        return service().delete_bookmark(item_id)
+
+    @router.get("/build", response_model=Optional[Poe2BuildProfile])
+    async def get_poe2_build() -> Optional[Poe2BuildProfile]:
+        return service().build()
+
+    @router.post("/build", response_model=Poe2BuildProfile)
+    async def post_poe2_build(request: Poe2BuildRequest) -> Poe2BuildProfile:
+        return await _call(service().load_build(request))
+
+    @router.put("/build/{item_id}/mods/{mod_id}/key", response_model=Poe2BuildProfile)
+    async def put_poe2_build_key(
+        item_id: str, mod_id: str, request: Poe2BuildKeyRequest
+    ) -> Poe2BuildProfile:
+        return _sync(service().set_build_key, item_id, mod_id, request.key)
+
+    @router.delete("/build", response_model=None)
+    async def delete_poe2_build() -> None:
+        service().clear_build()
+
+    @router.get("/build/upgrade", response_model=Poe2SearchSpec)
+    async def get_poe2_build_upgrade(category: str) -> Poe2SearchSpec:
+        return await _call(service().upgrade_search(category))
+
+    return router

@@ -190,6 +190,7 @@ class BuildProfile:
                     unique_name=i.unique_name,
                     mods=[
                         Poe2BuildMod(
+                            id=m.id,
                             display=m.display,
                             tier=m.tier,
                             stat_id=m.stat_id,
@@ -222,6 +223,7 @@ class BuildProfile:
                     unique_name=i.unique_name,
                     mods=[
                         BuildMod(
+                            id=m.id,
                             display=m.display,
                             tier=m.tier,
                             stat_id=m.stat_id,

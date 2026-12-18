@@ -1,0 +1,111 @@
+"""PoE2 settings, saved searches, bookmarks and the build, as JSON in Wingman's
+app data (APPDATA/WingmanAI/poe2/, not versioned, so updates keep them).
+
+The settings live here rather than in Wingman's settings.yaml: they belong to
+this one feature, and a file of its own needs no config migration.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from typing import Optional
+
+from pydantic import TypeAdapter
+
+from api.interface import Poe2BuildProfile, Poe2ItemView, Poe2SavedSearch, Poe2Settings
+from services.printr import Printr
+
+MAX_BOOKMARKS = 500
+MAX_SAVED = 200
+
+printr = Printr()
+
+_saved_list = TypeAdapter(list[Poe2SavedSearch])
+_bookmark_list = TypeAdapter(list[Poe2ItemView])
+
+
+class Storage:
+    def __init__(self, folder: str):
+        self.folder = folder
+        self._lock = threading.Lock()
+        os.makedirs(folder, exist_ok=True)
+
+    def _path(self, name: str) -> str:
+        return os.path.join(self.folder, name)
+
+    def _read(self, name: str) -> Optional[bytes]:
+        try:
+            with open(self._path(name), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _write(self, name: str, data: bytes) -> None:
+        path = self._path(name)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+
+    def _load(self, name: str, parse):
+        raw = self._read(name)
+        if raw is None:
+            return None
+        try:
+            return parse(raw)
+        except Exception as error:
+            printr.print(f"[PoE2] {name} is unreadable, starting fresh: {error}", server_only=True)
+            return None
+
+    # --- settings -----------------------------------------------------------------
+
+    def settings(self) -> Poe2Settings:
+        with self._lock:
+            return self._load("settings.json", Poe2Settings.model_validate_json) or Poe2Settings()
+
+    def save_settings(self, settings: Poe2Settings) -> None:
+        with self._lock:
+            self._write("settings.json", settings.model_dump_json(indent=2).encode())
+
+    # --- saved searches -----------------------------------------------------------
+
+    def saved(self) -> list[Poe2SavedSearch]:
+        with self._lock:
+            return self._load("saved-searches.json", _saved_list.validate_json) or []
+
+    def save_saved(self, searches: list[Poe2SavedSearch]) -> None:
+        stored = [s.model_copy(update={"live_state": None}) for s in searches[:MAX_SAVED]]
+        with self._lock:
+            self._write("saved-searches.json", _saved_list.dump_json(stored, indent=2))
+
+    # --- bookmarks ----------------------------------------------------------------
+
+    def bookmarks(self) -> list[Poe2ItemView]:
+        with self._lock:
+            return self._load("bookmarks.json", _bookmark_list.validate_json) or []
+
+    def save_bookmarks(self, items: list[Poe2ItemView]) -> None:
+        with self._lock:
+            self._write("bookmarks.json", _bookmark_list.dump_json(items[:MAX_BOOKMARKS], indent=2))
+
+    # --- build --------------------------------------------------------------------
+
+    def build(self) -> Optional[Poe2BuildProfile]:
+        with self._lock:
+            return self._load("build.json", Poe2BuildProfile.model_validate_json)
+
+    def save_build(self, build: Optional[Poe2BuildProfile]) -> None:
+        with self._lock:
+            if build is None:
+                try:
+                    os.remove(self._path("build.json"))
+                except OSError:
+                    pass
+                return
+            self._write("build.json", build.model_dump_json(indent=2).encode())
+
+    @property
+    def trade_data_dir(self) -> str:
+        return self._path("trade-data")

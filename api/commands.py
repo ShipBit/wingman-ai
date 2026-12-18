@@ -15,6 +15,13 @@ from api.interface import (
     CommandActionConfig,
     InputBinding,
     HudProfilesState,
+    Poe2BuildCheck,
+    Poe2LiveHit,
+    Poe2ParsedItem,
+    Poe2SearchResult,
+    Poe2SearchSpec,
+    Poe2Status,
+    Poe2TradeWhisper,
     ScGameLogStatus,
     ScTelemetryStatus,
     TokenUsage,
@@ -198,6 +205,71 @@ class ScTelemetryStateChangedCommand(WebSocketCommandModel):
 
     command: Literal["sc_telemetry_state_changed"] = "sc_telemetry_state_changed"
     status: ScTelemetryStatus
+
+
+class Poe2ItemCopiedCommand(WebSocketCommandModel):
+    """An item was copied in Path of Exile 2 (game or overlay in front). The
+    overlay shows it with the search for similar items, without taking focus."""
+
+    command: Literal["poe2_item_copied"] = "poe2_item_copied"
+    item: Poe2ParsedItem
+    spec: Poe2SearchSpec
+    build_check: list[Poe2BuildCheck]
+
+
+class Poe2LiveHitCommand(WebSocketCommandModel):
+    """A live search found a new listing."""
+
+    command: Literal["poe2_live_hit"] = "poe2_live_hit"
+    hit: Poe2LiveHit
+
+
+class Poe2LiveStateCommand(WebSocketCommandModel):
+    """A live search connects, runs or failed. `state` None: switched off."""
+
+    command: Literal["poe2_live_state"] = "poe2_live_state"
+    search_id: str
+    state: Optional[str] = None
+
+
+class Poe2TradeWhisperCommand(WebSocketCommandModel):
+    """A trade whisper in Client.txt, to or from the user."""
+
+    command: Literal["poe2_trade_whisper"] = "poe2_trade_whisper"
+    whisper: Poe2TradeWhisper
+
+
+class Poe2RateWaitCommand(WebSocketCommandModel):
+    """A search waits this long for the trade site's rate limit."""
+
+    command: Literal["poe2_rate_wait"] = "poe2_rate_wait"
+    seconds: float
+    policy: str
+
+
+class Poe2ToggleOverlayCommand(WebSocketCommandModel):
+    """Show (True), hide (False) or toggle (None) the PoE2 overlay, e.g. when the
+    user asks the Wingman for it. The client never takes focus from the game
+    for it unless the user opens the overlay with its hotkey."""
+
+    command: Literal["poe2_toggle_overlay"] = "poe2_toggle_overlay"
+    open: Optional[bool] = None
+
+
+class Poe2SearchResultsCommand(WebSocketCommandModel):
+    """The Wingman searched (skill tool or price check): the overlay shows the
+    search and its results."""
+
+    command: Literal["poe2_search_results"] = "poe2_search_results"
+    spec: Poe2SearchSpec
+    result: Poe2SearchResult
+
+
+class Poe2StatusChangedCommand(WebSocketCommandModel):
+    """Login, settings, character level or area changed."""
+
+    command: Literal["poe2_status_changed"] = "poe2_status_changed"
+    status: Poe2Status
 
 
 class AudioLibraryPlaybackFinishedCommand(WebSocketCommandModel):

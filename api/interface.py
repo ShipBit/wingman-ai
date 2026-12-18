@@ -2838,6 +2838,7 @@ class Poe2LiveRequest(BaseModel):
 
 
 class Poe2BuildMod(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     display: str
     """As shown in the guide, ranges kept: "(40-49)% increased Physical Damage"."""
     tier: Optional[str] = None
@@ -2870,6 +2871,11 @@ class Poe2BuildProfile(BaseModel):
     stats: list[str]
     """The guide's character totals as plain lines, e.g. "Life: 2985"."""
     fetched: float
+
+
+class Poe2BuildKeyRequest(BaseModel):
+    key: bool
+    """Must-have for the slot (both rings when it is a ring)."""
 
 
 class Poe2BuildRequest(BaseModel):

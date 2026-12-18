@@ -129,6 +129,13 @@ class ConnectionManager:
         "core_state_changed",
         "sc_gamelog_state_changed",
         "sc_telemetry_state_changed",
+        "poe2_status_changed",
+        "poe2_rate_wait",
+        "poe2_live_state",
+        # Moments: an overlay that pops up later for an old copy only confuses.
+        "poe2_item_copied",
+        "poe2_search_results",
+        "poe2_toggle_overlay",
     )
 
     async def broadcast(self, command: WebSocketCommandModel) -> None:
