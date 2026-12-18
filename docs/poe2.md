@@ -90,6 +90,25 @@ HUD: live-search hits and trade whispers as messages; the current search as a pi
 - The overlay keeps the game look (dark brown, gold, rarity colours): document it as an intentional fixed-colour exception, like `AudioStatus.svelte`. All strings through Paraglide (en/de/es/fr).
 - Slot pictures: `static/poe2/slots/*.png` (from `poe2-trade/data/slot-icons`, fetched from GGG's image CDN).
 
+## Game data (phase 3)
+
+Researched 2026-12-18. GGG offers one official PoE2 data export, the passive tree (github.com/grindinggear/poe2-skilltree-export), and says it provides no other in-game data. The community datasets everyone uses:
+
+| Source | Has | License / terms |
+|---|---|---|
+| RePoE fork, PoE2 (repoe-fork.github.io/poe2, v1.0.0.5.2) | mods, mods by base, base items, skill gems, skills, stat translations, ascendancies, item classes; uniques only as names | code MIT; data "owned by Grinding Gear Games", use within GGG's terms |
+| Path of Building PoE2 (`src/Data`, v0.26.0) | uniques with all mod lines, gems, bases, mods | MIT (David Gowor); data © GGG |
+| GGG passive tree export | passives, notables, keystones, ascendancy nodes | official export |
+| poe.ninja PoE2 economy API | prices, hourly | no license, "incidental" public access; cache and credit |
+| poe2wiki.net | texts | CC BY-NC-SA: not for import; link only |
+| poe2db.tw | everything | no license, no API: not used |
+
+Plan: build one index offline from RePoE + PoB + the tree export, refreshed per patch, and serve it through a lookup tool (Core) or a remote MCP server (`wingman-ai-mcp-servers`). No wiki text. Nothing is read from the user's game installation.
+
+Credits to show with game data: GGG's disclaimer, "Path of Exile 2 game data © Grinding Gear Games", the MIT notices of RePoE and Path of Building when we ship derived files, "Prices: poe.ninja" if prices are used.
+
+The skill's class name is `PathOfExile2`: the profile templates in `templates/configs/Path of Exile 2/` list it under `discoverable_skills`.
+
 ## Phases
 
 1. Core service + API + tests; skill with `search_trade` and `check_item_price`; HUD messages.
