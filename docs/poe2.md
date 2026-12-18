@@ -68,6 +68,10 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
 | `PUT /poe2/overlay` | `{open}` | | `put_poe2_overlay` |
 | `PUT /poe2/view` | `Poe2View` `{screen, listing_ids}` (the overlay's screen, `"results"` for the results; the listings in view, top to bottom, 6 at most count) | | `put_poe2_view` |
+| `POST /poe2/regex` | `Poe2RegexRequest` `{request?, from_build?, slot?}` | `Poe2Regex` `{regex, length, limit: 250, parts: [{label, fragment}], dropped, unrecognized}`; 404 when nothing of it has a wording the game's search finds, or `from_build` without a build. Not copied: the client copies `regex` itself | `post_poe2_regex` |
+| `GET /poe2/vendor` | | `Poe2VendorPage` `{query_id, summary, page, page_size: 5, total, has_next, items: Poe2ItemView[]}` the vendor view shows, or null while it is closed | `get_poe2_vendor` |
+| `POST /poe2/vendor/page` | `{page}` (0-based) | `Poe2VendorPage`; fetches more listings when the page needs them (20 per fetch, rate limits as always); past the last listing the last page; opens the vendor view on the current search when it was closed; 404 without a search | `post_poe2_vendor_page` |
+| `DELETE /poe2/vendor` | | the user closed the vendor view (`poe2_vendor_close` follows) | `delete_poe2_vendor` |
 | `GET /poe2/history` | | `Poe2HistoryEntry[]` `{id, at, league, spec, summary, total}`, latest first, 50 | `get_poe2_history` |
 | `DELETE /poe2/history/{id}` | | 404 for an unknown id | `delete_poe2_history` |
 | `GET /poe2/purchases` | | `Poe2Purchase[]` `{id, at, item: Poe2ItemView, price_amount, price_currency, search_summary}`, latest first | `get_poe2_purchases` |
@@ -117,6 +121,8 @@ Websocket events to the client (`api/commands.py`):
 | `poe2_toggle_overlay` | `open` (true, false, null = toggle) | no |
 | `poe2_status_changed` | `status: Poe2Status` (login, settings, level, area, trade data loaded or failed) | no |
 | `poe2_purchase` | `purchase: Poe2Purchase` (a listing was marked as bought) | yes |
+| `poe2_vendor` | `page: Poe2VendorPage` (immersive mode: the vendor view shows this page; after a Wingman search, a refine or a page change) | no |
+| `poe2_vendor_close` | (the Wingman or the user closed the vendor view) | no |
 
 ## Phase 1 in Core: decisions
 
@@ -159,17 +165,47 @@ Websocket events to the client (`api/commands.py`):
 - **Refining** (`self.wingman.poe2.refine(text)`, the skill's `search_trade(request, refine=True)`): the shorthand parser runs on a copy of the current search. New words: "most life first", "highest X", "sort by X" (a stat sorts by the trade site's `stat.<stat id>` key, highest first, and the stat is added if missing), "cheapest (first)" and "lowest price" (sort `price`, now also when the search ranks by weights), "best match" (sort null), "under / below / up to / cheaper than 2 div", "over / at least …", "any price" / "no price limit" (no price filter), "must / required", "important / high / more important", "medium", "low / optional / less important" after a stat ("life is a must") or before it ("must have life"), "remove / without / drop / ignore / no X" (the stat leaves the search; sorting by it goes back to best match), "no corrupted". A new value replaces the old one ("life 100" over "life 80"). Filler words ("is", "a", "make", "add", "first" …) are skipped. A stat that gets an importance gets its slot's top roll as scale. Without a current search it is a new search. The results go to the client as `poe2_search_results`, as for any Wingman search.
 - **Purchase line**: the skill writes one short sentence in character about the purchase (support model if available, else `ai.generate`; `purchase_prompt.md` with the Wingman's backstory and language), shows it in the chat and says it with `SpeechPriority.EVENT`. The purchase (and the line) go into the conversation as a note before the user's next message, so "was that a good deal?" works. Switch: `react_to_purchases`.
 
+## Phase 5 in Core: decisions
+
+### Vendor regex
+
+Researched 2026-12-18 (honest User-Agent, no browser): [poe2regex.app/vendor](https://poe2regex.app/vendor) (closed source, no license: only its page text and FAQ read, no code taken), [veiset/poe.re](https://github.com/veiset/poe.re) (AGPL-3.0, the successor of the archived [veiset/poe2.re](https://github.com/veiset/poe2.re): not read, not copied, its license doesn't fit), [ransagy/poe-regex](https://github.com/ransagy/poe-regex) (MIT: its design notes, `docs/DESIGN.md`, `docs/USING-THE-ENGINE.md` and `QuerySyntax.cs`, read for the grammar; no code taken). What the game's search field does, as these tools describe it and our tests model it:
+
+- It takes a regular expression, **250 characters** at most (both tools; older guides name 50, which was raised).
+- It matches **case-insensitive, line by line** over the item's text: the header (`Item Class: Boots`, `Rarity: Rare`, name, base), the properties (`Quality: +10%`, `Armour: 120`, `Requires: Level 45, 63 Str`, `Item Level: 64`, `Sockets: S S`) and every mod line. `^` and `$` anchor a line. Whether the vendor matches the plain (`+35%`) or the advanced text (`+35(30-35)%`) the tools disagree on; our patterns work for both (a number pattern never needs the character after the number).
+- `"a|b"` in quotes: a line matches a or b (OR). Quoted groups separated by spaces must all match (AND). `"!a|b"`: no line may match (NOT). poe2regex.app adds unquoted custom text; ransagy names keywords `ilvl:`/`str:` we don't use (unverified).
+- Not every set can be said: "Armour with ES but not Armour/ES" has no form ("not both" is missing).
+
+How the short pieces come about (`services/poe2/vendor_regex.py`, our own code): the **corpus** is every prefix, suffix and corrupted mod line of the game (`data/game-data.json`, numbers and ranges as `#`, no sign: 2 700 lines), the header and property lines, the six socket lines, every item class and base name. A stat stands for one or more corpus lines (pseudo totals for all lines they add up: fire resistance also from "all Elemental Resistances" and "Fire and Chaos Resistances"; life only "to maximum Life"). The generator looks for the fewest, shortest pieces of those lines that no other corpus line contains: pieces between numbers, at least 3 letters (4 for header pieces such as `: boo` for `Item Class: Boots`, so lines the corpus lacks like `Grants Skill: …` are unlikely to hit), `^`/`$` where the piece starts or ends the line (anchored pieces may be as long as needed). Lines like "Minions have 10% increased Movement Speed" end like the wanted one; then the piece only has to be unique among lines that start with a number, and the fragment requires a number at the start: `^\+?\d.*vement speed$`. A **minimum** puts a digit pattern there: `^\+?[3-9]\d.*vement speed$` (30–99; the digits reach the stat's largest roll, so 150 life still matches "80+": a number matches as soon as its leading digits do). Item level: `level: (6[5-9]|[7-9]\d)`; a maximum required level is an exclusion `"!: level (4[1-9]|[5-9]\d)"` (items without a requirement stay lit). Values are per line: "fire res 30" counts a line of 30, not a total.
+
+- **Composition**: item classes in one OR group, base, rarity, sockets and item level each a group of their own (AND), stats in one OR group ("any of them", default) or one group each ("all", when the request says "all of", "each", "every", "both"). In the OR group fragments that need a leading number share it: `^\+?\d.*(o fire r|o cold r)`.
+- **Over 250**: the minimums go first (last stat first), then the last stats, then header groups; what was left out is in `dropped`.
+- **From the build**: the key mods (must-haves) of one slot (`slot`, as category or word) or of every slot, once each; a slot without key mods gives its first three wanted mods.
+- **From words**: the shorthand parser (`"boots 30 ms fire res life"`, `"rare ring ilvl 65"`, `"lvl 40 helmet"`), plus `"2 sockets"`, `"all of"` and `"my build"`. The skill asks the support model to rewrite a request the parser didn't fully get as English shorthand (other languages, loose wording) and keeps the better result.
+- **Clipboard**: Core writes it (macOS NSPasteboard, Windows `SetClipboardData`, Linux `wl-copy`/`xclip`/`xsel`) and marks that clipboard change as seen, so the PoE2 clipboard watcher never reads our own string. The skill copies; `POST /poe2/regex` doesn't (the client copies). Nothing is typed into the game: the user pastes (GGG: one action per key press).
+- Not supported: runes in sockets (their text differs per rune), stat totals across lines, item classes the vendor doesn't sell.
+
+### Immersive mode (vendor view)
+
+For players who don't want the trade UI: the Wingman searches by voice and the client shows only the best few listings in a game-like vendor window; a click on a tile travels to the seller's hideout (`POST /poe2/contact` with `hideout: true`).
+
+- `Poe2Settings.immersive` (default off, partial `PUT /poe2/settings` or the skill's `view` argument). While on, the Wingman's searches (`search_trade`, the facade's `search`/`refine` with `show`) use listing status `securable` (instant buyout) whatever `listing_status` says, and their results go to the vendor view (`poe2_vendor`) instead of the overlay (`poe2_search_results`). Searches from the overlay (`POST /poe2/search`) and the price check stay as they are. Switching it off closes the vendor view.
+- **Pages** of 5, in the search's order (best match by default): `POST /poe2/vendor/page` and the Wingman's "next five", "show me more", "previous", "back to the first ones", "page 3". More listings are fetched as a page needs them (the trade site hands out the first 100 ids). A refine with new criteria ("with cold and fire resistance") refines the vendor view's search and starts at page 0. "close" closes it (`poe2_vendor_close`); the user closes it with `DELETE /poe2/vendor`.
+- The vendor view's search is kept apart from the overlay's current search, so a search in the overlay doesn't change the vendor's pages. Not persisted.
+- **Prompt**: while the vendor view is open the skill's prompt carries its page instead of the overlay's results (same 1000-character cap, five listings, "numbers are the tiles' order on this page").
+
 ## Skill `path_of_exile_2`
 
-`auto_activate: false` until the user plays PoE2; 2–3 tools, short returns:
+`auto_activate: false` until the user plays PoE2; 3 tools, short returns:
 
-- `search_trade(request, refine=False)`: natural language or shorthand → spec (parser, the AI fills gaps) → search → the overlay opens with the results; returns a short summary (count, the search and its sort in words, first and cheapest result). With `refine=True` the request changes the search on screen (sorting, price cap, importance, stats added or removed); the docstring tells the model to refine when the user talks about the results on screen.
+- `search_trade(request, refine=False, view=None)`: natural language or shorthand → spec (parser, the AI fills gaps) → search → the overlay opens with the results (immersive mode: the vendor view with the best five); returns a short summary (count, the search and its sort in words, first and cheapest result; in the vendor view its five listings). With `refine=True` the request changes the search on screen (sorting, price cap, importance, stats added or removed; in the vendor view also pages and "close"); the docstring tells the model to refine when the user talks about the results on screen. `view="vendor"`/`"overlay"` switches immersive mode on/off for good ("switch to immersive mode"); the request may then be empty.
 - `check_item_price()`: the last item copied in game → similar listings → price range.
-- Later, with the data source settled: `lookup(name)` for items, uniques, gems, passives (or an MCP server).
+- `vendor_regex(request)`: words → vendor search string (see Phase 5), copied to the clipboard; the HUD shows it with "paste with Ctrl/⌘+V into the vendor search"; returns one line (length, what it finds, what was left out).
+- Later, with the data source settled: `lookup(name)` for items, uniques, gems, passives (or an MCP server). It would be a fourth tool: replace one or move it to an MCP server.
 
-HUD: live-search hits and trade whispers as messages; the current search as a pinned info panel.
+HUD: live-search hits and trade whispers as messages; the current search as a pinned info panel; the vendor search string.
 
-Prompt hook: while the overlay shows results, the skill's prompt carries the block above (`self.wingman.poe2.screen_context()`), after the tool list. A line in character about each purchase (see Phase 4).
+Prompt hook: while the overlay shows results or the vendor view is open, the skill's prompt carries the block above (`self.wingman.poe2.screen_context()`), after the tool list. A line in character about each purchase (see Phase 4).
 
 ## Client
 
