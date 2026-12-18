@@ -1,0 +1,496 @@
+{
+ "equipment": {
+  "mainHand": {
+   "set1": {
+    "commonItem": {
+     "slug": "tyrant-blade",
+     "isUnique": false,
+     "isImported": true,
+     "name": "Tyrant Blade",
+     "itemClassSlug": "two-hand-sword",
+     "modifiers": null,
+     "explicitDescriptions": null,
+     "prefixes": [
+      {
+       "mustHave": null,
+       "slug": "LocalAddedPhysicalDamageTwoHand7"
+      },
+      {
+       "mustHave": null,
+       "slug": "LocalIncreasedPhysicalDamagePercent1"
+      },
+      {
+       "mustHave": null,
+       "slug": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating1"
+      }
+     ],
+     "suffixes": [
+      {
+       "modifiers": null,
+       "mustHave": null,
+       "slug": "Dexterity5"
+      },
+      {
+       "modifiers": null,
+       "mustHave": null,
+       "slug": "LocalIncreasedAttackSpeed7"
+      },
+      {
+       "modifiers": null,
+       "mustHave": null,
+       "slug": "Strength8"
+      }
+     ],
+     "requirements": [
+      {
+       "name": "Level",
+       "value": "78"
+      },
+      {
+       "name": "Str",
+       "value": "102"
+      },
+      {
+       "name": "Dex",
+       "value": "73"
+      }
+     ],
+     "stats": [
+      {
+       "name": "Quality",
+       "value": "+20%"
+      },
+      {
+       "name": "Minimum Physical Damage",
+       "value": "338"
+      },
+      {
+       "name": "Maximum Physical Damage",
+       "value": "623"
+      },
+      {
+       "name": "Critical Hit Chance",
+       "value": "5.00%"
+      },
+      {
+       "name": "Attacks per Second",
+       "value": "1.48"
+      },
+      {
+       "name": "Item Level",
+       "value": "79"
+      }
+     ],
+     "poe2TradeRequest": {
+      "query": "{\"query\":{\"status\":{\"option\":\"securable\"},\"stats\":[{\"type\":\"and\",\"filters\":[{\"id\":\"explicit.stat_4080418644\",\"value\":{\"min\":31}},{\"id\":\"explicit.stat_3261801346\",\"value\":{\"min\":21}},{\"id\":\"explicit.stat_1509134228\",\"value\":{\"min\":55}},{\"id\":\"explicit.stat_691932474\",\"value\":{\"min\":16}},{\"id\":\"explicit.stat_210067635\",\"value\":{\"min\":23}},{\"id\":\"explicit.stat_1940865751\",\"value\":{\"min\":21}}]}],\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"weapon.twosword\"}}}}},\"sort\":{\"price\":\"asc\"}}",
+      "currentLeague": "Conquerors of Wraeclast"
+     }
+    },
+    "blocksOffHand": null,
+    "providedSkill": null,
+    "runes": [
+     {
+      "slug": "fenumus-rune-of-agony"
+     },
+     {
+      "slug": "saqawals-rune-of-the-sky"
+     }
+    ]
+   }
+  },
+  "helmet": {
+   "commonItem": {
+    "slug": "paragon-greathelm",
+    "isUnique": false,
+    "isImported": true,
+    "name": "Paragon Greathelm",
+    "itemClassSlug": "helmet",
+    "modifiers": null,
+    "explicitDescriptions": null,
+    "prefixes": [
+     {
+      "mustHave": null,
+      "slug": "IncreasedLife10"
+     },
+     {
+      "mustHave": null,
+      "slug": "IncreasedManaTwoHandWeapon2_"
+     },
+     {
+      "mustHave": null,
+      "slug": "IncreasedPhysicalDamageReductionRatingPercent4"
+     }
+    ],
+    "suffixes": [
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "ArmourAppliesToElementalDamage5"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "FireResist5"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "LightningResist5"
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "value": "75"
+     },
+     {
+      "name": "Str",
+      "value": "107"
+     }
+    ],
+    "stats": [
+     {
+      "name": "Quality",
+      "value": "+12%"
+     },
+     {
+      "name": "Armour",
+      "value": "524"
+     },
+     {
+      "name": "Item Level",
+      "value": "81"
+     }
+    ],
+    "poe2TradeRequest": {
+     "query": "{\"query\":{\"status\":{\"option\":\"securable\"},\"stats\":[{\"type\":\"and\",\"filters\":[{\"id\":\"explicit.stat_3299347043\",\"value\":{\"min\":160}},{\"id\":\"pseudo.pseudo_total_elemental_resistance\",\"value\":{\"min\":52}},{\"id\":\"explicit.stat_1050105434\",\"value\":{\"min\":29}},{\"id\":\"explicit.stat_3362812763\",\"value\":{\"min\":38}},{\"id\":\"explicit.stat_1062208444\",\"value\":{\"min\":27}}]}],\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"armour.helmet\"}}}}},\"sort\":{\"price\":\"asc\"}}",
+     "currentLeague": "Conquerors of Wraeclast"
+    }
+   },
+   "runes": [
+    {
+     "slug": "soul-core-of-tacati"
+    }
+   ]
+  },
+  "leftRing": {
+   "commonItem": {
+    "slug": "emerald-ring",
+    "isUnique": false,
+    "isImported": true,
+    "name": "Emerald Ring",
+    "itemClassSlug": "ring",
+    "modifiers": null,
+    "explicitDescriptions": null,
+    "prefixes": [
+     {
+      "mustHave": null,
+      "slug": "AddedPhysicalDamage7"
+     },
+     {
+      "mustHave": null,
+      "slug": "IncreasedLife8"
+     },
+     {
+      "mustHave": null,
+      "slug": "IncreasedManaTwoHandWeapon4"
+     }
+    ],
+    "suffixes": [
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "AllResistances5"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "FireResist6"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "ManaGainedFromEnemyDeath6"
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "value": "54"
+     }
+    ],
+    "stats": [
+     {
+      "name": "Item Level",
+      "value": "81"
+     }
+    ],
+    "poe2TradeRequest": {
+     "query": "{\"query\":{\"status\":{\"option\":\"securable\"},\"stats\":[{\"type\":\"and\",\"filters\":[{\"id\":\"pseudo.pseudo_total_all_elemental_resistances\",\"value\":{\"min\":15}},{\"id\":\"explicit.stat_3299347043\",\"value\":{\"min\":120}},{\"id\":\"explicit.stat_1368271171\",\"value\":{\"min\":21}},{\"id\":\"pseudo.pseudo_total_elemental_resistance\",\"value\":{\"min\":31}},{\"id\":\"explicit.stat_3032590688\",\"value\":{\"min\":7}},{\"id\":\"explicit.stat_1050105434\",\"value\":{\"min\":69}}]}],\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"accessory.ring\"}}}}},\"sort\":{\"price\":\"asc\"}}",
+     "currentLeague": "Conquerors of Wraeclast"
+    }
+   }
+  },
+  "rightRing": {
+   "commonItem": {
+    "slug": "sapphire-ring",
+    "isUnique": false,
+    "isImported": true,
+    "name": "Sapphire Ring",
+    "itemClassSlug": "ring",
+    "modifiers": null,
+    "explicitDescriptions": null,
+    "prefixes": [
+     {
+      "mustHave": null,
+      "slug": "AddedPhysicalDamage6"
+     },
+     {
+      "mustHave": null,
+      "slug": "IncreasedLife7"
+     },
+     {
+      "mustHave": null,
+      "slug": "LocalIncreasedAccuracy5"
+     }
+    ],
+    "suffixes": [
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "AllResistances5"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "ManaGainedFromEnemyDeath6"
+     },
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "Strength7"
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "value": "54"
+     }
+    ],
+    "stats": [
+     {
+      "name": "Item Level",
+      "value": "70"
+     }
+    ],
+    "poe2TradeRequest": {
+     "query": "{\"query\":{\"status\":{\"option\":\"securable\"},\"stats\":[{\"type\":\"and\",\"filters\":[{\"id\":\"pseudo.pseudo_total_all_elemental_resistances\",\"value\":{\"min\":15}},{\"id\":\"explicit.stat_3299347043\",\"value\":{\"min\":100}},{\"id\":\"explicit.stat_1368271171\",\"value\":{\"min\":21}},{\"id\":\"explicit.stat_3032590688\",\"value\":{\"min\":6}},{\"id\":\"explicit.stat_4080418644\",\"value\":{\"min\":28}},{\"id\":\"explicit.stat_691932474\",\"value\":{\"min\":124}}]}],\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"accessory.ring\"}}}}},\"sort\":{\"price\":\"asc\"}}",
+     "currentLeague": "Conquerors of Wraeclast"
+    }
+   }
+  },
+  "flask1": {
+   "commonItem": {
+    "slug": "ultimate-life-flask",
+    "isUnique": false,
+    "isImported": true,
+    "name": "Ultimate Life Flask",
+    "itemClassSlug": "lifeflask",
+    "modifiers": null,
+    "explicitDescriptions": null,
+    "prefixes": [
+     {
+      "mustHave": null,
+      "slug": "FlaskIncreasedRecoveryAmount6"
+     }
+    ],
+    "suffixes": [
+     {
+      "modifiers": null,
+      "mustHave": null,
+      "slug": "FlaskExtraCharges1"
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "value": "60"
+     }
+    ],
+    "stats": [
+     {
+      "name": "Quality",
+      "value": "+20%"
+     },
+     {
+      "name": "Recovers 1877 Life over 3 Seconds",
+      "value": "1877"
+     },
+     {
+      "name": "Consumes 10 of 92 Charges on use",
+      "value": "10"
+     },
+     {
+      "name": "Currently has 92 Charges",
+      "value": "92"
+     },
+     {
+      "name": "Item Level",
+      "value": "78"
+     }
+    ],
+    "poe2TradeRequest": {
+     "query": "{\"query\":{\"status\":{\"option\":\"securable\"},\"stats\":[{\"type\":\"and\",\"filters\":[{\"id\":\"explicit.stat_1366840608\",\"value\":{\"min\":23}},{\"id\":\"explicit.stat_700317374\",\"value\":{\"min\":66}}]}],\"filters\":{\"type_filters\":{\"filters\":{\"category\":{\"option\":\"flask.life\"}}}}},\"sort\":{\"price\":\"asc\"}}",
+     "currentLeague": "Conquerors of Wraeclast"
+    }
+   }
+  },
+  "offHand": null,
+  "charm4": null
+ },
+ "squireEquipment": null,
+ "skillGems": {
+  "gems": [
+   {
+    "activeSkill": {
+     "gemSlug": "sand-of-the-dunes",
+     "name": "Sand of the Dunes",
+     "level": null
+    },
+    "grantedByWeaponSet": null,
+    "subSkills": [
+     {
+      "gemSlug": "prolonged-duration-ii",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "magnified-area-ii",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "lightning-attunement",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "sandstorm",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "chaos-attunement",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     }
+    ],
+    "weaponSet": null
+   },
+   {
+    "activeSkill": {
+     "gemSlug": "bloodied-blade",
+     "name": "Bloodied Blade",
+     "level": null
+    },
+    "grantedByWeaponSet": null,
+    "subSkills": [
+     {
+      "gemSlug": "rapid-attacks-ii",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "rage-iii",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "cleaving-stance",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "vampirism",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     },
+     {
+      "gemSlug": "life-leech-iii",
+      "gemType": "SUPPORT",
+      "parentActiveSkillGemSlug": null
+     }
+    ],
+    "weaponSet": null
+   }
+  ]
+ },
+ "passiveTree": {
+  "mainTree": {
+   "selectedSlugs": [
+    "node-97",
+    "node-244",
+    "node-2455",
+    "node-2491",
+    "node-2847",
+    "node-3608",
+    "node-6596",
+    "node-6923",
+    "node-7094",
+    "node-7628"
+   ],
+   "priorityList": [
+    {
+     "slug": "node-3608",
+     "name": "Battle Dance",
+     "type": ""
+    },
+    {
+     "slug": "node-9020",
+     "name": "Giantslayer",
+     "type": ""
+    },
+    {
+     "slug": "node-25513",
+     "name": "Overwhelm",
+     "type": ""
+    }
+   ]
+  },
+  "ascendancyTree": {
+   "selectedSlugs": [
+    "node-1276",
+    "node-27144",
+    "node-30726"
+   ],
+   "priorityList": [
+    {
+     "slug": "node-30726",
+     "name": "Formative Years",
+     "type": ""
+    },
+    {
+     "slug": "node-34566",
+     "name": "Traditions of Combat",
+     "type": ""
+    }
+   ]
+  },
+  "set1Tree": {
+   "selectedSlugs": [
+    "node-151",
+    "node-1087",
+    "node-4624"
+   ]
+  },
+  "set2Tree": {
+   "selectedSlugs": null
+  }
+ },
+ "meta": {
+  "name": "Test Duelist",
+  "class": "Duelist",
+  "ascendancy": "Master at Arms",
+  "level": 91
+ }
+}

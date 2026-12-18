@@ -35,6 +35,7 @@ from api.enums import (
     WingmanInitializationErrorType,
     WingmanProTtsProvider,
     PerplexityModel,
+    Poe2BuildSource,
     Poe2ContactOutcome,
     Poe2Importance,
     Poe2SlotModKind,
@@ -2853,6 +2854,15 @@ class Poe2BuildMod(BaseModel):
     """Short name without numbers."""
     is_key: bool
     """The effective must-have flag."""
+    mod_id: Optional[str] = None
+    """The game's mod id with its tier, e.g. "IncreasedLife4" (Mobalytics,
+    Maxroll, Path of Building). None for mods read from text."""
+    kind: Optional[str] = None
+    """"prefix", "suffix", "implicit", "unique", "corrupted", "explicit"
+    (an affix of unknown kind) or "enchant". None for text imports, where
+    `tier` says it."""
+    high: Optional[float] = None
+    """Upper end of the roll range, when known."""
 
 
 class Poe2BuildItem(BaseModel):
@@ -2862,6 +2872,59 @@ class Poe2BuildItem(BaseModel):
     category: Optional[str] = None
     unique_name: Optional[str] = None
     mods: list[Poe2BuildMod]
+    slot: Optional[str] = None
+    """"weapon", "offhand", "weapon_swap", "offhand_swap", "helmet", "body",
+    "gloves", "boots", "amulet", "ring1", "ring2", "ring3", "belt",
+    "flask1", "flask2", "charm1".."charm3". None for text imports."""
+    base: Optional[str] = None
+    """Base type, e.g. "Solar Amulet"."""
+    rarity: Optional[str] = None
+    """"normal", "magic", "rare" or "unique", when the source says."""
+    item_level: Optional[int] = None
+    requirements: list[str] = Field(default_factory=list)
+    """As the source lists them: "Level 48", "Str 102"."""
+    trade_query: Optional[dict] = None
+    """A ready trade search body from the source (Mobalytics'
+    `poe2TradeRequest`), for /api/trade2/search as is."""
+
+
+class Poe2BuildSkill(BaseModel):
+    name: str
+    """The skill gem, e.g. "Earthshatter"."""
+    level: Optional[int] = None
+    supports: list[str] = Field(default_factory=list)
+    """Its support gems' names, in the guide's order."""
+    weapon_set: Optional[int] = None
+    """1 or 2 when the skill belongs to one weapon set."""
+
+
+class Poe2PassiveNode(BaseModel):
+    id: int
+    """GGG's node id, as in the official tree export."""
+    name: Optional[str] = None
+    """The node's name when the source has it (Mobalytics' priority list)."""
+
+
+class Poe2BuildPassives(BaseModel):
+    """The guide's passive tree, for the passive tree coach (phase 4)."""
+
+    allocated: list[int] = Field(default_factory=list)
+    """Node ids of the main tree. Maxroll and Path of Building: in the order
+    the guide takes them; Mobalytics: as the page lists them."""
+    priority: list[Poe2PassiveNode] = Field(default_factory=list)
+    """The order to take nodes in: Mobalytics' priority list (with names) or
+    Maxroll's allocation history (without)."""
+    ascendancy: list[Poe2PassiveNode] = Field(default_factory=list)
+    """Ascendancy nodes, in priority order when the source has one."""
+    weapon_sets: list[list[int]] = Field(default_factory=list)
+    """Nodes only for weapon set 1 and 2 (index 0 and 1)."""
+
+
+class Poe2BuildStage(BaseModel):
+    """One stage of a guide, e.g. "Early Maps" or "Endgame"."""
+
+    id: str
+    name: str
 
 
 class Poe2BuildProfile(BaseModel):
@@ -2871,6 +2934,20 @@ class Poe2BuildProfile(BaseModel):
     stats: list[str]
     """The guide's character totals as plain lines, e.g. "Life: 2985"."""
     fetched: float
+    # Phase 2 fields: defaults, so a build.json from before still loads.
+    source: Poe2BuildSource = Poe2BuildSource.TEXT
+    class_name: Optional[str] = None
+    """E.g. "Warrior"."""
+    ascendancy: Optional[str] = None
+    """E.g. "Titan"."""
+    level: Optional[int] = None
+    skills: list[Poe2BuildSkill] = Field(default_factory=list)
+    passives: Optional[Poe2BuildPassives] = None
+    stages: list[Poe2BuildStage] = Field(default_factory=list)
+    """The guide's stages (Maxroll profiles, Path of Building tree specs).
+    Empty when the source has only one."""
+    stage: Optional[str] = None
+    """The id of the stage this profile shows; `PUT /poe2/build/stage` picks another."""
 
 
 class Poe2BuildKeyRequest(BaseModel):
@@ -2882,7 +2959,28 @@ class Poe2BuildRequest(BaseModel):
     url: str
     title: str
     text: str
-    """The page's rendered text (document.body.innerText), tooltips open."""
+    """The page's rendered text (document.body.innerText), tooltips open.
+    The fallback when `data` is missing; Path of Building links in it
+    (pobb.in, pastebin) are imported instead when there are any."""
+    data: Optional[dict] = None
+    """Mobalytics: the `character.build` object of the page's
+    `window.__PRELOADED_STATE__` (keys `equipment`, `squireEquipment`,
+    `skillGems`, `passiveTree`), plus `meta` = {name, class, ascendancy,
+    level} when the page has them."""
+
+
+class Poe2BuildImportRequest(BaseModel):
+    source: str
+    """A Maxroll build guide or planner link, a pobb.in or pastebin link, or
+    a Path of Building export code."""
+    stage: Optional[str] = None
+    """The stage to show (id or name, e.g. "Endgame"). None: the guide's own
+    choice."""
+
+
+class Poe2BuildStageRequest(BaseModel):
+    stage: str
+    """A stage id or name from `Poe2BuildProfile.stages`."""
 
 
 class Poe2TradeWhisper(BaseModel):

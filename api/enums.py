@@ -430,6 +430,19 @@ class Poe2ContactOutcome(Enum):
     COPY = "copy"
 
 
+class Poe2BuildSource(Enum):
+    """Where a build profile came from."""
+
+    TEXT = "text"
+    """A guide's page text (the client's webview), the fallback parser."""
+    MOBALYTICS = "mobalytics"
+    """The page's own JSON (`character.build`), posted by the client."""
+    MAXROLL = "maxroll"
+    """A Maxroll planner, fetched by Core."""
+    POB = "pob"
+    """A Path of Building export code, pasted or fetched from pobb.in or pastebin."""
+
+
 # Pydantic models for enums
 class BaseEnumModel(BaseModel):
     class Config:
@@ -571,6 +584,10 @@ class Poe2ContactOutcomeEnumModel(BaseEnumModel):
     poe2_contact_outcome: Poe2ContactOutcome
 
 
+class Poe2BuildSourceEnumModel(BaseEnumModel):
+    poe2_build_source: Poe2BuildSource
+
+
 ENUM_TYPES = {
     "LogType": LogTypeEnumModel,
     "LogSource": LogSourceEnumModel,
@@ -603,6 +620,7 @@ ENUM_TYPES = {
     "Poe2Importance": Poe2ImportanceEnumModel,
     "Poe2SlotModKind": Poe2SlotModKindEnumModel,
     "Poe2ContactOutcome": Poe2ContactOutcomeEnumModel,
+    "Poe2BuildSource": Poe2BuildSourceEnumModel,
     # Add new enums here as key-value pairs
 }
 

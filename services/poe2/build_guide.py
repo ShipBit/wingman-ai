@@ -2,7 +2,9 @@
 
 The client opens the guide in a hidden webview (Mobalytics sits behind
 Cloudflare), lets the item tooltips render and posts the page's text. This
-module parses that text; it never fetches anything.
+module parses that text, the fallback; the page's JSON, Maxroll planners and
+Path of Building codes are read by services/poe2/build_sources.py into the
+same profile. Nothing here fetches anything.
 """
 
 from __future__ import annotations
@@ -17,15 +19,19 @@ from api.interface import (
     Poe2BuildCheck,
     Poe2BuildItem,
     Poe2BuildMod,
+    Poe2BuildPassives,
     Poe2BuildProfile,
+    Poe2BuildSkill,
+    Poe2BuildStage,
     Poe2SearchSpec,
     Poe2StatFilter,
 )
-from api.enums import Poe2Importance
+from api.enums import Poe2BuildSource, Poe2Importance
 from services.poe2.item_parser import CLASS_TO_CATEGORY, PSEUDO_FOR, ParsedItem, explicit_key
 from services.poe2.stat_index import plain, wants_local
 from services.poe2.trade_data import TradeData
 
+AFFIX_KINDS = {"prefix", "suffix", "explicit"}
 EXTRA_CLASSES = {"Life Flasks", "Mana Flasks", "Charms", "Jewels", "Relics", "Quivers"}
 _STOP_LINES = {"Skill Gems", "Passive Tree", "Remove Ads", "Jewels"}
 _STAT_HEADINGS = {"Defences", "Simulated survivability", "Recovery", "Character"}
@@ -55,9 +61,14 @@ class BuildMod:
     low: Optional[float] = None
     key: Optional[bool] = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    mod_id: Optional[str] = None
+    kind: Optional[str] = None
+    high: Optional[float] = None
 
     @property
     def is_affix(self) -> bool:
+        if self.kind is not None:
+            return self.kind in AFFIX_KINDS
         return self.tier is not None
 
     @property
@@ -103,6 +114,12 @@ class BuildItem:
     unique_name: Optional[str]
     mods: list[BuildMod]
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    slot: Optional[str] = None
+    base: Optional[str] = None
+    rarity: Optional[str] = None
+    item_level: Optional[int] = None
+    requirements: list[str] = field(default_factory=list)
+    trade_query: Optional[dict] = None
 
 
 @dataclass
@@ -112,6 +129,14 @@ class BuildProfile:
     items: list[BuildItem]
     stats: list[str] = field(default_factory=list)
     fetched: float = field(default_factory=time.time)
+    source: Poe2BuildSource = Poe2BuildSource.TEXT
+    class_name: Optional[str] = None
+    ascendancy: Optional[str] = None
+    level: Optional[int] = None
+    skills: list[Poe2BuildSkill] = field(default_factory=list)
+    passives: Optional[Poe2BuildPassives] = None
+    stages: list[Poe2BuildStage] = field(default_factory=list)
+    stage: Optional[str] = None
 
     def items_for(self, category: Optional[str]) -> list[BuildItem]:
         """All build items of a slot (two rings -> both), most specific first."""
@@ -162,6 +187,16 @@ class BuildProfile:
     def summary_for_ai(self) -> str:
         """Compact text for the model: character totals, then one line per slot."""
         lines = []
+        who = " ".join(x for x in (self.ascendancy or self.class_name, f"level {self.level}" if self.level else None) if x)
+        if who:
+            lines.append(f"Character: {who}")
+        if self.skills:
+            lines.append(
+                "Skills: "
+                + "; ".join(
+                    s.name + (f" ({', '.join(s.supports)})" if s.supports else "") for s in self.skills[:8]
+                )
+            )
         if self.stats:
             lines.append("Character totals: " + ", ".join(self.stats))
         for item in self.items:
@@ -181,6 +216,14 @@ class BuildProfile:
             title=self.title,
             stats=list(self.stats),
             fetched=self.fetched,
+            source=self.source,
+            class_name=self.class_name,
+            ascendancy=self.ascendancy,
+            level=self.level,
+            skills=list(self.skills),
+            passives=self.passives,
+            stages=list(self.stages),
+            stage=self.stage,
             items=[
                 Poe2BuildItem(
                     id=i.id,
@@ -199,9 +242,18 @@ class BuildProfile:
                             key=m.key,
                             name=m.name,
                             is_key=m.is_key(i.category),
+                            mod_id=m.mod_id,
+                            kind=m.kind,
+                            high=m.high,
                         )
                         for m in i.mods
                     ],
+                    slot=i.slot,
+                    base=i.base,
+                    rarity=i.rarity,
+                    item_level=i.item_level,
+                    requirements=list(i.requirements),
+                    trade_query=i.trade_query,
                 )
                 for i in self.items
             ],
@@ -214,6 +266,14 @@ class BuildProfile:
             title=p.title,
             stats=list(p.stats),
             fetched=p.fetched,
+            source=p.source,
+            class_name=p.class_name,
+            ascendancy=p.ascendancy,
+            level=p.level,
+            skills=list(p.skills),
+            passives=p.passives,
+            stages=list(p.stages),
+            stage=p.stage,
             items=[
                 BuildItem(
                     id=i.id,
@@ -230,9 +290,18 @@ class BuildProfile:
                             stat_text=m.stat_text,
                             low=m.low,
                             key=m.key,
+                            mod_id=m.mod_id,
+                            kind=m.kind,
+                            high=m.high,
                         )
                         for m in i.mods
                     ],
+                    slot=i.slot,
+                    base=i.base,
+                    rarity=i.rarity,
+                    item_level=i.item_level,
+                    requirements=list(i.requirements),
+                    trade_query=i.trade_query,
                 )
                 for i in p.items
             ],
@@ -343,20 +412,28 @@ def mod_from_line(raw: str, data: TradeData, prefer_local: bool) -> BuildMod:
 
     flat = _ROLL_RANGE.sub(low_end, line)
     group = "implicit" if tier is None else "explicit"
-    stat_id: Optional[str] = None
-    stat_text: Optional[str] = None
+    stat_id, stat_text, values = match_line(flat, data, prefer_local, group, affix=tier is not None)
+    if not lows:
+        lows = values
+    low = sum(lows) / len(lows) if lows else None
+    return BuildMod(display=line, tier=tier, stat_id=stat_id, stat_text=stat_text, low=low)
+
+
+def match_line(
+    flat: str, data: TradeData, prefer_local: bool, group: str, affix: bool
+) -> tuple[Optional[str], Optional[str], list[float]]:
+    """The trade stat of a mod line with numbers ("+52 to maximum Life"):
+    its id, its plain wording and the numbers. Affixes use the pseudo totals
+    (life, resistances, attributes) like the trade site's own pseudo mode."""
     match = data.stat_index.match(flat, group, prefer_local) or data.stat_index.match(
         flat, "explicit", prefer_local
     )
-    if match:
-        sid = PSEUDO_FOR.get(explicit_key(match.stat.id), match.stat.id) if tier else match.stat.id
-        stat_id = sid
-        entry = data.stat(sid)
-        stat_text = plain(entry.text) if entry else plain(match.stat.text)
-        if not lows:
-            lows = list(match.values)
-    low = sum(lows) / len(lows) if lows else None
-    return BuildMod(display=line, tier=tier, stat_id=stat_id, stat_text=stat_text, low=low)
+    if not match:
+        return None, None, []
+    sid = PSEUDO_FOR.get(explicit_key(match.stat.id), match.stat.id) if affix else match.stat.id
+    entry = data.stat(sid)
+    stat_text = plain(entry.text) if entry else plain(match.stat.text)
+    return sid, stat_text, list(match.values)
 
 
 # --- build -> search ----------------------------------------------------------------

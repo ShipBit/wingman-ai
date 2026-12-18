@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build level="88" className="Warrior" ascendClassName="Titan" targetVersion="0_1" mainSocketGroup="1"/>
+	<Tree activeSpec="2">
+		<Spec title="Leveling" treeVersion="0_3" ascendClassId="1" classId="1" nodes="38646,23570,41031"/>
+		<Spec title="Endgame" treeVersion="0_3" ascendClassId="1" classId="1" nodes="38646,23570,41031,54232,7721,16168"/>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" slot="Weapon 1" mainActiveSkill="1">
+				<Gem nameSpec="Earthshatter" gemId="Metadata/Items/Gems/SkillGemEarthshatter" level="20" quality="0" enabled="true"/>
+				<Gem nameSpec="Heavy Swing" gemId="Metadata/Items/Gems/SupportGemHeavySwing" level="1" quality="0" enabled="true"/>
+			</Skill>
+			<Skill enabled="false">
+				<Gem nameSpec="Sunder" gemId="Metadata/Items/Gems/SkillGemSunder" level="20" enabled="true"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">
+Rarity: RARE
+Test Grasp
+Massive Mitts
+Unique ID: 0000
+Item Level: 81
+LevelReq: 75
+Implicits: 0
+Prefix: {range:0.5}IncreasedLife9
+Suffix: {range:1}ColdResist6
+Suffix: None
+{range:0.5}+(140-159) to maximum Life
+{range:1}+(36-40)% to Cold Resistance
+12% increased Attack Speed
+		</Item>
+		<Item id="2">
+Rarity: RARE
+Test Loop
+Prismatic Ring
+Item Level: 74
+Implicits: 1
+{tags:resistance}+10% to all Elemental Resistances
++102 to maximum Life
+{crafted}+33% to Lightning Resistance
+		</Item>
+		<Item id="3">
+Rarity: UNIQUE
+Redblade Banner
+Heraldric Tower Shield
+Implicits: 0
+29% increased Block chance
++21 to Strength
+		</Item>
+		<ItemSet id="1">
+			<Slot name="Gloves" itemId="1"/>
+			<Slot name="Ring 1" itemId="2"/>
+			<Slot name="Weapon 2" itemId="3"/>
+			<Slot name="Ring 2" itemId="0"/>
+		</ItemSet>
+	</Items>
+</PathOfBuilding2>

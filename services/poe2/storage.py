@@ -7,6 +7,7 @@ this one feature, and a file of its own needs no config migration.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from typing import Optional
@@ -104,6 +105,22 @@ class Storage:
                     pass
                 return
             self._write("build.json", build.model_dump_json(indent=2).encode())
+
+    def build_source(self) -> Optional[dict]:
+        """What a build was imported from (a Maxroll planner, a Path of
+        Building code), kept to switch stages without fetching again."""
+        with self._lock:
+            return self._load("build-source.json", json.loads)
+
+    def save_build_source(self, source: Optional[dict]) -> None:
+        with self._lock:
+            if source is None:
+                try:
+                    os.remove(self._path("build-source.json"))
+                except OSError:
+                    pass
+                return
+            self._write("build-source.json", json.dumps(source).encode())
 
     @property
     def trade_data_dir(self) -> str:

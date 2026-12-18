@@ -57,7 +57,7 @@ from api.interface import (
 )
 from services.event_subscribers import Subscriber
 from services.file import get_poe2_dir
-from services.poe2 import build_guide, item_parser, trade_data
+from services.poe2 import build_guide, build_import, build_sources, game_data, item_parser, trade_data
 from services.poe2.client_log import ClientLogWatcher, LogEvent, is_trade_request
 from services.poe2.clipboard_watcher import ClipboardWatcher
 from services.poe2.currency_rates import CurrencyRates
@@ -149,6 +149,8 @@ class Poe2Service:
 
     def _init(self, storage: Storage, transport=None, clipboard_backend=None) -> None:
         self.storage = storage
+        self._http_transport = transport
+        """Tests pass an httpx.MockTransport for build imports too."""
         self.send: Optional[Callable[[WebSocketCommandModel], None]] = None
         """Set by WingmanCore: hands a command to the client (any thread)."""
         self._lock = threading.Lock()
@@ -784,17 +786,71 @@ class Poe2Service:
         return build.to_api() if build else None
 
     async def load_build(self, request: Poe2BuildRequest) -> Poe2BuildProfile:
+        """A guide the client loaded: Mobalytics' page JSON when it sent one,
+        else the Path of Building links in the page's text (Icy Veins), else
+        the text itself."""
         data = await self.ensure_data()
+        if request.data is not None:
+            game = await asyncio.to_thread(game_data.bundled)
+            build = await asyncio.to_thread(
+                build_sources.parse_mobalytics, request.data, data, game, request.url, request.title
+            )
+            return self._keep_build(build, None)
+        for link in build_import.pob_links(request.text)[:3]:
+            try:
+                return await self.import_build(link, title=request.title, url=request.url)
+            except (build_import.FetchFailed, build_sources.NotABuild) as error:
+                _log(f"Path of Building link {link} not imported: {error}")
         items = build_guide.parse(request.text, data)
         if not items:
             raise NotFound("No gear found on that page. Mobalytics character pages work; other sites may not yet.")
         build = build_guide.BuildProfile(
             url=request.url, title=request.title, items=items, stats=build_guide.parse_stats(request.text)
         )
+        return self._keep_build(build, None)
+
+    async def import_build(
+        self, source: str, stage: Optional[str] = None, title: str = "", url: Optional[str] = None
+    ) -> Poe2BuildProfile:
+        """A Maxroll guide or planner, a pobb.in or pastebin link or a Path of
+        Building code: Core fetches it itself (docs/poe2.md, Build guides)."""
+        found = build_import.classify(source)
+        data = await self.ensure_data()
+        if found.kind in ("maxroll", "maxroll_guide"):
+            payload = await build_import.maxroll_planner(found, self._http_transport)
+            stored = {"kind": "maxroll", "payload": payload, "url": url or found.url, "title": title}
+        else:
+            code = await build_import.pob_code(found, self._http_transport)
+            stored = {"kind": "pob", "payload": code, "url": url or found.url, "title": title}
+        build = await self._parse_source(stored, data, stage)
+        return self._keep_build(build, stored)
+
+    async def set_build_stage(self, stage: str) -> Poe2BuildProfile:
+        """Another stage of the imported guide (e.g. "Endgame"), from the copy
+        kept at import: no new fetch."""
+        stored = self.storage.build_source()
+        if not stored or self._build is None:
+            raise NotFound("The loaded build has no stages.")
+        data = await self.ensure_data()
+        build = await self._parse_source(stored, data, stage)
+        return self._keep_build(build, stored)
+
+    async def _parse_source(self, stored: dict, data, stage: Optional[str]) -> build_guide.BuildProfile:
+        game = await asyncio.to_thread(game_data.bundled)
+        if stored["kind"] == "maxroll":
+            return await asyncio.to_thread(
+                build_sources.parse_maxroll, stored["payload"], data, game, stored["url"], stage
+            )
+        return await asyncio.to_thread(
+            build_sources.parse_pob, stored["payload"], data, game, stored["url"], stored.get("title") or "", stage
+        )
+
+    def _keep_build(self, build: build_guide.BuildProfile, source: Optional[dict]) -> Poe2BuildProfile:
         self._build = build
         api = build.to_api()
         self.storage.save_build(api)
-        _log(f"Build loaded: {len(items)} items.")
+        self.storage.save_build_source(source)
+        _log(f"Build loaded ({build.source.value}): {len(build.items)} items.")
         return api
 
     def set_build_key(self, item_id: str, mod_id: str, key: bool) -> Poe2BuildProfile:
@@ -808,6 +864,7 @@ class Poe2Service:
     def clear_build(self) -> None:
         self._build = None
         self.storage.save_build(None)
+        self.storage.save_build_source(None)
 
     def build_summary(self) -> Optional[str]:
         build = self._build

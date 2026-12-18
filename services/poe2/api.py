@@ -2,8 +2,9 @@
 
 The operation ids are the function names here; the client generates its API
 from them. Errors: 404 for things that are gone or not an item, 409 when a
-newer search replaced this one, 429 when the trade site's limit blocks, 503
-while the trade data cannot be loaded, 502 for other trade site answers.
+newer search replaced this one, 422 for a build source Core can't import,
+429 when the trade site's limit blocks, 503 while the trade data cannot be
+loaded, 502 for other trade site answers and builds that could not be fetched.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ from typing import Callable, Optional
 from fastapi import APIRouter, HTTPException
 
 from api.interface import (
+    Poe2BuildImportRequest,
     Poe2BuildKeyRequest,
     Poe2BuildProfile,
     Poe2BuildRequest,
+    Poe2BuildStageRequest,
     Poe2ContactRequest,
     Poe2ContactResult,
     Poe2ItemResult,
@@ -40,6 +43,8 @@ from api.interface import (
     Poe2TextRequest,
     Poe2TradeWhisper,
 )
+from services.poe2.build_import import FetchFailed, UnsupportedSource
+from services.poe2.build_sources import NotABuild
 from services.poe2.rate_limiter import Superseded
 from services.poe2.service import NotFound, NotReady, Poe2Service
 from services.poe2.trade_client import RateLimited, TradeError
@@ -56,6 +61,10 @@ def _http_error(error: Exception) -> HTTPException:
         return HTTPException(
             status_code=429, detail=str(error), headers={"Retry-After": str(int(error.seconds + 0.999))}
         )
+    if isinstance(error, (UnsupportedSource, NotABuild)):
+        return HTTPException(status_code=422, detail=str(error))
+    if isinstance(error, FetchFailed):
+        return HTTPException(status_code=502, detail=str(error))
     if isinstance(error, NotReady):
         return HTTPException(status_code=503, detail=str(error))
     if isinstance(error, TradeError):
@@ -67,7 +76,7 @@ def _http_error(error: Exception) -> HTTPException:
 async def _call(coro):
     try:
         return await coro
-    except (NotFound, Superseded, NotReady, TradeError) as error:
+    except (NotFound, Superseded, NotReady, TradeError, UnsupportedSource, NotABuild, FetchFailed) as error:
         raise _http_error(error) from error
 
 
@@ -182,6 +191,14 @@ def create_router(service: Callable[[], Poe2Service] = Poe2Service) -> APIRouter
     @router.post("/build", response_model=Poe2BuildProfile)
     async def post_poe2_build(request: Poe2BuildRequest) -> Poe2BuildProfile:
         return await _call(service().load_build(request))
+
+    @router.post("/build/import", response_model=Poe2BuildProfile)
+    async def post_poe2_build_import(request: Poe2BuildImportRequest) -> Poe2BuildProfile:
+        return await _call(service().import_build(request.source, request.stage))
+
+    @router.put("/build/stage", response_model=Poe2BuildProfile)
+    async def put_poe2_build_stage(request: Poe2BuildStageRequest) -> Poe2BuildProfile:
+        return await _call(service().set_build_stage(request.stage))
 
     @router.put("/build/{item_id}/mods/{mod_id}/key", response_model=Poe2BuildProfile)
     async def put_poe2_build_key(
