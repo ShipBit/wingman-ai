@@ -295,7 +295,7 @@ class WingmanContext:
         from services.action_origin import player_action
         return player_action(authorized)
 
-    async def propose_action(self, command_or_action, question: str) -> bool:
+    async def propose_action(self, command_or_action, question: str = "") -> bool:
         """Offer a named command or StarCitizenAction for the player to confirm."""
         return await self.__wingman.propose_action(command_or_action, question, self.__skill_name or "")
 

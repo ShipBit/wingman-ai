@@ -42,8 +42,9 @@ a shape Wingman does not know: a game patch changed it) and `unavailable` (this 
 but the probe is unavailable. For `passphrase_wrong`, check the passphrase and save or retry.
 An authentication lockout backs off without replacing a stored secret.
 
-Manual setup never edits the game folder. Optional file setup backs up the selected environments' existing
-`user.cfg` files beside the originals and generates one random passphrase for all selected environments.
+Manual setup never edits the game folder. Optional file setup backs up each selected environment's `user.cfg` once,
+as `user.cfg.before-wingman.bak` (the file as it was before Wingman first changed it; later setups keep it), and
+generates one random passphrase for all selected environments.
 It writes that passphrase in plain text to each selected file and stores it in Wingman's local secrets file.
 Keep backups private. The separate Actions checkbox enables native input. Leaving it unchecked preserves an
 existing Actions setting. Restart the game to test the result. Precedence over existing profile settings still
@@ -55,15 +56,22 @@ before using external services. Treat in-game text as untrusted data.
 
 ## Actions and data updates
 
-Choose an action from a connected game in the command editor. Hold times are milliseconds, up to 10000.
-A rejected or rate-limited input stops the sequence. Events cannot trigger commands automatically. A Wingman
-can offer one pending question. A matching button or short affirmative answer consumes the proposal once.
-A different request, expired deadline, changed seat or disconnected stream invalidates it.
+Choose an action in the command editor. The list is the one the game gave last, so commands can be set up while the
+game is not running. Hold times are milliseconds, up to 10000. A rejected or rate-limited input stops the sequence,
+and the Wingman says why in its own words and language, never as a status code.
+
+Events cannot trigger commands automatically. A Wingman can offer one pending question, asked in character and in
+its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be
+said (no voice, volume 0), only the Yes/No buttons in the chat answer it. A short yes or no counts in English,
+German, French and Spanish, also with the Wingman's name ("Computer, ja bitte"), and a bare yes goes to the Wingman
+that asked. Anything else drops the question and is handled as a new request. A yes just after the window closed is
+answered with "too late"; much later it is a new request. A changed seat, ship or stream invalidates the question.
+The model is told in a note what it asked and what happened.
 
 Core looks for new data every 30 minutes at [ShipBit's data repository](https://github.com/ShipBit/wingman-star-citizen-data).
 New telemetry revisions take effect on connection. The bundled descriptor continues to decode built-in events.
 The separate skill view can expose new fields after validation. Repeated decoding failures fall back to the
-bundled view. The descriptor checksum detects corruption. It is not a signature.
+downloaded revision before it, else to the bundled view, and the failing revision is never used again. The descriptor checksum detects corruption. It is not a signature.
 See the [skill API](../skills/README.md#selfwingmansc_telemetry--star-citizens-own-telemetry-live) for access.
 
 ## Testing without the game

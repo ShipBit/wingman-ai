@@ -70,6 +70,7 @@ from services.token_utils import count_tokens
 from services.conversation_condenser import ConversationCondenser
 from services.context_builder import ContextBuilder
 from services.action_confirmation import Confirmation
+from services import action_speech
 from services.action_origin import player_action
 from services.sc_telemetry.service import ScTelemetryService
 from services.command_executor import ActionFailure, CommandExecutor
@@ -212,6 +213,7 @@ class Wingman:
             on_add_forced_commands=self.conversation.add_forced_assistant_command_calls,
             on_execute_skill_action=self.execute_skill_command_action,
             propose=self.propose_action,
+            on_refused=lambda label, status: action_speech.refused(self, label, status),
         )
 
         # --- Metrics service ---
@@ -264,6 +266,9 @@ class Wingman:
         # off neither speaks nor writes to memory.
         self._unloaded = False
         self._confirmation = Confirmation()
+        self._notes: list[str] = []
+        self._questions: dict[str, str] = {}
+        """Notes about the Wingman's own questions for the model, added before the next user message."""
 
         # --- Image generation (lazy) ---
         self._image_subscription = None
@@ -585,21 +590,30 @@ class Wingman:
 
     # ──────────────────────────── The main processing loop ──────────────────────── #
 
-    async def propose_action(self, action, question: str, origin: str = "") -> bool:
-        """Offer a specific action. A newer event can never displace a spoken question."""
+    async def propose_action(self, action, question: str = "", origin: str = "") -> bool:
+        """Offer a specific action. A newer event can never displace a spoken question.
+
+        The answer window opens only once the question has been said to the end. When it could not be said (no
+        voice, volume 0, the speakers stayed busy), only the button in the chat answers it."""
         from wingmen.facade import SkillHud
 
         if isinstance(action, str):
             action = self.command_executor.get_command(action)
         if self._unloaded or not isinstance(action, (CommandConfig, StarCitizenAction)):
             return False
-        proposal = self._confirmation.reserve(question, action, ScTelemetryService().target(), origin)
+        proposal = self._confirmation.reserve(question or "", action, ScTelemetryService().target(), origin)
         if not proposal:
             return False
         try:
-            await self.play_to_user(question, priority=SpeechPriority.EVENT)
+            if not question:
+                label = action.name if isinstance(action, CommandConfig) else action.action_name.replace("_", " ")
+                description = action.description if isinstance(action, CommandConfig) else ""
+                question = await action_speech.question(self, label, description or "")
+            spoken = await self.play_to_user(question, priority=SpeechPriority.EVENT)
+            if spoken:
+                spoken = await self._until_said()
             seconds = self.settings.sc_telemetry.confirmation_seconds
-            if not self._confirmation.open(proposal, seconds):
+            if not self._confirmation.open(proposal, seconds, voice=spoken):
                 return False
             await printr.print_async(
                 question, color=LogType.POSITIVE, source=LogSource.WINGMAN,
@@ -608,30 +622,92 @@ class Wingman:
                     "expires": int((time.time() + seconds) * 1000)}},
             )
             await SkillHud(self).show_message(self.name, question, duration=seconds)
+            self._questions = {proposal.id: question}
             return True
         except BaseException:
             self._confirmation.cancel(proposal)
             raise
 
-    async def answer_action(self, **answer) -> bool:
-        result = self._confirmation.consume(ScTelemetryService().target(), **answer)
-        if not result or self._unloaded:
-            return False
-        proposal, approved = result
-        if approved is None:
-            return True  # A stale answer cannot become a new player command.
-        response = "OK."
-        if approved:
-            with player_action():
-                if isinstance(proposal.action, CommandConfig):
-                    spoken, status = await self.command_executor.execute_command(proposal.action)
-                    response = spoken or ("OK." if not isinstance(status, ActionFailure) else status)
-                else:
-                    response = await ScTelemetryService().trigger(proposal.action.action_name, proposal.action.hold_ms)
-        await printr.print_async(response, color=LogType.POSITIVE, source=LogSource.WINGMAN,
-                                 source_name=self.name, wingman_name=self.name)
-        await self.play_to_user(response)
+    async def _until_said(self) -> bool:
+        """Wait until the speakers are quiet again. False when they never were within the wait: the question may
+        still be playing, so speech cannot be taken as an answer to it."""
+        deadline = time.monotonic() + EVENT_WAIT_S
+        while self.audio_player.is_playing:
+            if self._unloaded or time.monotonic() > deadline:
+                return False
+            await asyncio.sleep(0.05)
         return True
+
+    @property
+    def awaiting_answer(self) -> bool:
+        """A spoken yes or no would answer this Wingman's open question right now."""
+        return self._confirmation.listening
+
+    def claim_answer(self, **answer):
+        """Take the open proposal if this input answers it, under the proposal's lock. None when it does not."""
+        if self._unloaded:
+            return None
+        return self._confirmation.consume(ScTelemetryService().target(), name=self.name, **answer)
+
+    async def answer_action(self, **answer) -> bool:
+        """Answer the open proposal with what the player said. True when the input was used up by it."""
+        claimed = self.claim_answer(**answer)
+        if not claimed:
+            return False
+        return await self.finish_answer(claimed)
+
+    async def finish_answer(self, claimed) -> bool:
+        """Run or drop a claimed proposal, tell the player, and leave a note for the model. True when the input
+        was used up by the proposal; False when it is a new request to process normally."""
+        from services.action_confirmation import EARLY, LATE, STALE, UNCLEAR
+
+        proposal, outcome = claimed
+        label = proposal.action.name if isinstance(proposal.action, CommandConfig) else proposal.action.action_name
+        asked = self._questions.pop(proposal.id, None) or proposal.question or label
+        if outcome == EARLY:
+            return True
+        if outcome == UNCLEAR:
+            self._notes.append(f'You had asked: "{asked}" The player answered something else, so it did not run.')
+            return False
+        if outcome in (LATE, STALE):
+            line = await action_speech.refused(self, label, outcome)
+            self._notes.append(f'You had asked: "{asked}" The answer came too late or the situation changed, so it did not run.')
+            await printr.print_async(line, color=LogType.POSITIVE, source=LogSource.WINGMAN,
+                                     source_name=self.name, wingman_name=self.name)
+            await self.play_to_user(line)
+            return True
+        if not outcome:
+            self._notes.append(f'You had asked: "{asked}" The player said no, so it did not run.')
+            await printr.print_async(f"{label}: ✗", color=LogType.INFO, source=LogSource.WINGMAN,
+                                     source_name=self.name, wingman_name=self.name)
+            return True
+        line = ""
+        with player_action():
+            if isinstance(proposal.action, CommandConfig):
+                spoken, status = await self.command_executor.execute_command(proposal.action)
+                failed = isinstance(status, ActionFailure)
+                line = spoken or ""
+                result = str(status) if failed else "it ran"
+            else:
+                status = await ScTelemetryService().trigger(proposal.action.action_name, proposal.action.hold_ms)
+                failed = status != "OK"
+                if failed:
+                    line = await action_speech.refused(self, label, status)
+                result = action_speech.reason_for(status) if failed else "it ran"
+        self._notes.append(f'You had asked: "{asked}" The player said yes; {result}.')
+        await printr.print_async(line or f"{label}: {'✗' if failed else '✓'}", color=LogType.POSITIVE,
+                                 source=LogSource.WINGMAN, source_name=self.name, wingman_name=self.name)
+        if line:
+            await self.play_to_user(line)
+        return True
+
+    def _flush_notes(self) -> None:
+        """What happened to the Wingman's own questions goes into the history right before the next user message,
+        as notes: the model then knows what it asked and what ran."""
+        from services.conversation_manager import NOTE_PREFIX
+
+        while self._notes:
+            self.conversation.messages.append({"role": "user", "content": f"{NOTE_PREFIX}{self._notes.pop(0)}]"})
 
     async def process(
         self,
@@ -686,6 +762,7 @@ class Wingman:
 
                 if await self.answer_action(answer=transcript, voice=heard_at is not None, heard_at=heard_at):
                     return
+                self._flush_notes()
                 benchmark_llm = Benchmark(label="Command/AI Processing")
                 answered = False
                 try:
@@ -1572,8 +1649,14 @@ class Wingman:
         return self.command_executor.get_command(command_name)
 
     async def execute_action(self, command: CommandConfig):
-        """Backward-compat: delegate to command_executor."""
-        await self.command_executor.execute_action(command)
+        """Backward-compat: delegate to command_executor. Like before 3.3, it never raises: a command refused by the
+        action guard (no player input behind it, services/action_origin.py) is logged and skipped."""
+        from services.command_executor import ActionRejected
+
+        try:
+            await self.command_executor.execute_action(command)
+        except ActionRejected as error:
+            await printr.print_async(f"{command.name}: {error}", color=LogType.WARNING)
 
     # ───────────────── Threading ─────────────────────────────── #
 

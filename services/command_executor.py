@@ -83,7 +83,12 @@ class ActionFailure(str):
 
 
 class ActionRejected(Exception):
-    """End the action sequence without reporting success."""
+    """End the action sequence without reporting success. `status` says why: a game status
+    (TriggerGameActionStatus or gRPC), PLAYER_REQUIRED, or PROPOSED when the player was asked instead."""
+
+    def __init__(self, message: str, status: str = ""):
+        super().__init__(message)
+        self.status = status
 
 
 class CommandExecutor:
@@ -98,12 +103,14 @@ class CommandExecutor:
         on_add_forced_commands=None,  # async callable: add_forced_assistant_command_calls
         on_execute_skill_action=None,  # async (skill_name, function_name, parameters) -> (func_resp, instant_resp)
         propose=None,
+        on_refused=None,  # async (label, status) -> the line that says why it did not run
     ):
         self.config = config
         self.audio_library = audio_library
         self.wingman_name = wingman_name
         self.on_reset_history = on_reset_history
         self.propose = propose
+        self.on_refused = on_refused
         self.on_add_forced_commands = on_add_forced_commands
         self.on_execute_skill_action = on_execute_skill_action
 
@@ -246,7 +253,16 @@ class CommandExecutor:
             return instant_response, function_response
         except ActionRejected as error:
             await printr.print_async(str(error), color=LogType.WARNING)
-            return str(error), ActionFailure(str(error))
+            from services.action_speech import reason_for
+
+            if error.status == "PROPOSED":
+                return None, ActionFailure("The player was asked to confirm it.")
+            # Never a raw status in the speakers: a model call words it (instant_response stays empty), and on
+            # instant activation, where no model answers, the Wingman says it in character.
+            spoken = None
+            if is_instant and self.on_refused and error.status:
+                spoken = await self.on_refused(command.name, error.status)
+            return spoken, ActionFailure(f"It did not run: {reason_for(error.status) if error.status else error}.")
         except Exception as e:
             await printr.print_async(
                 f"Error executing command '{command.name}' for Wingman '{self.wingman_name}': {str(e)}",
@@ -341,9 +357,9 @@ class CommandExecutor:
             any(value is not None for value in (a.keyboard, a.mouse, a.write, a.joystick, a.sc_action, a.skill_action))
             for a in command.actions
         ):
-            if self.propose and await self.propose(command, f"{command.name}?"):
-                raise ActionRejected("Waiting for player confirmation.")
-            raise ActionRejected("This command needs a deliberate player request.")
+            if self.propose and await self.propose(command):
+                raise ActionRejected("Waiting for player confirmation.", "PROPOSED")
+            raise ActionRejected("This command needs a deliberate player request.", "PLAYER_REQUIRED")
         collected: list[tuple[str, str]] = []
 
         def contains_numpad_key(hotkey: str) -> bool:
@@ -357,7 +373,7 @@ class CommandExecutor:
                 from services.sc_telemetry.service import ScTelemetryService
                 result = await ScTelemetryService().trigger(action.sc_action.action_name, action.sc_action.hold_ms)
                 if result != "OK":
-                    raise ActionRejected(f"Star Citizen: {result}")
+                    raise ActionRejected(f"Star Citizen refused {action.sc_action.action_name}: {result}", result)
             if action.keyboard and _plays_by_strokes(action.keyboard):
                 _play_strokes(action.keyboard)
             elif action.keyboard:

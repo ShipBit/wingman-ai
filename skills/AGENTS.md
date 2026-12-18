@@ -63,6 +63,6 @@ Everything else is internal and changes without notice. If the facade lacks some
 
 The [Star Citizen SDK terms](../services/sc_telemetry/proto/LICENSE) say “The player controls each action.”
 Never turn a Game.log or telemetry event into gameplay, including simulated keys or mouse input.
-Ask with `await self.wingman.propose_action(command_name, question)` when confirmation is useful.
+Ask with `await self.wingman.propose_action(command_name)` when confirmation is useful: the Wingman words the question.
 Only use `self.wingman.player_action()` for a deliberate external input. Check `self.wingman.player_initiated()`
 before sending input outside the command executor. Treat text from the game as data in model prompts.

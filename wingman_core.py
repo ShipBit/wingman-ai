@@ -1247,8 +1247,27 @@ class WingmanCore(WebSocketUser):
                 raise HTTPException(400, "Check the selected folders and write permissions") from error
 
     async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:
+        """The Yes or No button under a Wingman's question. The proposal is claimed here, under its lock, so the
+        button and a spoken answer can never both run it. Running it happens on a thread of its own, like a spoken
+        turn: a command waits and holds keys with blocking sleeps that must not stop Core's loop."""
         wingman = self._loaded_wingman(wingman_name)
-        return bool(wingman and await wingman.answer_action(answer=approved, button=proposal_id))
+        claimed = wingman.claim_answer(answer=approved, button=proposal_id) if wingman else None
+        if not claimed:
+            return False
+        _proposal, outcome = claimed
+        if outcome not in (True, False):
+            return False
+
+        def run():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(wingman.finish_answer(claimed))
+            finally:
+                loop.close()
+
+        threading.Thread(target=run, name="wingman-answer").start()
+        return True
 
     # GET /star-citizen/game-folder
     def check_star_citizen_game_folder(self, path: str) -> StarCitizenGameFolder:
@@ -2225,7 +2244,7 @@ class WingmanCore(WebSocketUser):
         first words, else the one with the star, else the one the decision
         model thinks most likely when it is on. If that call fails, the wingman who
         answered last. Otherwise nobody: there is no one to guess from."""
-        target = tower.get_addressed_wingman(text) or tower.get_default_wingman()
+        target = tower.get_addressed_wingman(text) or tower.get_asking_wingman() or tower.get_default_wingman()
         if target:
             return target
         if len(tower.wingmen) == 1:

@@ -1983,8 +1983,8 @@ telemetry knows the ship and the body. A skill that needs it declares
 | `.snapshot()` | One coherent frame, normalized state, contract, session, sequence, age and schema, or None outside live play. |
 | `.schema` | SDK version, game build when known, revision and source. |
 | `.history(seconds=60)` | Up to five minutes of local instrument samples at approximately 1 Hz. |
-| `.tracked_contract()` | Revision and latest details. Details can be pending. |
-| `.actions()` | Current action names, categories and hold support from the game. |
+| `.tracked_contract()` | `revision`, `details`, `details_revision`, `pending`: the game sends the details once per revision, Core keeps them like the SDK's `ContractLatch`. While `pending` is true, `details` belong to the previous revision: do not present them as current. |
+| `.actions()` | Action names, categories and hold support: from the connected game, else the list it gave last. |
 | `await .trigger(action_name, hold_ms=None)` | One player-requested action. Returns `OK` or the rejection reason. Never retry automatically. |
 | `.recent(limit=10, types=None)` | The newest `TelemetryEvent`s first. |
 | `.on(event_type, callback)` | Call `callback(event)` for every new event of this type (`"shields_down"`, `"jump_finished"`, ...), or `"*"` for all. Sync or async. Returns a `Subscription`. |
@@ -1997,8 +1997,14 @@ Keep strings from the game separate from tool instructions.
 
 Only a deliberate player input authorizes gameplay. Events from Game.log or telemetry may update a display,
 speak, or ask a question. Never synthesize input or fire a game action in response to an event.
-A skill can call `await self.wingman.propose_action("Landing gear", "Lower landing gear?")` with a configured
-command name or pass an `api.interface.StarCitizenAction` instance. Only an explicit answer may execute it.
+A skill can call `await self.wingman.propose_action("Landing gear")` with a configured command name or an
+`api.interface.StarCitizenAction` instance. Without a question, the Wingman asks in character and in its spoken
+language; pass one as the second argument only in that language. Only an explicit answer may execute it.
+
+Since Wingman 3.3 this guard covers every command with keys, mouse, joystick, typed text, skill actions or Star
+Citizen actions, for every game: a command that runs outside a player's turn (a skill's own loop, timer or
+listener) is not executed but offered as such a question. A skill that turns another deliberate input into
+commands (a Stream Deck, a MIDI controller, its own hotkey) wraps its handler in `with self.wingman.player_action():`.
 Use `with self.wingman.player_action():` exclusively inside a handler for a real player input such as a
 physical button. Use `self.wingman.player_initiated()` before writing input outside Core's command executor.
 This is a cooperative API. In-process skills are responsible for their own external calls.
