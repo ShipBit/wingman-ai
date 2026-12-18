@@ -14,6 +14,8 @@ await or a callback.
 
 from __future__ import annotations
 
+import re
+
 import difflib
 import os
 import shutil
@@ -67,9 +69,18 @@ def source_kind(profile: Poe2BuildProfile, url: Optional[str]) -> Poe2BuildSourc
     return profile.source
 
 
+_SITE_SUFFIX = re.compile(r"\s*[|\-–—]\s*(Mobalytics|Maxroll(\.gg)?|Icy Veins|poe2db|Path of Building)\s*$", re.IGNORECASE)
+
+
+def clean_title(title: str) -> str:
+    """A page title without the site's name: "Swordieswordster - Drelvak's … | Mobalytics"
+    becomes "Swordieswordster - Drelvak's …"; the site is shown on its own."""
+    return _SITE_SUFFIX.sub("", title or "").strip()
+
+
 def new_build(profile: Poe2BuildProfile, url: Optional[str]) -> Poe2Build:
     return Poe2Build(
-        title=profile.title or url or "Build",
+        title=clean_title(profile.title or "") or url or "Build",
         source_kind=source_kind(profile, url),
         source_url=url or None,
         stage=profile.stage,
@@ -123,6 +134,7 @@ class Characters:
         for c in raw.get("characters") or []:
             try:
                 builds = [Poe2Build.model_validate(b) for b in c.get("builds") or []]
+                builds = [b.model_copy(update={"title": clean_title(b.title) or b.title}) for b in builds]
             except Exception:  # one broken build must not lose the character
                 builds = []
             record = {k: v for k, v in c.items() if k != "builds"}
@@ -235,7 +247,7 @@ class Characters:
             return Poe2ActiveCharacter(
                 id=c["id"], name=c["name"], class_name=c.get("class_name"), ascendancy=c.get("ascendancy"),
                 level=c.get("level"), league=c.get("league"),
-                build_title=build.title if build else None, stage=stage,
+                build_title=clean_title(build.title) if build else None, stage=stage,
             )  # fmt: skip
 
     # --- characters -------------------------------------------------------------
