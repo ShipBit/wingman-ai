@@ -18,6 +18,7 @@ from services.poe2.api import create_router
 from services.poe2.passive_tree import PassiveTree
 from services.poe2.storage import Storage
 from services.poe2.tree_coach import Guide, NoGuide, TreeCoach
+from tests.support import give_poe2_build
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 
@@ -385,7 +386,7 @@ def test_a_mobalytics_character_is_the_current_tree(api, service):
 
 def test_next_and_allocate_over_the_api(api, service):
     assert api.get("/poe2/tree/next").status_code == 404  # no build
-    service._build = _build(MOBALYTICS_GUIDE)
+    give_poe2_build(service, _build(MOBALYTICS_GUIDE))
     found = api.get("/poe2/tree/next", params={"count": 2}).json()
     assert [t["node"]["name"] for t in found["targets"]] == ["Brutal", "Relentless"]
     assert api.post("/poe2/tree/allocate", json={"node_ids": [2, 3, 4]}).json()["confirmed"] == [2, 3, 4]

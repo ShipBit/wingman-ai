@@ -11,6 +11,7 @@ import pytest
 from api.interface import Poe2Settings
 from services.poe2 import game_data, vendor_regex
 from services.poe2.vendor_regex import Corpus, Generator, Want, generalize, int_range, stat_targets
+from tests.support import give_poe2_build
 
 
 def run(coro):
@@ -175,7 +176,7 @@ def test_service_from_build(service):
                      stat_text="+#% to Fire Resistance", key=False, kind="suffix"),
         ],
     )  # fmt: skip
-    service._build = BuildProfile(url="", title="", items=[boots])
+    give_poe2_build(service, BuildProfile(url="", title="", items=[boots]))
     result = run(service.vendor_regex(from_build=True))
     assert [p.label for p in result.parts] == ["#% increased Movement Speed"]
     slot = run(service.vendor_regex(from_build=True, slot="boots"))

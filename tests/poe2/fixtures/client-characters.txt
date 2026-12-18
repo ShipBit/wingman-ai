@@ -1,0 +1,22 @@
+2026/12/10 18:00:01 100 aa [INFO Client 1] Async connecting to fra.login.pathofexile2.com:21267
+2026/12/10 18:00:01 101 aa [INFO Client 1] Connected to fra.login.pathofexile2.com in 5ms.
+2026/12/10 18:00:05 102 aa [DEBUG Client 1] Generating level 1 area "G1_1" with seed 1
+2026/12/10 18:10:00 103 aa [INFO Client 1] : Kessa (Mercenary) is now level 2
+2026/12/10 18:20:00 104 aa [INFO Client 1] : Kessa (Mercenary) is now level 3
+2026/12/10 18:21:00 105 aa [INFO Client 1] : Visitor has joined the area.
+2026/12/10 18:22:00 106 aa [INFO Client 1] : Visitor (Monk) is now level 40
+2026/12/10 18:23:00 107 aa [INFO Client 1] : Leafy (Shaman) is now level 63
+2026/12/10 18:24:00 108 aa [INFO Client 1] Chatter: Kessa (Mercenary) is now level 99
+2026/12/10 18:30:00 109 aa [INFO Client 1] Closing game gracefully
+2026/12/11 20:00:01 200 aa [INFO Client 2] Async connecting to fra.login.pathofexile2.com:21267
+2026/12/11 20:00:01 201 aa [INFO Client 2] Connected to fra.login.pathofexile2.com in 5ms.
+2026/12/11 20:00:05 202 aa [DEBUG Client 2] Generating level 15 area "G1_town" with seed 1
+2026/12/11 20:05:00 203 aa [INFO Client 2] : Bramble (Witch) is now level 30
+2026/12/11 20:40:00 204 aa [INFO Client 2] : Bramble (Infernalist) is now level 31
+2026/12/11 20:41:00 205 aa [INFO Client 2] : Bramble has been slain.
+2026/12/11 21:00:00 206 aa [INFO Client 2] Closing game gracefully
+2026/12/12 19:00:01 300 aa [INFO Client 3] Async connecting to fra.login.pathofexile2.com:21267
+2026/12/12 19:00:01 301 aa [INFO Client 3] Connected to fra.login.pathofexile2.com in 5ms.
+2026/12/12 19:00:05 302 aa [DEBUG Client 3] Generating level 4 area "G1_2" with seed 7
+2026/12/12 19:05:00 303 aa [INFO Client 3] : Stranger (Ranger) is now level 70
+2026/12/12 19:10:00 304 aa [INFO Client 3] : Kessa (Mercenary) is now level 4

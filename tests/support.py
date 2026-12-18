@@ -408,3 +408,12 @@ class FlakyServer:
             raise_for_status=lambda: None,
             iter_content=iter_content,
         )
+
+
+def give_poe2_build(service, profile) -> None:
+    """A PoE2 build (build_guide.BuildProfile) as the active build of the
+    active character (a new one without), as if the user had added it."""
+    from services.poe2.characters import new_build
+
+    character = service.characters.ensure_active()
+    service.characters.add_build(character.id, new_build(profile.to_api(), profile.url or None), profile, None)
