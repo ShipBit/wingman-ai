@@ -70,6 +70,10 @@ class RateLimiter:
         self._rules: dict[str, list[Rule]] = {k: list(v) for k, v in DEFAULTS.items()}
         self._history: dict[str, list[float]] = {}
         self._blocked_until: dict[str, float] = {}
+        self._reported: dict[str, dict[float, list[float]]] = {}
+        """Per policy and window length: hits the server counted beyond ours (other
+        programs on this IP). Each count applies only to its own window: 66 hits in the
+        6-hour window must not fill the 5-minute window."""
 
     # --- reading ------------------------------------------------------------------
 
@@ -84,7 +88,8 @@ class RateLimiter:
         for rule in self._rules.get(policy, []):
             # Keep one hit of headroom per window.
             allowed = max(1, rule.hits - 1)
-            in_window = sorted(t for t in past if now - t < rule.period)
+            extra = self._reported.get(policy, {}).get(rule.period, [])
+            in_window = sorted(t for t in [*past, *extra] if now - t < rule.period)
             if len(in_window) >= allowed:
                 oldest = in_window[len(in_window) - allowed]
                 wait = max(wait, rule.period - (now - oldest) + HEADROOM_SECONDS)
@@ -152,8 +157,7 @@ class RateLimiter:
                     if penalty > 0:
                         self._block(policy, now + penalty + 1)
                     local = sum(1 for t in self._history.get(policy, []) if now - t < period)
-                    if hits > local:
-                        self._history.setdefault(policy, []).extend([now] * int(hits - local))
+                    self._reported.setdefault(policy, {})[period] = [now] * max(0, int(hits - local))
             retry = h.get("retry-after")
             if retry:
                 try:

@@ -54,6 +54,21 @@ def test_counts_the_servers_state():
     assert limiter.delay("fetch") > 590
 
 
+def test_long_windows_do_not_fill_short_ones():
+    # Found on Linux: 66 searches in the 6-hour window were counted as fresh hits in
+    # every window, so the next search waited 300 s.
+    limiter = RateLimiter(Clock())
+    limiter.update(
+        "search",
+        {
+            "x-rate-limit-rules": "Ip",
+            "x-rate-limit-ip": "5:10:60,15:60:300,30:300:1800,100:21600:3600",
+            "x-rate-limit-ip-state": "1:10:0,1:60:0,2:300:0,66:21600:0",
+        },
+    )
+    assert limiter.delay("search") == 0
+
+
 def test_retry_after_blocks():
     limiter = RateLimiter(Clock())
     limiter.update("whisper", {"Retry-After": "30"})
