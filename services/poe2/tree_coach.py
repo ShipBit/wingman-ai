@@ -422,8 +422,10 @@ class TreeCoach:
         quest = self._copy().get("quest_points") or 0
         return self._save({"quest_points": quest})
 
-    def allocate(self, node_ids: Iterable[int], allocated: bool = True) -> Poe2TreeState:
-        """The player took (or, with allocated False, gave back) these nodes."""
+    def allocate(self, node_ids: Iterable[int], allocated: bool = True, undoable: bool = True) -> Poe2TreeState:
+        """The player took (or, with allocated False, gave back) these nodes.
+        `undoable` False: the game itself said so (Client.txt), nothing for
+        undo to take back."""
         ids = [n for n in dict.fromkeys(node_ids) if n in self.tree.nodes]
         if not ids:
             raise UnknownNodes("None of these nodes is on the passive tree.")
@@ -443,10 +445,22 @@ class TreeCoach:
         if not changed:
             return self.state()
         state["allocated"], state["confirmed"] = have, confirmed
-        state["undo"] = (list(state.get("undo") or []) + [
-            {"ids": changed, "allocated": allocated, "confirmed": was_confirmed}
-        ])[-MAX_UNDO:]  # fmt: skip
+        if undoable:
+            state["undo"] = (list(state.get("undo") or []) + [
+                {"ids": changed, "allocated": allocated, "confirmed": was_confirmed}
+            ])[-MAX_UNDO:]  # fmt: skip
         return self._save(state)
+
+    def logged(self, text_id: str, allocated: bool = True) -> Optional[Poe2TreeState]:
+        """Client.txt showed the active character allocate (or refund) the
+        node with this text id ("strength37"). None for an id the bundled
+        tree doesn't know (a newer patch)."""
+        node = self.tree.by_text_id(text_id)
+        if node is None:
+            return None
+        with self._lock:
+            self._suggested = [n for n in self._suggested if n != node.id]
+        return self.allocate([node.id], allocated, undoable=False)
 
     def undo(self) -> Optional[Poe2TreeState]:
         """Takes the last allocate back. None when there is nothing to undo."""

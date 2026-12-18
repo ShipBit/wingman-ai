@@ -1196,6 +1196,20 @@ class Poe2Service:
                 self._tree_changed(self.tree.state())
         elif event.type == "character":
             self._on_own_character(event)
+        elif event.type in ("passive_allocated", "passive_unallocated"):
+            self._on_passive(event)
+
+    def _on_passive(self, event: LogEvent) -> None:
+        """The session's character took or refunded a passive point: with
+        `auto_confirm_passives` it goes into the tree when that character is
+        the active one (the coach plans the active character's tree)."""
+        if not self.settings.auto_confirm_passives:
+            return
+        active = self.characters.active()
+        if active is None or active.name.casefold() != event.name.casefold():
+            return
+        if self.tree.logged(event.passive_id, event.type == "passive_allocated") is None:
+            _log(f"Client.txt: passive {event.passive_id} ({event.message}) is not on the bundled tree.")
 
     def _on_own_character(self, event: LogEvent) -> None:
         """Client.txt showed the player's character (client_log.OwnCharacters):

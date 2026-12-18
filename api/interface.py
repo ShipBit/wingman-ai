@@ -2660,6 +2660,9 @@ class Poe2Settings(BaseModel):
     event is sent only while the overlay is open already."""
     auto_switch_character: bool = True
     """The character Client.txt shows playing becomes the active one."""
+    auto_confirm_passives: bool = True
+    """Passive points the player allocates or refunds in game (Client.txt)
+    are confirmed in the active character's tree by themselves."""
     level_follows_character: bool = True
     """Searches find items up to the active character's level unless
     `max_level` overrides it."""

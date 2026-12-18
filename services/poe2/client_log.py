@@ -1,5 +1,5 @@
-"""The game's Client.txt: area, level-ups, trade whispers and which of the
-player's characters is playing.
+"""The game's Client.txt: area, level-ups, trade whispers, which of the
+player's characters is playing and the passive points they allocate.
 
 Client.txt is the only file of the game installation GGG allows tools to
 read; the user switches this on in the PoE2 settings and is told about it.
@@ -13,7 +13,7 @@ import os
 import platform
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -28,6 +28,7 @@ _AREA = re.compile(r'Generating level (\d+) area "([^"]+)"')
 _LEVEL = re.compile(r"\] : (\S+) \(([^)]+)\) is now level (\d+)")
 _SLAIN = re.compile(r"\] : (\S+) has been slain\.$")
 _PRESENCE = re.compile(r"\] : (\S+) has (joined|left) the area\.$")
+_PASSIVE = re.compile(r"\] Successfully (allocated|unallocated) passive skill id: ([^,]+), name: (.*)$")
 _LOGIN = re.compile(r"\] (?:Async connecting|Connected) to \S*login\.pathofexile")
 _INTERESTING = re.compile(
     r"^.*(?:is now level|Generating level|has been slain|the area\.|login\.pathofexile).*$", re.M
@@ -41,12 +42,17 @@ class LogEvent:
     type: str
     """"whisper_from", "whisper_to", "area", "level_up", "trade_accepted",
     "slain" (a character died), "joined" / "left" (another player came or
-    went), "login" (the game connected to the login server), and
+    went), "login" (the game connected to the login server),
     "character": one of the player's own characters was seen (OwnCharacters),
-    after the level-up or death that showed it."""
+    after the level-up or death that showed it, and "passive_allocated" /
+    "passive_unallocated": the player took or refunded a passive point."""
     name: str = ""
-    """Whisper partner or character name."""
+    """Whisper partner or character name; for passives the character the
+    session plays (the line names none)."""
     message: str = ""
+    """The whisper; for passives the node's name as the game shows it."""
+    passive_id: str = ""
+    """The passive's text id ("strength37", the tree export's `id`)."""
     character_class: str = ""
     area: str = ""
     level: int = 0
@@ -75,6 +81,9 @@ def parse_line(line: str) -> Optional[LogEvent]:
         return LogEvent(type=m.group(2), name=m.group(1))
     if _LOGIN.search(line):
         return LogEvent(type="login")
+    m = _PASSIVE.search(line)
+    if m:
+        return LogEvent(type=f"passive_{m.group(1)}", passive_id=m.group(2).strip(), message=m.group(3))
     return None
 
 
@@ -386,6 +395,11 @@ class ClientLogWatcher:
         event = parse_line(line.strip())
         if event is None:
             return
+        if event.type in ("passive_allocated", "passive_unallocated"):
+            # The line names no character: it is the session's, once the log showed which.
+            if self.own.current is None:
+                return
+            event = replace(event, name=self.own.current)
         if event.type == "area":
             self.last_area = event
         elif event.type == "level_up":
