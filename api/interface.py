@@ -37,6 +37,7 @@ from api.enums import (
     PerplexityModel,
     Poe2BuildSource,
     Poe2ContactOutcome,
+    Poe2FeatureKind,
     Poe2Importance,
     Poe2InputMode,
     Poe2SlotModKind,
@@ -2603,6 +2604,10 @@ class Poe2League(BaseModel):
 class Poe2Settings(BaseModel):
     """PoE2 settings, kept in the service's own poe2/settings.json."""
 
+    plays: Optional[bool] = None
+    """The answer to "Do you play Path of Exile 2?" from the setup after the
+    first start (POST /poe2/plays). None until the user answered; the client
+    asks while it is."""
     enabled: bool = False
     """The user plays PoE2 and turned it on: Core watches the clipboard and
     reads Client.txt (each with its own switch below). Searches work without it."""
@@ -2626,6 +2631,49 @@ class Poe2Settings(BaseModel):
     live_sound: bool = True
     live_notify: bool = True
     whisper_notify: bool = True
+
+
+class Poe2Feature(BaseModel):
+    """A skill or MCP server on one of the shipped Path of Exile 2 Wingmen."""
+
+    kind: Poe2FeatureKind
+    name: str
+    """The skill name or MCP server name, as in discoverable_skills or
+    discoverable_mcps."""
+    display_name: str
+    enabled: bool
+    on_by_default: bool
+    """Switched on when the user says they play Path of Exile 2."""
+
+
+class Poe2SetupWingman(BaseModel):
+    """A shipped Path of Exile 2 Wingman and its Path of Exile 2 features."""
+
+    config_dir: ConfigDirInfo
+    wingman_file: WingmanConfigFileInfo
+    features: list[Poe2Feature]
+
+
+class Poe2Setup(BaseModel):
+    """Everything the Path of Exile 2 step of the first-start setup shows."""
+
+    plays: Optional[bool] = None
+    """The answer so far; None until the user answered."""
+    settings: Poe2Settings
+    """`enabled` (the PoE2 service: clipboard, Client.txt, overlay, Alt+T),
+    `clipboard` and `client_log` are the step's switches (PUT /poe2/settings)."""
+    clipboard_supported: bool
+    """False on Linux: no clipboard switch to show."""
+    logged_in: bool
+    """Logged in to pathofexile.com (live searches, whispers)."""
+    account: Optional[str] = None
+    keybindings_found: bool
+    """The game's preferences file exists, for the key bindings import. Only
+    checked, not read."""
+    keybindings_path: Optional[str] = None
+    disclaimer: str
+    """GGG's disclaimer, to show with the step."""
+    wingmen: list[Poe2SetupWingman]
 
 
 class Poe2Status(BaseModel):

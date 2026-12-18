@@ -443,6 +443,13 @@ class Poe2BuildSource(Enum):
     """A Path of Building export code, pasted or fetched from pobb.in or pastebin."""
 
 
+class Poe2FeatureKind(Enum):
+    """What a Path of Exile 2 feature on a shipped Wingman is."""
+
+    SKILL = "skill"
+    MCP = "mcp"
+
+
 class Poe2InputMode(Enum):
     """The game's `[GENERAL] user_input_mode`: WASD reads `[WASD_ACTION_KEYS]`."""
 
@@ -595,6 +602,10 @@ class Poe2BuildSourceEnumModel(BaseEnumModel):
     poe2_build_source: Poe2BuildSource
 
 
+class Poe2FeatureKindEnumModel(BaseEnumModel):
+    poe2_feature_kind: Poe2FeatureKind
+
+
 class Poe2InputModeEnumModel(BaseEnumModel):
     poe2_input_mode: Poe2InputMode
 
@@ -633,6 +644,7 @@ ENUM_TYPES = {
     "Poe2ContactOutcome": Poe2ContactOutcomeEnumModel,
     "Poe2BuildSource": Poe2BuildSourceEnumModel,
     "Poe2InputMode": Poe2InputModeEnumModel,
+    "Poe2FeatureKind": Poe2FeatureKindEnumModel,
     # Add new enums here as key-value pairs
 }
 

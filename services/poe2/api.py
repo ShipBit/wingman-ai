@@ -44,6 +44,7 @@ from api.interface import (
     Poe2SearchSpec,
     Poe2SessionRequest,
     Poe2Settings,
+    Poe2Setup,
     Poe2SlotMod,
     Poe2StatEntry,
     Poe2Status,
@@ -55,6 +56,7 @@ from services.poe2.build_import import FetchFailed, UnsupportedSource
 from services.poe2.build_sources import NotABuild
 from services.poe2.rate_limiter import Superseded
 from services.poe2.service import NotFound, NotReady, Poe2Service
+from services.poe2.setup import Poe2SetupService
 from services.poe2.trade_client import RateLimited, TradeError
 
 if TYPE_CHECKING:
@@ -143,6 +145,18 @@ def create_router(
     async def put_poe2_settings(settings: Poe2Settings) -> Poe2Status:
         """A partial update: fields left out stay as they are, null sets null."""
         return service().update_settings(settings)
+
+    @router.get("/setup", response_model=Poe2Setup)
+    async def get_poe2_setup() -> Poe2Setup:
+        """The Path of Exile 2 step of the first-start setup."""
+        return await asyncio.to_thread(Poe2SetupService(config_service(), service()).get_setup)
+
+    @router.post("/plays", response_model=Poe2Setup)
+    async def post_poe2_plays(plays: bool) -> Poe2Setup:
+        """The answer to "Do you play Path of Exile 2?": switches the PoE2
+        service, clipboard, Client.txt and the shipped Wingmen's PoE2 skill
+        on or off in one go."""
+        return await Poe2SetupService(config_service(), service()).apply_answer(plays)
 
     @router.post("/session", response_model=Poe2Status)
     async def post_poe2_session(request: Poe2SessionRequest) -> Poe2Status:
