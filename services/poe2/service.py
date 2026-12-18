@@ -65,7 +65,7 @@ from services.poe2.game_focus import GameFocus
 from services.poe2.item_view import from_listing
 from services.poe2.live_search import LiveSearches
 from services.poe2.query_parser import QueryParser
-from services.poe2.rate_limiter import RateLimiter, Superseded
+from services.poe2.rate_limiter import RateLimiter
 from services.poe2.search_spec import is_empty, request_body, summary, uses_weights
 from services.poe2.slot_catalog import SlotCatalog
 from services.poe2.storage import Storage
