@@ -38,6 +38,7 @@ from api.enums import (
     Poe2BuildSource,
     Poe2ContactOutcome,
     Poe2Importance,
+    Poe2InputMode,
     Poe2SlotModKind,
     RecordingDevice,
 )
@@ -2981,6 +2982,32 @@ class Poe2BuildImportRequest(BaseModel):
 class Poe2BuildStageRequest(BaseModel):
     stage: str
     """A stage id or name from `Poe2BuildProfile.stages`."""
+
+
+class Poe2KeyBinding(BaseModel):
+    command: str
+    """The Wingman command, e.g. "OpenInventory"."""
+    action: str
+    """The game's action in its preferences file, e.g. "open_inventory_panel"."""
+    hotkey: Optional[str] = None
+    """Wingman's hotkey string, e.g. "ctrl+u". None: not bound to a key (the
+    command is removed), or bound to a mouse button."""
+    mouse_button: Optional[str] = None
+    """"left", "right", "middle", "x1" or "x2" when the game binds a mouse
+    button; the command is then left as it is."""
+
+
+class Poe2KeyBindings(BaseModel):
+    found: bool
+    """Whether a preferences file was found (or the given path exists)."""
+    path: Optional[str] = None
+    mode: Optional[Poe2InputMode] = None
+    bindings: list[Poe2KeyBinding] = Field(default_factory=list)
+
+
+class Poe2KeyBindingsImportRequest(BaseModel):
+    path: Optional[str] = None
+    """The game's poe2_production_Config.ini. None: Core looks in the usual places."""
 
 
 class Poe2TradeWhisper(BaseModel):

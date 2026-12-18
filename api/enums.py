@@ -443,6 +443,13 @@ class Poe2BuildSource(Enum):
     """A Path of Building export code, pasted or fetched from pobb.in or pastebin."""
 
 
+class Poe2InputMode(Enum):
+    """The game's `[GENERAL] user_input_mode`: WASD reads `[WASD_ACTION_KEYS]`."""
+
+    WASD = "wasd"
+    CLICK = "click"
+
+
 # Pydantic models for enums
 class BaseEnumModel(BaseModel):
     class Config:
@@ -588,6 +595,10 @@ class Poe2BuildSourceEnumModel(BaseEnumModel):
     poe2_build_source: Poe2BuildSource
 
 
+class Poe2InputModeEnumModel(BaseEnumModel):
+    poe2_input_mode: Poe2InputMode
+
+
 ENUM_TYPES = {
     "LogType": LogTypeEnumModel,
     "LogSource": LogSourceEnumModel,
@@ -621,6 +632,7 @@ ENUM_TYPES = {
     "Poe2SlotModKind": Poe2SlotModKindEnumModel,
     "Poe2ContactOutcome": Poe2ContactOutcomeEnumModel,
     "Poe2BuildSource": Poe2BuildSourceEnumModel,
+    "Poe2InputMode": Poe2InputModeEnumModel,
     # Add new enums here as key-value pairs
 }
 

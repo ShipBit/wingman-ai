@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from fastapi import APIRouter, HTTPException
 
@@ -24,6 +24,8 @@ from api.interface import (
     Poe2ContactRequest,
     Poe2ContactResult,
     Poe2ItemResult,
+    Poe2KeyBindings,
+    Poe2KeyBindingsImportRequest,
     Poe2ItemView,
     Poe2LiveHit,
     Poe2LiveRequest,
@@ -43,11 +45,15 @@ from api.interface import (
     Poe2TextRequest,
     Poe2TradeWhisper,
 )
+from services.poe2 import keybindings
 from services.poe2.build_import import FetchFailed, UnsupportedSource
 from services.poe2.build_sources import NotABuild
 from services.poe2.rate_limiter import Superseded
 from services.poe2.service import NotFound, NotReady, Poe2Service
 from services.poe2.trade_client import RateLimited, TradeError
+
+if TYPE_CHECKING:
+    from services.config_service import ConfigService
 
 TAGS = ["poe2"]
 
@@ -87,7 +93,11 @@ def _sync(fn, *args):
         raise _http_error(error) from error
 
 
-def create_router(service: Callable[[], Poe2Service] = Poe2Service) -> APIRouter:
+def create_router(
+    service: Callable[[], Poe2Service] = Poe2Service,
+    config_service: Callable[[], Optional["ConfigService"]] = lambda: None,
+) -> APIRouter:
+    """`config_service` reaches the Wingman configs for the key bindings import."""
     router = APIRouter(prefix="/poe2", tags=TAGS)
 
     @router.get("/status", response_model=Poe2Status)
@@ -213,5 +223,36 @@ def create_router(service: Callable[[], Poe2Service] = Poe2Service) -> APIRouter
     @router.get("/build/upgrade", response_model=Poe2SearchSpec)
     async def get_poe2_build_upgrade(category: str) -> Poe2SearchSpec:
         return await _call(service().upgrade_search(category))
+
+    @router.get("/keybindings", response_model=Poe2KeyBindings)
+    async def get_poe2_keybindings() -> Poe2KeyBindings:
+        """Whether the game's preferences file is there (not read) and the
+        keys the PoE2 Wingmen's comfort commands use now."""
+
+        def look() -> Poe2KeyBindings:
+            path = keybindings.find()
+            return Poe2KeyBindings(
+                found=path is not None,
+                path=str(path) if path else None,
+                bindings=keybindings.current(config_service()),
+            )
+
+        return await asyncio.to_thread(look)
+
+    @router.post("/keybindings/import", response_model=Poe2KeyBindings)
+    async def post_poe2_keybindings_import(request: Poe2KeyBindingsImportRequest) -> Poe2KeyBindings:
+        """Reads the game's preferences file once and rewrites the comfort
+        commands' hotkeys of the PoE2 Wingmen (docs/poe2.md, Key bindings import)."""
+        path = await asyncio.to_thread(keybindings.find, request.path)
+        if path is None:
+            return Poe2KeyBindings(found=False, path=request.path)
+        try:
+            result = await asyncio.to_thread(keybindings.read, path)
+        except (OSError, ValueError, UnicodeError) as error:
+            raise HTTPException(status_code=422, detail=f"Could not read the key bindings: {error}") from error
+        configs = config_service()
+        if configs is not None:
+            await keybindings.write_to_wingmen(configs, result.bindings)
+        return result
 
     return router

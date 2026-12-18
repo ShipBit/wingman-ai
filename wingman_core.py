@@ -225,7 +225,9 @@ class WingmanCore(WebSocketUser):
 
         self.router = APIRouter()
         # Path of Exile 2: /poe2/* (services/poe2/api.py).
-        self.poe2_router = create_poe2_router()
+        self.poe2_router = create_poe2_router(
+            config_service=lambda: getattr(self, "config_service", None)
+        )
         tags = ["core"]
         self.router.add_api_route(
             methods=["GET"],
