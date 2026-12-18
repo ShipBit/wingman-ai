@@ -101,3 +101,26 @@ def test_live_messages():
     assert parse_message('{"new": ["a", "b"]}') == ["a", "b"]
     assert parse_message('{"result": "token"}') == ["token"]
     assert parse_message("not json") == [] and parse_message("[1]") == []
+
+
+def test_history_view_purchases(client, service):
+    found = client.post("/poe2/search", json={"spec": {"category": "accessory.ring"}}).json()
+    history = client.get("/poe2/history").json()
+    assert len(history) == 1 and history[0]["total"] == 25 and history[0]["summary"] == "Ring"
+    assert set(history[0]) == {"id", "at", "league", "spec", "summary", "total"}
+    assert client.delete(f"/poe2/history/{history[0]['id']}").status_code == 200
+    assert client.get("/poe2/history").json() == []
+    assert client.delete("/poe2/history/gone").status_code == 404
+
+    ids = [r["id"] for r in found["results"][:3]]
+    assert client.put("/poe2/view", json={"screen": "results", "listing_ids": ids}).status_code == 200
+    assert service.view().listing_ids == ids
+
+    bought = client.post("/poe2/purchases", json={"listing_id": ids[1]}).json()
+    assert bought["item"]["id"] == ids[1] and bought["price_amount"] == 2
+    assert bought["search_summary"] == "Ring"
+    assert client.get("/poe2/purchases").json()[0]["id"] == bought["id"]
+    assert client.post("/poe2/purchases", json={"listing_id": "nope"}).status_code == 404
+    assert client.delete(f"/poe2/purchases/{bought['id']}").status_code == 200
+    assert client.delete(f"/poe2/purchases/{bought['id']}").status_code == 404
+    assert client.get("/poe2/purchases").json() == []

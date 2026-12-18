@@ -18,6 +18,7 @@ from api.interface import (
     Poe2BuildCheck,
     Poe2LiveHit,
     Poe2ParsedItem,
+    Poe2Purchase,
     Poe2SearchResult,
     Poe2SearchSpec,
     Poe2Status,
@@ -263,6 +264,13 @@ class Poe2SearchResultsCommand(WebSocketCommandModel):
     command: Literal["poe2_search_results"] = "poe2_search_results"
     spec: Poe2SearchSpec
     result: Poe2SearchResult
+
+
+class Poe2PurchaseCommand(WebSocketCommandModel):
+    """The user marked a listing as bought (POST /poe2/purchases)."""
+
+    command: Literal["poe2_purchase"] = "poe2_purchase"
+    purchase: Poe2Purchase
 
 
 class Poe2StatusChangedCommand(WebSocketCommandModel):

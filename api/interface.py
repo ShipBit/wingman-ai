@@ -3104,3 +3104,45 @@ class Poe2LiveHit(BaseModel):
     search_name: str
     item: Poe2ItemView
     at: float
+
+
+class Poe2HistoryEntry(BaseModel):
+    """A search that ran, kept in poe2/history.json (latest first, 50)."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    at: float
+    """Unix seconds of the last run. The same search run again right after
+    keeps its entry and gets the new time."""
+    league: str
+    spec: Poe2SearchSpec
+    summary: str
+    """E.g. "Ring · +80 total maximum Life · ≤ 2 divine"."""
+    total: int
+    """Listings the trade site found on the last run."""
+
+
+class Poe2View(BaseModel):
+    """What the overlay shows, for the Wingman's prompt."""
+
+    screen: str
+    """The overlay's screen; "results" for the search results."""
+    listing_ids: list[str] = Field(default_factory=list)
+    """The listings in view on the results screen, top to bottom (6 at most count)."""
+
+
+class Poe2PurchaseRequest(BaseModel):
+    listing_id: str
+    """A listing of a search's results or a bookmark."""
+
+
+class Poe2Purchase(BaseModel):
+    """An item the user says they bought, kept in poe2/purchases.json."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    at: float
+    """Unix seconds."""
+    item: Poe2ItemView
+    price_amount: Optional[float] = None
+    price_currency: Optional[str] = None
+    search_summary: Optional[str] = None
+    """The search it was found with; None for a bookmark or a live hit."""

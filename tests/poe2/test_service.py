@@ -336,3 +336,111 @@ def test_unreachable_trade_site(service, trade_site):
     trade_site.offline = True
     with pytest.raises(TradeError, match="Could not reach the trade site"):
         run(service.search_text("ring life"))
+
+
+# --- search history, what the overlay shows, purchases, refining ------------------
+
+
+def test_search_history_persists_and_collapses_repeats(service):
+    run(service.search_text("ring life 80 2 div"))
+    run(service.search_text("ring life 80 2 div"))  # the same search again: one entry
+    run(service.search_text("belt life"))
+    history = service.history()
+    assert [h.summary.split(" · ")[0] for h in history] == ["Belt", "Ring"]
+    assert history[1].total == 25 and history[1].league == "Conquerors of Wraeclast"
+    assert "Life 80+" in history[1].summary and "≤ 2 divine" in history[1].summary
+    ring_at = history[1].at
+    run(service.search_text("ring life 80 2 div"))  # not right after: a new entry
+    assert len(service.history()) == 3 and service.history()[0].at >= ring_at
+
+    again = Poe2Service.for_tests(service.storage.folder)
+    assert [h.id for h in again.history()] == [h.id for h in service.history()]
+    service.delete_history(history[0].id)
+    assert len(Poe2Service.for_tests(service.storage.folder).history()) == 2
+    with pytest.raises(NotFound):
+        service.delete_history("gone")
+
+
+def test_search_history_keeps_fifty(service):
+    for n in range(55):  # not through the trade site: its rate limit would slow this down
+        service._add_history(Poe2SearchSpec(price={"max": n + 1}), "Standard", f"search {n}", 1)
+    history = service.history()
+    assert len(history) == 50 and history[0].spec.price.max == 55
+
+
+def test_purchases_from_results_and_bookmarks(service):
+    events = []
+
+    async def listen():
+        off = service.subscribe("purchase", events.append)
+        _, result = await service.search_text("ring life 80 2 div")
+        bought = service.add_purchase(result.results[2].id)
+        await asyncio.sleep(0.05)
+        off()
+        return result, bought
+
+    result, bought = run(listen())
+    assert bought.item.id == "listing2" and bought.price_amount == 3 and bought.price_currency == "exalted"
+    assert "Life 80+" in bought.search_summary
+    assert [e.data.id for e in events] == [bought.id]
+    assert [type(c).__name__ for c in service.sent][-1] == "Poe2PurchaseCommand"
+    # The same listing again: the purchase that is there, no new event.
+    assert service.add_purchase("listing2").id == bought.id
+    assert sum(type(c).__name__ == "Poe2PurchaseCommand" for c in service.sent) == 1
+
+    # A listing fetched by an older search and a bookmark work too.
+    old = result.results[5]
+    service._current = None
+    service.add_bookmark(old.model_copy(update={"id": "kept"}))
+    assert service.add_purchase(old.id).search_summary == bought.search_summary
+    assert service.add_purchase("kept").search_summary is None
+    with pytest.raises(NotFound):
+        service.add_purchase("unknown")
+
+    stored = Poe2Service.for_tests(service.storage.folder).purchases()
+    assert [p.item.id for p in stored] == ["kept", old.id, "listing2"]
+    service.delete_purchase(bought.id)
+    assert len(service.purchases()) == 2
+    with pytest.raises(NotFound):
+        service.delete_purchase(bought.id)
+
+
+def test_refine_changes_the_search_on_screen(service, trade_site):
+    run(service.search_text("ring life 80 cold res 20"))
+    parsed, result = run(service.refine("most life first, under 50 ex"))
+    body = trade_site.searches[-1]
+    assert body["sort"] == {"stat.pseudo.pseudo_total_life": "desc"}
+    assert body["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 50, "option": "exalted"}
+    assert len(parsed.spec.stats) == 2
+    assert type(service.sent[-1]).__name__ == "Poe2SearchResultsCommand"
+    # Importance gets the stat's scale for the weights.
+    parsed, _ = run(service.refine("life is a must"))
+    life = parsed.spec.stats[0]
+    assert life.importance == Poe2Importance.MUST and life.scale
+    assert trade_site.searches[-1]["sort"] == {"stat.pseudo.pseudo_total_life": "desc"}
+    # Without a search on screen it is a new search.
+    fresh = Poe2Service.for_tests(service.storage.folder, transport=trade_site.transport())
+    fresh.use_data(service._data)
+    parsed, _ = run(fresh.refine("belt life"))
+    assert parsed.spec.category == "accessory.belt"
+
+
+def test_screen_context_only_while_the_results_show(service):
+    from api.interface import Poe2View
+
+    _, result = run(service.search_text("ring mana cold res"))
+    service.set_view(Poe2View(screen="results", listing_ids=[r.id for r in result.results[1:9]]))
+    assert len(service.view().listing_ids) == 6
+    assert service.screen_context() is None  # PoE2 off, overlay closed
+    service.update_settings(Poe2Settings(enabled=True, clipboard=False, client_log=False))
+    assert service.screen_context() is None  # overlay closed
+    service.set_overlay_open(True)
+    block = service.screen_context()
+    lines = block.splitlines()
+    assert "Ring" in lines[1] and "25 found" in lines[1] and "cheapest first" in lines[1]
+    assert lines[2].startswith("1. ") and len(lines) == 2 + 5  # five listings at most
+    # listing1 is in view first: its mana line is a wanted mod.
+    assert "+23 to maximum Mana" in lines[2]
+    service.set_view(Poe2View(screen="bookmarks"))
+    assert service.screen_context() is None
+    service.stop()

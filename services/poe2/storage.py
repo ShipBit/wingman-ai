@@ -1,4 +1,5 @@
-"""PoE2 settings, saved searches, bookmarks and the build, as JSON in Wingman's
+"""PoE2 settings, saved searches, bookmarks, the search history, purchases
+and the build, as JSON in Wingman's
 app data (APPDATA/WingmanAI/poe2/, not versioned, so updates keep them).
 
 The settings live here rather than in Wingman's settings.yaml: they belong to
@@ -14,16 +15,27 @@ from typing import Optional
 
 from pydantic import TypeAdapter
 
-from api.interface import Poe2BuildProfile, Poe2ItemView, Poe2SavedSearch, Poe2Settings
+from api.interface import (
+    Poe2BuildProfile,
+    Poe2HistoryEntry,
+    Poe2ItemView,
+    Poe2Purchase,
+    Poe2SavedSearch,
+    Poe2Settings,
+)
 from services.printr import Printr
 
 MAX_BOOKMARKS = 500
 MAX_SAVED = 200
+MAX_HISTORY = 50
+MAX_PURCHASES = 500
 
 printr = Printr()
 
 _saved_list = TypeAdapter(list[Poe2SavedSearch])
 _bookmark_list = TypeAdapter(list[Poe2ItemView])
+_history_list = TypeAdapter(list[Poe2HistoryEntry])
+_purchase_list = TypeAdapter(list[Poe2Purchase])
 
 
 class Storage:
@@ -89,6 +101,24 @@ class Storage:
     def save_bookmarks(self, items: list[Poe2ItemView]) -> None:
         with self._lock:
             self._write("bookmarks.json", _bookmark_list.dump_json(items[:MAX_BOOKMARKS], indent=2))
+
+    # --- search history and purchases --------------------------------------------
+
+    def history(self) -> list[Poe2HistoryEntry]:
+        with self._lock:
+            return self._load("history.json", _history_list.validate_json) or []
+
+    def save_history(self, entries: list[Poe2HistoryEntry]) -> None:
+        with self._lock:
+            self._write("history.json", _history_list.dump_json(entries[:MAX_HISTORY], indent=2))
+
+    def purchases(self) -> list[Poe2Purchase]:
+        with self._lock:
+            return self._load("purchases.json", _purchase_list.validate_json) or []
+
+    def save_purchases(self, purchases: list[Poe2Purchase]) -> None:
+        with self._lock:
+            self._write("purchases.json", _purchase_list.dump_json(purchases[:MAX_PURCHASES], indent=2))
 
     # --- build --------------------------------------------------------------------
 

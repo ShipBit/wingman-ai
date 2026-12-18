@@ -26,6 +26,7 @@ from api.interface import (
     Poe2BuildStageRequest,
     Poe2ContactRequest,
     Poe2ContactResult,
+    Poe2HistoryEntry,
     Poe2ItemResult,
     Poe2KeyBindings,
     Poe2KeyBindingsImportRequest,
@@ -35,6 +36,8 @@ from api.interface import (
     Poe2MoreRequest,
     Poe2OverlayState,
     Poe2ParseResult,
+    Poe2Purchase,
+    Poe2PurchaseRequest,
     Poe2RateLimitError,
     Poe2SavedSearch,
     Poe2SaveSearchRequest,
@@ -50,6 +53,7 @@ from api.interface import (
     Poe2Status,
     Poe2TextRequest,
     Poe2TradeWhisper,
+    Poe2View,
 )
 from services.poe2 import keybindings
 from services.poe2.build_import import FetchFailed, UnsupportedSource
@@ -169,6 +173,36 @@ def create_router(
     @router.put("/overlay", response_model=None)
     async def put_poe2_overlay(state: Poe2OverlayState) -> None:
         service().set_overlay_open(state.open)
+
+    @router.put("/view", response_model=None)
+    async def put_poe2_view(view: Poe2View) -> None:
+        """The overlay's screen and the listings in view ("results" screen),
+        for the Wingman's prompt."""
+        service().set_view(view)
+
+    @router.get("/history", response_model=list[Poe2HistoryEntry])
+    async def get_poe2_history() -> list[Poe2HistoryEntry]:
+        """Searches that ran, latest first (50)."""
+        return service().history()
+
+    @router.delete("/history/{entry_id}", response_model=None)
+    async def delete_poe2_history(entry_id: str) -> None:
+        _sync(service().delete_history, entry_id)
+
+    @router.get("/purchases", response_model=list[Poe2Purchase])
+    async def get_poe2_purchases() -> list[Poe2Purchase]:
+        """Latest first."""
+        return service().purchases()
+
+    @router.post("/purchases", response_model=Poe2Purchase)
+    async def post_poe2_purchase(request: Poe2PurchaseRequest) -> Poe2Purchase:
+        """The user bought this listing (from the results or the bookmarks).
+        404 when Core does not know the listing."""
+        return _sync(service().add_purchase, request.listing_id)
+
+    @router.delete("/purchases/{purchase_id}", response_model=None)
+    async def delete_poe2_purchase(purchase_id: str) -> None:
+        _sync(service().delete_purchase, purchase_id)
 
     @router.post("/data/refresh", response_model=Poe2Status)
     async def post_poe2_data_refresh() -> Poe2Status:
