@@ -1,4 +1,4 @@
-"""The Path of Exile 2 step of the first-start setup (docs/poe2.md, Setup).
+"""The Path of Exile 2 step of the first-start setup (docs/poe2.md, Phase 3 in Core: decisions).
 
 The client asks once whether the user plays Path of Exile 2. Yes switches on,
 in one go, the PoE2 service (`Poe2Settings.enabled`: clipboard, Client.txt,
