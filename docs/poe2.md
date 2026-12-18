@@ -24,8 +24,10 @@ Client (Tauri/Svelte)                      Core (Python)
   PoE2 overlay window  ──REST /poe2/*──▶   services/poe2/   trade client, rate limiter, parsers,
   (non-activating panel,                                    weights, mod pools, build guides,
    Alt+T, game look)    ◀──websocket────                    log watcher, clipboard watcher,
-  PoE2 pages in the                                         live searches, saved searches
-  main window                              skills/path_of_exile_2/  LLM tools + HUD output
+  PoE2 pages in the                                         live searches, saved searches,
+  main window                                               passive tree coach
+                                           skills/path_of_exile_2/  LLM tools + HUD output
+                                           skills/path_of_exile_2_coach/  passive tree tool
   Login window (cookie → Core)
   Build-guide loader (hidden webview → page text → Core)
 ```
@@ -56,7 +58,7 @@ From `~/Developer/poe2-trade/mac/Core` and `mac/Web` (Swift) to Python, with the
 
 ## REST API (`/poe2`)
 
-Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; the operation ids are the function names there. Errors: 404 gone / not an item / no gear found, 409 a newer search replaced this one, 422 a build source or key bindings file Core can't import (the message says which sources work), 429 the trade site's limit (`Poe2RateLimitError` `{detail, retry_after}`, `retry_after` in seconds, also as `Retry-After` header), 401 not logged in, 502 any other trade site answer or a build that could not be fetched (its message in `detail`), 503 trade data not loadable.
+Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; the operation ids are the function names there. Errors: 404 gone / not an item / no gear found / no build guide with a passive tree / unknown tree node, 409 a newer search replaced this one, 422 a build source or key bindings file Core can't import (the message says which sources work), 429 the trade site's limit (`Poe2RateLimitError` `{detail, retry_after}`, `retry_after` in seconds, also as `Retry-After` header), 401 not logged in, 502 any other trade site answer or a build that could not be fetched (its message in `detail`), 503 trade data not loadable.
 
 | Method and path | Body | Answer | Operation |
 |---|---|---|---|
@@ -103,6 +105,14 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `PUT /poe2/build/{item_id}/mods/{mod_id}/key` | `{key}` | `Poe2BuildProfile` (both rings change together) | `put_poe2_build_key` |
 | `DELETE /poe2/build` | | | `delete_poe2_build` |
 | `GET /poe2/build/upgrade?category=` | | `Poe2SearchSpec` for an upgrade of that slot | `get_poe2_build_upgrade` |
+| `GET /poe2/tree/current` | | `Poe2TreeState` `{source, url, title, imported_at, class_name, ascendancy, level, allocated, confirmed, can_undo, quest_points, points}` (the player's current tree, see Passive tree coach) | `get_poe2_tree_current` |
+| `POST /poe2/tree/current` | `Poe2TreeCurrentRequest` `{url?, title?, data?}` (`data`: Mobalytics' `character.build` of a character page with `meta`, as for `POST /poe2/build`; or in `url` a Maxroll planner, pobb.in/pastebin link or PoB code of the character) | `Poe2TreeState`; confirmed points and undo start over; 422 without a tree, 502 when a link can't be fetched | `post_poe2_tree_current` |
+| `DELETE /poe2/tree/current` | | `Poe2TreeState` without import and confirmed points (quest points stay) | `delete_poe2_tree_current` |
+| `POST /poe2/tree/allocate` | `Poe2TreeAllocateRequest` `{node_ids, allocated: true}` (`false` gives them back) | `Poe2TreeState`; unknown ids skipped, 404 when none is on the tree | `post_poe2_tree_allocate` |
+| `POST /poe2/tree/undo` | | `Poe2TreeState` before the last allocate; 404 when there is nothing to undo | `post_poe2_tree_undo` |
+| `PUT /poe2/tree/points` | `{quest_points}` | `Poe2TreeState` | `put_poe2_tree_points` |
+| `GET /poe2/tree/next?count=3` | | `Poe2TreeNext` `{targets: Poe2TreeTarget[], ascendancy?, remaining, class_name, ascendancy_name, guide_title, known_tree, points}`; a target is `{node, path: Poe2TreeNode[], from_node?, landmark?: {node, direction, distance}, description}`; count 1–10; 404 without a build guide with a tree | `get_poe2_tree_next` |
+| `GET /poe2/tree/view?center=&radius=1500` | | `Poe2TreeView` `{center_x, center_y, radius, center_node, nodes: Poe2TreeViewNode[] (node + allocated, target, next, path), edges: [{a, b, arc?: [cx, cy], allocated}], credit}`; center default the first next target, else the class start; radius 100–6000 tree units; 404 for an unknown node | `get_poe2_tree_view` |
 | `GET /poe2/keybindings` | | `Poe2KeyBindings` `{found, path, mode: null, bindings, imported_at, imported_mode, imported_count}`: whether the game's preferences file exists (not read), the keys the PoE2 Wingmen use now and the last import (all three null before the first) | `get_poe2_keybindings` |
 | `POST /poe2/keybindings/import` | `{path?}` | `Poe2KeyBindings` `{found, path, mode: wasd/click, bindings: [{command, action, hotkey, mouse_button}]}` read from the file, plus `imported_at`/`imported_mode`/`imported_count` of this import; rewrites the shipped PoE2 Wingmen's (Trader, Guide) comfort commands | `post_poe2_keybindings_import` |
 
@@ -123,6 +133,8 @@ Websocket events to the client (`api/commands.py`):
 | `poe2_purchase` | `purchase: Poe2Purchase` (a listing was marked as bought) | yes |
 | `poe2_vendor` | `page: Poe2VendorPage` (immersive mode: the vendor view shows this page; after a Wingman search, a refine or a page change) | no |
 | `poe2_vendor_close` | (the Wingman or the user closed the vendor view) | no |
+| `poe2_tree_changed` | `state: Poe2TreeState` (an import, confirmed or undone points, quest points, a level-up) | no |
+| `poe2_show_tree` | `center, node_ids, path_ids` (the Wingman named the next passive points: show `GET /poe2/tree/view?center=` with these marked) | no |
 
 ## Phase 1 in Core: decisions
 
@@ -222,14 +234,14 @@ Researched 2026-12-18. GGG offers one official PoE2 data export, the passive tre
 |---|---|---|
 | RePoE fork, PoE2 (repoe-fork.github.io/poe2, v1.0.0.5.2) | mods, mods by base, base items, skill gems, skills, stat translations, ascendancies, item classes; uniques only as names | code MIT; data "owned by Grinding Gear Games", use within GGG's terms |
 | Path of Building PoE2 (`src/Data`, v0.26.0) | uniques with all mod lines, gems, bases, mods | MIT (David Gowor); data © GGG |
-| GGG passive tree export | passives, notables, keystones, ascendancy nodes | official export |
+| GGG passive tree export | passives, notables, keystones, ascendancy nodes, positions, connections | official export; bundled as `passive-tree.json.gz` for the passive tree coach |
 | poe.ninja PoE2 economy API | prices, hourly | no license, "incidental" public access; cache and credit |
 | poe2wiki.net | texts | CC BY-NC-SA: not for import; link only |
 | poe2db.tw | everything | no license, no API: not used |
 
 Plan: build one index offline from RePoE + PoB + the tree export, refreshed per patch, and serve it through a lookup tool (Core) or a remote MCP server (`wingman-ai-mcp-servers`). No wiki text. Nothing is read from the user's game installation.
 
-Credits to show with game data: GGG's disclaimer, "Path of Exile 2 game data © Grinding Gear Games", the MIT notices of RePoE and Path of Building when we ship derived files, "Prices: poe.ninja" if prices are used.
+Credits to show with game data: GGG's disclaimer, "Path of Exile 2 game data © Grinding Gear Games", "Passive tree data © Grinding Gear Games, from their official export" with the tree view, the MIT notices of RePoE and Path of Building when we ship derived files, "Prices: poe.ninja" if prices are used.
 
 The skill's class name is `PathOfExile2`: the profile templates in `templates/configs/Path of Exile 2/` list it under `discoverable_skills`.
 
@@ -239,7 +251,7 @@ The skill's class name is `PathOfExile2`: the profile templates in `templates/co
   - `equipment.<slot>.commonItem`: name, base slug, item class, requirements, item level, `prefixes`/`suffixes` as the game's mod ids with tier (`IncreasedLife4`, `Dexterity4`: the same ids as RePoE's `mods.json`, so stat, tier and range come from there), and a ready `poe2TradeRequest` (a trade query with stat ids and minimums);
   - `skillGems`; `passiveTree.mainTree.selectedSlugs` (`node-<id>`, GGG's node ids) and `priorityList` (the guide's order with node names), plus weapon-set trees, ascendancy, attribute and choice nodes, jewels.
   The client posts that JSON to Core; the text parser stays as a fallback. The challenge page ("Verify you are human") must be solved by the user in a visible window, never by us.
-- **Mobalytics character import** as the source for the player's *current* tree and gear: Mobalytics is a registered GGG OAuth app; players log in there and import their character, and the public character page then has the same JSON as above (allocated passives as `selectedSlugs`). The passive tree coach can compare it with the guide's `priorityList`. A snapshot, refreshed when the player re-imports on Mobalytics.
+- **Mobalytics character import** as the source for the player's *current* tree and gear: Mobalytics is a registered GGG OAuth app; players log in there and import their character, and the public character page then has the same JSON as above (allocated passives as `selectedSlugs`). The passive tree coach takes it as the current tree (`POST /poe2/tree/current`) and compares it with the guide's `priorityList`. A snapshot, refreshed when the player re-imports on Mobalytics.
 - **Maxroll** (`maxroll.gg/poe2/build-guides/<slug>` and `maxroll.gg/poe2/planner/<id>`): a guide page embeds its planner as `data-poe2-profile="<id>"`; the planner is plain JSON at `https://planners.maxroll.gg/profiles/poe2/<id>` (no Cloudflare, works with our honest User-Agent). It has several profiles per guide (e.g. Early Maps / Endgame / Aspirational), each with: equipment per slot (item ids into `items`, with their mods by the game's mod ids and stat values: mapped to trade stats through the mods' texts, see Phase 2), skill gem setups, and the **passive tree as an ordered allocation history** of node ids (the same ids as GGG's tree export) plus quest rewards. That order is exactly what the passive tree coach needs. It is an undocumented endpoint of Maxroll's: fetch only the guide the user pasted, cache it, credit Maxroll.
 
 - **Icy Veins** (`icy-veins.com/poe2/...`): answers 403 to anything but a browser (Cloudflare), so it goes the Mobalytics way: hidden webview in the client, page text plus links to Core. Its guides usually link Path of Building exports; take those when present.
@@ -255,22 +267,50 @@ Opt-in, once, on a button in the PoE2 settings ("Import my key bindings from the
 - Command ↔ action: `OpenMap` open_map, `OpenCharacter` open_character_panel, `OpenInventory` open_inventory_panel, `OpenPassiveTree` open_passive_skills_panel, `OpenSkills` open_skill_panel, `OpenAtlasPassives` open_atlas_passives_screen, `OpenWorld` open_world_panel, `OpenChallenges` open_challenges_panel, `OpenSocial` open_social_panel, `OpenLadder` open_ladder_panel, `TakeScreenshot` take_screenshot, `OpenShop` open_microtransaction_panel, `OpenCosmetics` open_cosmetics_inventory, `OpenPortal` use_portal_scroll (added only when bound), `GoToHideout` uses chat (Enter).
 - GGG forbids programs that "interact with the game or its files". Reading the preferences file once, on the user's request, and never writing it, is our judgement call (Simon decided 2026-12-18); the settings say what is read and why. Never touch anything else in the game folder.
 
-## Passive tree coach (idea, 2026-12-18)
+## Passive tree coach
 
-"Where does my next point go?" with the tree open in game.
+"Where does my next point go?" with the tree open in game. The Wingman names the build guide's next node(s), what they give and the way there from a node the player has; the overlay draws that part of the tree with the way marked (client task: `GET /poe2/tree/view`, event `poe2_show_tree`).
 
-- **Tree data:** GGG's official export (`grindinggear/poe2-skilltree-export`, `data.json`, 5 MB: nodes, groups, positions, connections) is allowed and enough to draw the tree and compute paths.
-- **Target:** the build guide's tree (Mobalytics pages carry the allocated nodes; leveling guides often have stages per level). The build-guide loader extracts it next to the gear.
-- **Current tree:** in order of preference:
-  1. GGG's character API (OAuth `account:characters`) once GGG accepts registrations again;
-  2. the user confirms points as they spend them, and Core counts available points from level-ups in `Client.txt`;
-  3. a screenshot of the open tree on a key press (allowed: once per manual key press, the user knows) read by the vision model, only to double-check, not as the source of truth;
-  4. the website's character endpoints with the user's session are undocumented: ask GGG first.
-- **Answer:** the Wingman names the next node(s) and the way from a landmark ("two nodes up from Sword Mastery, then the notable Blade Flurry"). The overlay shows the relevant tree section drawn from the export, with allocated nodes, the next point and the path highlighted, so nobody needs a second screen.
+### Tree data
+
+- **Source:** GGG's official export, [grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export) (`data.json`, 5.3 MB, 5 592 nodes, commit `73854d1` on 2026-12-18). Credit with the view: "Passive tree data © Grinding Gear Games, from their official export." (`Poe2TreeView.credit`).
+- **Bundled file:** `services/poe2/data/passive-tree.json.gz` (190 KB, 868 KB unpacked), written by `python scripts/poe2_passive_tree.py` (downloads with the honest User-Agent; `--file data.json` for a local copy). Per node: name, kind (`normal`, `notable`, `keystone`, `mastery`, `jewel`, `attribute`, `start`), stat lines without the game's markup (`[Hit|Hits]` → `Hits`), x/y, neighbours (in and out together), the ascendancy's name for ascendancy nodes, arc centres for curved edges. Plus class starts, ascendancy starts and the class/ascendancy overrides (`overridePairs` + `skillOverrides`: the Witch sees "Spell and Minion Damage" where others see "Spell Damage"). Run it after a patch.
+- **Positions:** the export already has x/y per node (y grows downward, Witch at the top), so they are taken as they are. Only a node without them gets group position + orbit radius at its angle (radii `0 82 162 335 493 662 846 251 1080 1322`, nodes per orbit `1 12 24 24 72 72 72 24 72 144`, as Path of Building uses them for PoE2): checked against the export, they reproduce its positions within about one unit. Ascendancy nodes sit in their own areas at the tree's edge.
+- **Graph rules:** the main tree and each ascendancy are separate (the export links class start and ascendancy start; no path crosses). Masteries have no stats in PoE2 and are never stepped through. The class start (and the ascendancy start) count as allocated.
+- Loaded on the coach's first use (about 10 ms).
+
+### Target: the guide's tree
+
+From the loaded build (`Poe2BuildProfile.passives`):
+
+- **Order:** Mobalytics' `priorityList` (usually the notables, in the guide's order), then the guide's other nodes **nearest first**; Maxroll's allocation history in its order; Path of Building and text guides have only a set, so nearest first. Weapon set nodes are left out (their points are a pool of their own).
+- **Ascendancy nodes** are split off with the export (`ascendancy` field), wherever the source puts them (Maxroll and PoB mix them into the tree); their order is the source's.
+- **Paths** are the cheapest way from any node the player has, where a node the guide takes costs 1 and any other 3: the way keeps to the guide's route unless another is much shorter. With `count` > 1 the earlier targets and their paths count as taken. A priority node passed on the way to an earlier one is done and not named again.
+
+### Current tree
+
+What Core knows of the player's tree, in `poe2/tree.json`:
+
+1. **Imported character** (`POST /poe2/tree/current`): a Mobalytics character page (the user imported the character there; the client loads the page as for guides and posts `character.build` with `meta` as `data`): main tree `selectedSlugs` plus ascendancy, weapon set nodes left out, class, ascendancy and level from `meta`. Or a Maxroll planner / Path of Building code of the character in `url` (only its tree is read). Unknown node ids are dropped. A new import starts confirmed points and undo over. Nothing goes into the build guide.
+2. **Confirmed points** (`POST /poe2/tree/allocate`, `allocated: false` for a respec, `POST /poe2/tree/undo`, 50 steps): the overlay's "done" and the skill's `done=true` (the points the last answer named).
+3. **Level** from `Client.txt` (the last level-up line), else the imported character's. **Points** = level − 1 + `quest_points` (set by the player, `PUT /poe2/tree/points`); spent = main tree nodes allocated, the start not counted. Weapon set points, respec costs and other characters in the same log are not considered: Client.txt's level is whatever character levelled last. Simple on purpose.
+4. **Class and ascendancy:** the imported character's, else Client.txt's (it logs the ascendancy name once there is one), else the guide's.
+
+Not used (yet): GGG's character API (OAuth `account:characters`, once GGG takes registrations again), the website's undocumented character endpoints, screenshots of the tree.
+
+### Answer
+
+- `GET /poe2/tree/next`: per target the node (name and stats as the character sees them), the path (points in order, the target last), `from_node` (the allocated node the path hangs on), a **landmark**: the nearest allocated notable, keystone, jewel socket or class start by straight-line distance (in an ascendancy its start too), with the direction from it in screen terms (`up`, `up-right`, … from the coordinates, 8 directions), and an English description: "Brutal (notable), 3 points up of Class start; on the way: Melee Damage, Stun". `known_tree: false` while there is no import and nothing confirmed: the paths then start at the class start. The next ascendancy node comes separately.
+- `GET /poe2/tree/view`: nodes within the radius (plus the far ends of their edges), edges with arc centres (the client draws the shorter arc around it, else a line), flags `allocated`, `target` (in the guide), `next` and `path` (from the next three targets).
+- Events: `poe2_tree_changed` (state) after every change and level-up; `poe2_show_tree` when the Wingman names points. Skills: `self.wingman.poe2.next_passives(count)`, `confirm_passives()`, `tree_state`, `show_tree(found)`, event `"tree_changed"`.
+
+### Skill `path_of_exile_2_coach`
+
+`PathOfExile2Coach` (api_version 3, `auto_activate: false`), on the Guide Wingman (template and the PoE2 setup step, Guide only). One tool, `next_passive_points(count=1, done=False)`: with `done` it first marks the points named last time as taken; returns a few sentences (next node, what it gives in its first stat lines, the way from the landmark, the next ascendancy node, points free) and, with the `show_tree` switch (default on), sends `poe2_show_tree`. The `done` argument is one more than the plan's one-parameter tool: without it the player could only confirm points in the overlay.
 
 ## Phases
 
 1. Core service + API + tests; skill with `search_trade` and `check_item_price`; HUD messages.
 2. Client overlay window + screens, login window, build-guide loader.
 3. Game data lookup (MCP or core tool), once the data source and its license are settled.
-4. Passive tree coach.
+4. Passive tree coach (Core and skill done; the client's tree view and "done"/undo buttons are next).
