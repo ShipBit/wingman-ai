@@ -204,6 +204,15 @@ def test_allocated_nodes_are_skipped_and_landmarks_are_the_nearest_notable(coach
     assert found.targets == [] and found.ascendancy is None and found.remaining == 0
 
 
+def test_a_mobalytics_character_page_has_no_order_and_names_no_ascendancy(coach):
+    build = _build(_passives(priority=[6, 4], allocated=[2, 3, 4, 5, 6], ascendancy=[21]))
+    build.url, build.ascendancy = "https://mobalytics.gg/poe-2/profile/x/characters/Smasher", None
+    coach.holder.build = build
+    found = coach.next(2)
+    assert [t.node.id for t in found.targets] == [2, 3]  # nearest first, not Relentless first
+    assert found.ascendancy_name == "Titan" and found.ascendancy.node.id == 21
+
+
 def test_maxroll_history_is_taken_in_order(coach):
     coach.holder.build = _build(_passives(priority=[5, 2, 6, 3]), Poe2BuildSource.MAXROLL)
     assert [t.node.id for t in coach.next(4).targets] == [5, 2, 6, 3]
@@ -341,4 +350,5 @@ def test_the_skill_names_the_next_point_and_shows_the_tree(coach):
     assert shown[0].targets[0].node.id == 4
     text = asyncio.run(skill.next_passive_points(count=2, done=True))
     assert text.startswith("Marked 3 points as taken.") and "Next: Relentless (notable)" in text
-    assert "Then: Resolute Technique (keystone)" in text and "Points free: 1 of 4" in text
+    assert "Then: Resolute Technique (keystone), 1 point on from Relentless, right of Class start." in text
+    assert "Points free: 1 of 4" in text

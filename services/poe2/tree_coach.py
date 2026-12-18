@@ -46,6 +46,8 @@ MAX_RADIUS = 6000
 VIEW_TARGETS = 3
 PATH_NAMES = 4
 """Steps named in a description before "…"."""
+CHARACTER_PAGE = "/characters/"
+"""In a Mobalytics character page's URL; build pages have a real priority order."""
 
 
 class NoGuide(Exception):
@@ -63,8 +65,13 @@ class Guide:
     """The guide's tree split for the coach: main tree nodes in order, the
     rest nearest first, ascendancy nodes in order."""
 
-    def __init__(self, passives: Poe2BuildPassives, source: Poe2BuildSource, tree: PassiveTree):
+    def __init__(
+        self, passives: Poe2BuildPassives, source: Poe2BuildSource, tree: PassiveTree, url: str = ""
+    ):
         listed = [p.id for p in passives.priority]
+        if source == Poe2BuildSource.MOBALYTICS and CHARACTER_PAGE in (url or ""):
+            # A character page's priority list is grouped, not ordered.
+            source = Poe2BuildSource.POB
         if source == Poe2BuildSource.MAXROLL:
             ordered_all = listed or list(passives.allocated)
             rest_all: list[int] = []
@@ -177,19 +184,20 @@ def _label(node: Poe2TreeNode) -> str:
 
 
 def describe(target: Poe2TreeTarget) -> str:
-    """"Blade Flurry (notable), 3 points up-right of Sword Mastery; on the
-    way: Strength, Attack Speed"."""
+    """"Brutal (notable), 3 points up of Class start; on the way: Melee
+    Damage, Stun", or "… 2 points on from Stun, up of Class start" when the
+    way starts elsewhere than at the landmark."""
     n = len(target.path)
-    points = f"{n} point{'s' if n != 1 else ''}"
-    where = ""
-    if target.landmark and target.landmark.direction != "here":
-        where = f" {target.landmark.direction} of {target.landmark.node.name}"
-    elif target.from_node:
-        where = f" from {target.from_node.name}"
-    text = f"{_label(target.node)}, {points}{where}"
+    text = f"{_label(target.node)}, {n} point{'s' if n != 1 else ''}"
+    landmark, start = target.landmark, target.from_node
+    direction = landmark.direction if landmark and landmark.direction != "here" else None
+    if start and landmark and start.id != landmark.node.id:
+        text += f" on from {start.name}" + (f", {direction} of {landmark.node.name}" if direction else "")
+    elif direction:
+        text += f" {direction} of {landmark.node.name}"
+    elif start:
+        text += f" from {start.name}"
     steps = [s.name or "a passive" for s in target.path[:-1]]
-    if target.from_node and target.landmark and target.from_node.id != target.landmark.node.id and n > 0:
-        text += f", starting next to {target.from_node.name}"
     if steps:
         named = steps[:PATH_NAMES] + (["…"] if len(steps) > PATH_NAMES else [])
         text += "; on the way: " + ", ".join(named)
@@ -254,13 +262,20 @@ class TreeCoach:
             or tree.class_of(log_class)
             or tree.class_of(guide)
         )
-        asc = None
         for name in (state.get("ascendancy"), log_class, build.ascendancy if build is not None else None):
             found = tree.ascendancy_name(name)
             if found and tree.class_of(found) == cls:
-                asc = found
-                break
-        return cls, asc
+                return cls, found
+        # No name given: the ascendancy whose nodes the character, else the guide, has.
+        guide_nodes: list[int] = []
+        if build is not None and build.passives is not None:
+            guide_nodes = [p.id for p in build.passives.ascendancy] + list(build.passives.allocated)
+        for nodes in (state.get("allocated") or [], guide_nodes):
+            for n in nodes:
+                node = tree.nodes.get(n)
+                if node is not None and node.ascendancy and tree.class_of(node.ascendancy) == cls:
+                    return cls, node.ascendancy
+        return cls, None
 
     def _points(self, state: dict) -> Poe2TreePoints:
         tree = self.tree
@@ -398,7 +413,7 @@ class TreeCoach:
         passives = build.passives
         if passives is None or not (passives.allocated or passives.priority or passives.ascendancy):
             raise NoGuide("The loaded build guide has no passive tree. Mobalytics, Maxroll and Path of Building guides have one.")
-        return Guide(passives, build.source, self.tree), build
+        return Guide(passives, build.source, self.tree, build.url), build
 
     def _have(self, state: dict, cls: Optional[str], asc: Optional[str]) -> set[int]:
         tree = self.tree

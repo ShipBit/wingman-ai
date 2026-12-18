@@ -3098,8 +3098,8 @@ class Poe2TreeTarget(BaseModel):
     """The nearest notable, keystone, jewel socket or class start the player
     has (the target's own ascendancy for ascendancy nodes)."""
     description: str
-    """"3 points up-right of Blade Flurry: Strength, Attack Speed, then
-    Heavy Blade" (English, for the Wingman)."""
+    """"Brutal (notable), 3 points up-right of Blade Flurry; on the way:
+    Strength, Attack Speed" (English, for the Wingman)."""
 
 
 class Poe2TreePoints(BaseModel):
