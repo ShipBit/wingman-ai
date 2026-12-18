@@ -84,6 +84,11 @@ dxcam==0.3.0; sys_platform == 'win32'
 # Screenshots under Wayland through xdg-desktop-portal (services/screen_capture.py)
 jeepney>=0.8; sys_platform == 'linux'
 
+# Path of Exile 2 (services/poe2): the trade site over HTTP, live searches
+# over its websocket. Pinned: Core imports both itself.
+httpx==0.28.1
+websockets==16.1.1
+
 # Pocket-TTS
 pocket-tts==4.0.1
 tokenizers==0.23.3 # pocket-tts 4.0.1 calls get_vocab_size, which tokenizers 1.0 removed
