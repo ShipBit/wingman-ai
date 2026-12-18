@@ -67,6 +67,12 @@ Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; 
 | `POST /poe2/session` | `{poesessid}` | `Poe2Status`; 401 for a guest cookie | `post_poe2_session` |
 | `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
 | `PUT /poe2/overlay` | `{open}` | | `put_poe2_overlay` |
+| `PUT /poe2/view` | `Poe2View` `{screen, listing_ids}` (the overlay's screen, `"results"` for the results; the listings in view, top to bottom, 6 at most count) | | `put_poe2_view` |
+| `GET /poe2/history` | | `Poe2HistoryEntry[]` `{id, at, league, spec, summary, total}`, latest first, 50 | `get_poe2_history` |
+| `DELETE /poe2/history/{id}` | | 404 for an unknown id | `delete_poe2_history` |
+| `GET /poe2/purchases` | | `Poe2Purchase[]` `{id, at, item: Poe2ItemView, price_amount, price_currency, search_summary}`, latest first | `get_poe2_purchases` |
+| `POST /poe2/purchases` | `{listing_id}` | `Poe2Purchase`; 404 when Core doesn't know the listing; the same listing again returns its purchase | `post_poe2_purchase` |
+| `DELETE /poe2/purchases/{id}` | | 404 for an unknown id | `delete_poe2_purchase` |
 | `POST /poe2/data/refresh` | | `Poe2Status` | `post_poe2_data_refresh` |
 | `GET /poe2/slot-mods?category=&defence=` | | `Poe2SlotMod[]` (`stat_id, text, kind: common/prefix/suffix, top`) | `get_poe2_slot_mods` |
 | `GET /poe2/stats?q=&limit=` | | `Poe2StatEntry[]` | `get_poe2_stats` |
@@ -110,6 +116,7 @@ Websocket events to the client (`api/commands.py`):
 | `poe2_rate_wait` | `seconds, policy` | no |
 | `poe2_toggle_overlay` | `open` (true, false, null = toggle) | no |
 | `poe2_status_changed` | `status: Poe2Status` (login, settings, level, area, trade data loaded or failed) | no |
+| `poe2_purchase` | `purchase: Poe2Purchase` (a listing was marked as bought) | yes |
 
 ## Phase 1 in Core: decisions
 
@@ -143,15 +150,26 @@ Websocket events to the client (`api/commands.py`):
 - **Settings updates** are partial: the client sends only what changed.
 - **429** answers carry `retry_after` in the body (`Poe2RateLimitError`), so the client needs no header or message parsing.
 
+## Phase 4 in Core: decisions
+
+- **Search history** in `poe2/history.json`: every search that ran (overlay, Wingman, price check; not "more", not live searches), latest first, 50. The same search (same spec without its rows' ids, same league) run again right after keeps its entry with the new time and total; run again later it is a new entry. `summary` is the search in words ("Ring · total maximum Life 80+ (high) · ≤ 2 divine": name, base or category, up to three stats with values and importance, "n more stats", price).
+- **Current search**: the latest search that ran (any of the above) is the overlay's search: spec, league, total and every listing fetched for it, "more" pages included. `refine` and the prompt block start from it; it is not persisted.
+- **What the overlay shows**: `PUT /poe2/view` with the screen and the listings in view, kept in memory next to the current search. The Wingman's prompt gets a block only while PoE2 is on (`enabled`), the overlay is open (`PUT /poe2/overlay`) and the screen is `"results"`: the summary, total, sort in words, and the listings in view (the first five of them; the first five results when the client sends no ids), each with name, price, score and up to three mods that match the search's stats (by stat id, pseudo totals by their wording; without stats in the search the first three explicit mods). At most 1000 characters (about 250 tokens): listings that don't fit are left out. Listings are marked as data in the block.
+- **Purchases** in `poe2/purchases.json` (latest first, 500). Core finds the listing in the current results, then among the listings fetched by earlier searches (with that search's summary), then in the bookmarks (no summary). A listing is bought once: posting it again returns the purchase there, without an event. Each purchase goes to the client (`poe2_purchase`) and to skills (`self.wingman.poe2.on("purchase", cb)`, data `Poe2Purchase`).
+- **Refining** (`self.wingman.poe2.refine(text)`, the skill's `search_trade(request, refine=True)`): the shorthand parser runs on a copy of the current search. New words: "most life first", "highest X", "sort by X" (a stat sorts by the trade site's `stat.<stat id>` key, highest first, and the stat is added if missing), "cheapest (first)" and "lowest price" (sort `price`, now also when the search ranks by weights), "best match" (sort null), "under / below / up to / cheaper than 2 div", "over / at least …", "any price" / "no price limit" (no price filter), "must / required", "important / high / more important", "medium", "low / optional / less important" after a stat ("life is a must") or before it ("must have life"), "remove / without / drop / ignore / no X" (the stat leaves the search; sorting by it goes back to best match), "no corrupted". A new value replaces the old one ("life 100" over "life 80"). Filler words ("is", "a", "make", "add", "first" …) are skipped. A stat that gets an importance gets its slot's top roll as scale. Without a current search it is a new search. The results go to the client as `poe2_search_results`, as for any Wingman search.
+- **Purchase line**: the skill writes one short sentence in character about the purchase (support model if available, else `ai.generate`; `purchase_prompt.md` with the Wingman's backstory and language), shows it in the chat and says it with `SpeechPriority.EVENT`. The purchase (and the line) go into the conversation as a note before the user's next message, so "was that a good deal?" works. Switch: `react_to_purchases`.
+
 ## Skill `path_of_exile_2`
 
 `auto_activate: false` until the user plays PoE2; 2–3 tools, short returns:
 
-- `search_trade(request)`: natural language or shorthand → spec (parser, the AI fills gaps) → search → the overlay opens with the results; returns a two-line summary (count, cheapest, best match).
+- `search_trade(request, refine=False)`: natural language or shorthand → spec (parser, the AI fills gaps) → search → the overlay opens with the results; returns a short summary (count, the search and its sort in words, first and cheapest result). With `refine=True` the request changes the search on screen (sorting, price cap, importance, stats added or removed); the docstring tells the model to refine when the user talks about the results on screen.
 - `check_item_price()`: the last item copied in game → similar listings → price range.
 - Later, with the data source settled: `lookup(name)` for items, uniques, gems, passives (or an MCP server).
 
 HUD: live-search hits and trade whispers as messages; the current search as a pinned info panel.
+
+Prompt hook: while the overlay shows results, the skill's prompt carries the block above (`self.wingman.poe2.screen_context()`), after the tool list. A line in character about each purchase (see Phase 4).
 
 ## Client
 
