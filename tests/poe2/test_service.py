@@ -329,6 +329,8 @@ def test_item_views_from_listings(trade_site):
     assert views[0].type_line == "Sapphire Ring" and views[0].seller == "SellerChar"
     implicit = next(s for s in views[0].sections if s.kind == "implicit")
     assert implicit.lines[0].text == "+23% to Cold Resistance"
+    # The inventory size for the vendor view's tiles (a ring is 1x1).
+    assert (views[0].width, views[0].height) == (1, 1)
     assert [Poe2ItemView.model_validate_json(v.model_dump_json()) for v in views] == views
 
 

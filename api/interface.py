@@ -2817,6 +2817,10 @@ class Poe2ItemView(BaseModel):
     rarity: Optional[str] = None
     frame_type: Optional[int] = None
     icon: Optional[str] = None
+    width: Optional[int] = None
+    """Inventory cells across, from the trade item's `w`."""
+    height: Optional[int] = None
+    """Inventory cells down, from the trade item's `h`."""
     item_level: Optional[int] = None
     properties: list[str]
     requirements: Optional[str] = None
