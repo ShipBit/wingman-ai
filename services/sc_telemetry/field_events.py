@@ -12,6 +12,8 @@ from types import MappingProxyType
 from services.sc_telemetry.events import BASELINE, BY_ID, EventSpec, TelemetryEvent
 from services.sc_telemetry.normalize import normalize
 
+BUDGET_S = 0.003
+"""What the rules of one frame should take at most (a frame comes every 50 ms)."""
 GROUPS = {"telemetry_" + group for group in ("combat", "flight", "ship_alerts", "survival", "body", "wallet")}
 COMPARE = {"eq": operator.eq, "ne": operator.ne, "gt": operator.gt, "lt": operator.lt}
 SAMPLE = normalize(
@@ -191,19 +193,23 @@ class EventData:
         self.rules = [FieldRule(rule, response) for rule in data["rules"]]
         require(len({rule.id for rule in self.rules}) == len(self.rules))
         self.config = data
+        self.slow_frames = 0
+        """Frames whose rules took longer than BUDGET_S. A field test reports it; nothing is skipped."""
 
     def evaluate(self, state, raw, now):
+        """Every rule on every frame. A rule is a few comparisons, so 100 of them take far less than a frame; a
+        time budget that skipped rules would drop events whenever the machine stalls (a GC pause, a busy CI runner),
+        so overruns are only counted."""
         data = {"state": state, "raw": raw}
-        deadline = time.perf_counter() + 0.003
+        started = time.perf_counter()
         events = []
         for rule in self.rules:
-            if time.perf_counter() > deadline:
-                rule.reset()
-                continue
             try:
                 event = rule.update(data, now)
                 if event:
                     events.append(event)
             except (TypeError, ValueError, ArithmeticError):
                 rule.reset()
+        if time.perf_counter() - started > BUDGET_S:
+            self.slow_frames += 1
         return events

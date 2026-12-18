@@ -46,7 +46,9 @@ def test_sdk_presence_contract_cache_and_action_rejections(telemetry, game):
                     assert telemetry.tracked_contract()["details"]["title"] == "Test"
                     telemetry.tracked_contract()["details"].clear()
                 elif i == 3:
-                    assert telemetry.tracked_contract() == {"revision": 2, "details": None}
+                    # A new revision without details keeps the old ones, marked pending (contract.rs).
+                    assert telemetry.tracked_contract() == {
+                        "revision": 2, "details": {"title": "Test"}, "details_revision": 1, "pending": True}
                 else:
                     assert telemetry.tracked_contract() is None
             assert await telemetry.trigger("lights") == "PLAYER_REQUIRED"
@@ -56,7 +58,8 @@ def test_sdk_presence_contract_cache_and_action_rejections(telemetry, game):
             assert game.triggered == ["lights"]
         finally:
             await telemetry.stop()
-        assert telemetry.actions() == [] and telemetry.frame() is None
+        # Without the game, the list it gave last stays, for setting up commands.
+        assert [a["action_name"] for a in telemetry.actions()] == ["lights"] and telemetry.frame() is None
 
     asyncio.run(run())
 
@@ -96,22 +99,72 @@ def test_setup_preserves_unknown_lines_and_can_rollback(tmp_path):
         Setup(str(tmp_path), ["../LIVE"], True)
 
 
-def test_confirmation_identity_expiry_and_target():
+def test_confirmation_identity_expiry_and_target(monkeypatch):
+    from services import action_confirmation as module
+    from services.action_confirmation import EARLY, LATE, STALE, UNCLEAR
+
+    clock = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
     slot = Confirmation()
     action = StarCitizenAction(action_name="lights")
     prompt = slot.reserve("Lights?", action, (1,), "test")
     action.action_name = "changed"
+    # While the question is still being said, a yes is ignored and the proposal stays.
+    assert slot.consume((1,), answer="yes", voice=True) == (prompt, EARLY)
     assert slot.open(prompt, 15)
     assert not slot.reserve("Other?", action, (1,), "test")
     assert slot.consume((1,), answer=True, button="stale") is None
-    assert slot.consume((1,), answer="yes", voice=True) == (prompt, None)
+    assert slot.consume((1,), answer="yes", voice=True, heard_at=clock[0] - 1) == (prompt, EARLY)
     proposal, yes = slot.consume((1,), answer="Ja!")
-    assert yes and proposal.action.action_name == "lights"
+    assert yes is True and proposal.action.action_name == "lights"
     assert slot.consume((1,), answer=True, button=prompt.id) is None
-    for target, seconds, reply in [((2,), 10, "yes"), ((1,), 0, "yes"), ((1,), 15, "yesterday")]:
-        slot.open(slot.reserve("Again?", action, (1,), "test"), seconds)
-        result = slot.consume(target, answer=reply)
-        assert result is None if reply == "yesterday" else result[1] is None
+
+    def ask(seconds=15, target=(1,), voice=True):
+        proposal = slot.reserve("Again?", action, target, "test")
+        slot.open(proposal, seconds, voice=voice)
+        return proposal
+
+    ask(target=(2,))
+    assert slot.consume((1,), answer="yes")[1] == STALE
+    ask()
+    assert slot.consume((1,), answer="yesterday")[1] == UNCLEAR
+    assert slot.consume((1,), answer="yes") is None  # dropped: the next yes is a new request
+    ask(seconds=10)
+    clock[0] += 12
+    assert slot.consume((1,), answer="yes")[1] == LATE
+    ask(seconds=10)
+    clock[0] += 10 + module.LATE_S + 1
+    assert slot.consume((1,), answer="yes") is None  # long after: a new request, not an answer
+
+
+def test_a_question_that_was_not_spoken_is_answered_only_by_button_or_text():
+    slot = Confirmation()
+    proposal = slot.reserve("Lights?", StarCitizenAction(action_name="lights"), (1,), "test")
+    slot.open(proposal, 15, voice=False)
+    assert not slot.listening
+    assert slot.consume((1,), answer="yes", voice=True) is None
+    assert slot.consume((1,), answer="yes") == (proposal, True)  # typed in the chat
+    proposal = slot.reserve("Lights?", StarCitizenAction(action_name="lights"), (1,), "test")
+    slot.open(proposal, 15, voice=False)
+    assert slot.consume((1,), answer=False, button=proposal.id) == (proposal, False)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Yes.", True), ("yes please", True), ("Yeah", True), ("ok", True), ("do it", True), ("go ahead", True),
+        ("Ja bitte", True), ("jawohl", True), ("mach das", True), ("Computer, ja", True), ("oui", True),
+        ("vas-y", True), ("sí", True), ("claro", True),
+        ("no", False), ("nope", False), ("Nee", False), ("nö", False), ("cancel", False), ("lass es", False),
+        ("nein danke", False), ("never mind", False), ("non", False), ("no gracias", False),
+        ("yes no", None), ("yesterday", None), ("what is my fuel", None), ("ja aber erst die Landung", None),
+        ("", None),
+    ],
+)
+def test_short_answers_are_understood_in_every_client_language(text, expected):
+    from services.action_confirmation import classify
+
+    assert classify(text, "Computer") is expected
 
 
 def test_background_tasks_lose_permission_and_commands_are_checked_before_wait(monkeypatch):

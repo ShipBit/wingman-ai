@@ -44,6 +44,8 @@ FAILED_FRAMES_INCOMPATIBLE = 50
 MIN_STATE_INTERVAL_S = 0.2
 LOG_EVERY_S = 30.0
 DATA_DIR_NAME = "sc_telemetry"
+ACTIONS_FILE = "actions.json"
+"""The game actions the game listed last, for setting up commands while it is not running."""
 VARIABLE_RECORD = "windows_variable.json"
 """Whether Core set the Windows variable. Core removes only a variable it set itself, never one set by hand."""
 
@@ -139,6 +141,7 @@ class ScTelemetryService:
         self._game_path = ""
         self._game_log = GameLogCheck()
         self._game_without_telemetry = False
+        self._game_answers = False
         self._game_checked_at = 0.0
         self._published: Optional[ScTelemetryStatus] = None
         self._publishing: set[asyncio.Future] = set()
@@ -327,11 +330,43 @@ class ScTelemetryService:
             return self._generation, self._session, bool(state), vehicle.get("name"), player.get("seat")
 
     def actions(self) -> list[dict]:
+        """The game actions of the connected game. Without one, the list the game gave last time: the player sets
+        up commands with them before starting the game. Whether one runs is decided by the game when it is
+        triggered (UNKNOWN_ACTION after a patch removed it)."""
         reader = self._reader
-        return [
+        live = [
             {"action_name": a.action_name, "category": a.category, "holdable": a.holdable}
             for a in reader.actions
         ] if reader else []
+        if live:
+            return live
+        try:
+            known = json.loads((Path(get_generated_files_dir(DATA_DIR_NAME)) / ACTIONS_FILE).read_text(encoding="utf-8"))
+            return [
+                {"action_name": str(a["action_name"]), "category": str(a["category"]), "holdable": bool(a["holdable"])}
+                for a in known
+            ][:1000]
+        except (OSError, ValueError, TypeError, KeyError):
+            return []
+
+    def _remember_actions(self) -> None:
+        """Keep the game's action list for actions() while the game is not running. Runs on the reader thread."""
+        reader = self._reader
+        actions = [
+            {"action_name": a.action_name, "category": a.category, "holdable": a.holdable}
+            for a in (reader.actions if reader else ())
+        ]
+        if not actions:
+            return
+        path = Path(get_generated_files_dir(DATA_DIR_NAME)) / ACTIONS_FILE
+        try:
+            raw = json.dumps(actions, indent=0).encode("utf-8")
+            if not path.exists() or path.read_bytes() != raw:
+                from services.sc_gamelog.rules import _write_atomic
+
+                _write_atomic(path, raw)
+        except OSError as error:
+            self._log_limited("actions", f"cannot keep the game's action list: {error!r}")
 
     async def trigger(self, name: str, hold_ms: int | None = None) -> str:
         from services.action_origin import player_initiated
@@ -442,7 +477,8 @@ class ScTelemetryService:
                     ScTelemetryState.GAME_WITHOUT_TELEMETRY,
                 )
                 now = time.monotonic()
-                if not waiting:
+                if not waiting or self._game_answers:
+                    # The game answered on the port (a passphrase lockout, a game quitting): it runs with telemetry.
                     self._game_without_telemetry = False
                 elif now - self._game_checked_at >= GAME_LOG_CHECK_S:
                     self._game_checked_at = now
@@ -469,6 +505,8 @@ class ScTelemetryService:
             if "header" in frame:
                 sequence = int(frame["header"].get("sequence", 0))
                 if sequence == self._sequence and self._message is not None:
+                    # The same frame sent again: nothing new, but the stream is alive.
+                    self._last_frame_at = time.monotonic()
                     return
                 if self._sequence is not None and sequence < self._sequence:
                     self._reset_handler()
@@ -476,11 +514,13 @@ class ScTelemetryService:
                     self._recent.clear()
                     self._contract = None
                 self._sequence = sequence
+            # Every frame, also in menus and while loading: the details come once per revision (contract.rs).
+            self._absorb_contract(frame)
             if "game" in frame and frame["game"].get("state") != "GAME_STATE_IN_GAME":
                 if self._state is not None:
                     self._session += 1
                     self._reset_handler()
-                self._state = self._message = self._contract = None
+                self._state = self._message = None
                 self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
@@ -494,15 +534,6 @@ class ScTelemetryService:
             if self._data.events and self._data.events.rules:
                 from services.sc_telemetry.schema import raw_frame
                 events += self._data.events.evaluate(self._handler.latest, raw_frame(self._message), t)
-            contract = frame.get("actor", {}).get("state", {}).get("tracked_contract", {})
-            revision = contract.get("revision")
-            if not revision:
-                self._contract = None
-            elif "details" in contract or revision != (self._contract or {}).get("revision"):
-                self._contract = {"revision": revision, "details": contract.get("details")}
-                details = self._contract["details"]
-                if details and "ends_at_unix_ms" in details:
-                    details["ends_at_unix_ms"] = int(details["ends_at_unix_ms"])
             state = self._handler.latest
             self._state = state
             if not self._history or t - self._history[-1]["time"] >= 1:
@@ -520,6 +551,27 @@ class ScTelemetryService:
             self._log_limited("broken", f"part of a frame left out, a game patch may have changed it: {broken[0]}")
         if events:
             self._call_soon(self._deliver, generation, events)
+
+    def _absorb_contract(self, frame: dict) -> None:
+        """The tracked contract, kept between frames like the SDK's ContractLatch (contract.rs): its details arrive
+        once per revision. A frame without a tracked contract, or with revision 0, clears it. A new revision without
+        details keeps the old ones, marked pending, until its own arrive. Runs under the lock."""
+        contract = ((frame.get("actor") or {}).get("state") or {}).get("tracked_contract") or {}
+        revision = int(contract.get("revision") or 0)
+        if not revision:
+            self._contract = None
+            return
+        details = contract.get("details")
+        if details is not None:
+            details = copy.deepcopy(details)
+            if "ends_at_unix_ms" in details:
+                details["ends_at_unix_ms"] = int(details["ends_at_unix_ms"])
+            self._contract = {"revision": revision, "details": details, "details_revision": revision, "pending": False}
+        elif self._contract is None:
+            self._contract = {"revision": revision, "details": None, "details_revision": 0, "pending": True}
+        else:
+            self._contract["revision"] = revision
+            self._contract["pending"] = self._contract["details_revision"] != revision
 
     def _on_frame_error(self, generation: int, error: Exception) -> None:
         if generation != self._generation:
@@ -550,10 +602,13 @@ class ScTelemetryService:
                 self._last_frame_at = 0.0
                 self._reset_handler()
             self._reader_state = state
+            self._game_answers = state == reader.WAITING and detail == reader.ANSWERED
             if state == reader.INCOMPATIBLE:
                 self._detail = detail
             elif self._failed_frames < FAILED_FRAMES_INCOMPATIBLE:
                 self._detail = None
+        if state == reader.CONNECTED:
+            self._remember_actions()
         if state == reader.INCOMPATIBLE:
             self._log_limited("incompatible", f"the game answers in a way Wingman does not know: {detail}")
         elif state in (reader.CONNECTED, reader.LIVE):

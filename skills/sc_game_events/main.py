@@ -583,7 +583,10 @@ class ScGameEvents(Skill):
             missions = self._missions(state)
             source = self.wingman.sc_telemetry
             if source.available and source.live:
-                details = (source.tracked_contract() or {}).get("details") or {}
+                tracked = source.tracked_contract() or {}
+                # Pending: the game moved on to a new revision whose details have not come yet. The old objective
+                # is not the current one anymore.
+                details = {} if tracked.get("pending") else tracked.get("details") or {}
                 if title := _literal(details.get("title")):
                     missions += f"\nTracked in game: {title}."
                 if objective := _literal(details.get("current_objective", {}).get("text")):

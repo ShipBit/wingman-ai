@@ -59,7 +59,7 @@ class FakeGame:
     between, like the game in its menus, until `close_stream` or `stop`. With `telemetry=False` it answers like a
     game without the service (a patch that renamed it)."""
 
-    def __init__(self, telemetry: bool = True) -> None:
+    def __init__(self, telemetry: bool = True, port: int = 0) -> None:
         self._frames: list[dict] = []
         self._new = threading.Condition()
         self._closed = False
@@ -77,9 +77,18 @@ class FakeGame:
                     self._stream, request_deserializer=request_cls.FromString,
                     response_serializer=lambda message: message.SerializeToString())})
             self.server.add_generic_rpc_handlers((handler,))
-        self.port = self.server.add_insecure_port("127.0.0.1:0")
+        self.port = self.server.add_insecure_port(f"127.0.0.1:{port}")
         self.address = f"127.0.0.1:{self.port}"
         self.server.start()
+
+    @staticmethod
+    def free_port() -> int:
+        """A port nothing listens on right now, for a game that starts later."""
+        import socket
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            return probe.getsockname()[1]
 
     def send(self, *frames: dict) -> None:
         with self._new:

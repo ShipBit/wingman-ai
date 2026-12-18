@@ -21,7 +21,14 @@ from services.sc_telemetry.schema import SERVICE, STREAM_METHOD, message_class, 
 ADDRESS = "127.0.0.1:2942"
 CONNECT_TIMEOUT_S = 2.0
 RETRY_S = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
-"""Waits between attempts. Loopback connects are cheap, and the user asks about the ship right after spawning."""
+"""Waits between attempts on a game that answers but fails the call (backoff.rs). Reset after a session of a second."""
+NOTHING_LISTENS_S = 2.0
+"""Wait while nothing listens on the port. A loopback connect is cheap, and the player expects Wingman to notice the
+game within seconds of switching Game Telemetry on, however long Core has been waiting."""
+LAUNCH_WINDOW_S = 15.0
+"""Right after the reader starts, a failing game is retried at least every 2 s (stream.rs's launch window)."""
+ANSWERED = "answered"
+"""Detail of WAITING when the game answered but the call failed (lockout, a quitting game): it runs."""
 JOIN_TIMEOUT_S = 5.0
 
 WAITING = "waiting"
@@ -87,8 +94,9 @@ class TelemetryReader:
         return not self._thread.is_alive()
 
     def _to(self, state: str, detail: str | None = None) -> None:
-        if state != self._state or state == INCOMPATIBLE:
+        if state != self._state or state == INCOMPATIBLE or detail != getattr(self, "_detail", None):
             self._state = state
+            self._detail = detail
             self._on_state(state, detail)
 
     def _run(self) -> None:
@@ -100,7 +108,7 @@ class TelemetryReader:
             return
         request_cls, response_cls = message_classes()
         rejected = False
-        launch_until = time.monotonic() + 15
+        launch_until = time.monotonic() + LAUNCH_WINDOW_S
         attempt = 0
         while not self._stop.is_set():
             started = None
@@ -113,6 +121,7 @@ class TelemetryReader:
                     break
                 if not self._connect(channel):
                     rejected = False
+                    attempt = -1  # nothing listens: no backoff, the next game starts fresh
                 elif not rejected:
                     probing = True
                     probe = channel.unary_unary(
@@ -138,7 +147,7 @@ class TelemetryReader:
                 elif code in INCOMPATIBLE_CODES:
                     self._to(INCOMPATIBLE, code.name)
                 else:
-                    self._to(WAITING)
+                    self._to(WAITING, ANSWERED)
             except Exception as error:  # noqa: BLE001 - the reader outlives anything and reconnects
                 if self._stop.is_set():
                     break
@@ -150,9 +159,13 @@ class TelemetryReader:
                 channel.close()
             if started is not None and time.monotonic() - started >= 1:
                 attempt = 0
-            delay = RETRY_S[min(attempt, len(RETRY_S) - 1)]
-            cap = 2 if time.monotonic() < launch_until else 30
-            self._stop.wait(1.0 if rejected else min(cap, delay * random.uniform(0.8, 1.2)))
+            if attempt < 0:
+                wait = NOTHING_LISTENS_S
+            else:
+                delay = RETRY_S[min(attempt, len(RETRY_S) - 1)]
+                cap = 2 if time.monotonic() < launch_until else 30
+                wait = 1.0 if rejected else min(cap, delay * random.uniform(0.8, 1.2))
+            self._stop.wait(wait)
             attempt += 1
         self._to(STOPPED)
 

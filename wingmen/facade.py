@@ -1880,7 +1880,10 @@ class SkillScTelemetry:
         return self._service().frame()
 
     def tracked_contract(self) -> Optional[dict]:
-        """Current revision and details, or None. Details may still be pending."""
+        """The contract the player tracks, or None: `revision`, `details` (the game's ContractDetails, sent once per
+        revision and kept here between frames, like the SDK's ContractLatch), `details_revision` and `pending`. While
+        `pending` is true, the game announced a newer revision whose details have not arrived yet: `details` are
+        the previous revision's, so do not present them as current."""
         return self._service().tracked_contract()
 
     def actions(self) -> list[dict]:

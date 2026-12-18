@@ -9,6 +9,8 @@ import tempfile
 
 from services.star_citizen.game_folder import ENVIRONMENTS
 
+BACKUP_NAME = "user.cfg.before-wingman.bak"
+
 
 def _replace(path: Path, content: bytes) -> None:
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
@@ -64,8 +66,10 @@ class Setup:
     def write(self):
         for path in self.paths:
             original = path.read_bytes() if path.exists() else None
-            if original is not None:
-                backup = path.with_suffix(f".cfg.{secrets.token_hex(6)}.bak")
+            # One backup per folder: the file as it was before Wingman first changed it. A new one on every
+            # setup would pile up copies of old passphrases in the game folder.
+            backup = path.with_name(BACKUP_NAME)
+            if original is not None and not backup.exists():
                 _replace(backup, original)
             _replace(path, updated(original or b"", self.secret, self.actions))
             self.saved[path] = original

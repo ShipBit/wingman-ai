@@ -191,7 +191,9 @@ def normalize(frame: dict) -> dict:
         "derived": {
             "in_planet_frame": in_planet,
             "heading_valid": in_planet,
-            "radar_valid": in_planet and instruments["radar_altitude_sent"] and instruments["radar_altitude"] != altitude,
+            # radar_altitude has no presence: 0.0 is also what a frame without it reads. Landed, 0 m is the reading.
+            "radar_valid": in_planet and (instruments["radar_altitude_sent"] or bool(vehicle and vehicle["landed"]))
+            and instruments["radar_altitude"] != altitude,
             "in_quantum_mode": bool(vehicle) and vehicle["lights"]["qdrv"] == "nominal",
         },
     }

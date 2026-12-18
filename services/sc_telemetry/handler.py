@@ -144,9 +144,17 @@ class Handler:
             contract = actor.get("tracked_contract", {})
             if "details" in contract or not contract.get("revision"):
                 current["objective"] = ("objective", contract.get("details", {}).get("current_objective", {}).get("text"))
+            # The context keeps the last value that was set: a gap without one ("not set outside any jurisdiction")
+            # does not count as a change, but Hurston, nothing, then Crusader is one. The first sample is the
+            # baseline and fires nothing.
             for key, (field, value) in current.items():
-                previous = self._context.get(key)
-                if value is not None and previous is not None and previous != value:
+                if key not in self._context:
+                    self._context[key] = value
+                    continue
+                if value is None:
+                    continue
+                previous = self._context[key]
+                if previous is not None and previous != value:
                     fired.append(self._event(key + "_changed", t, **{field: value}))
                 self._context[key] = value
         if player is not None:

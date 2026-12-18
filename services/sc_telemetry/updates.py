@@ -19,6 +19,10 @@ from services.system_manager import LOCAL_VERSION
 
 URL = "https://raw.githubusercontent.com/ShipBit/wingman-star-citizen-data/main/telemetry/"
 LIMIT = 1024 * 1024
+BUNDLED_EVENTS = Path(__file__).with_name("events.json")
+_ETAGS: dict[str, str] = {}
+"""Per file, the ETag of the last download that was checked. Kept for the process: a Retry or a new passphrase
+restarts the reader, and that must not fetch unchanged files again."""
 
 
 def package(raw: bytes) -> dict:
@@ -109,28 +113,46 @@ class DataSource:
         self.activate()
 
     def activate(self):
+        """Take the highest valid revision of each file: the cached download, or for the events the copy this Core
+        ships, so its field rules run without a download too."""
         from services.sc_telemetry.field_events import EventData
         from services.sc_telemetry.schema import message_classes
 
         self.failures = 0
+        rejected = self._rejected()
         for name in ("schema", "events"):
-            try:
-                raw = (self.directory / f"{name}.json").read_bytes()
-                revision = package(raw)["revision"]
-                if self.revisions.get(name, 0) >= revision:
-                    continue
-                if name == "schema":
-                    if self.bad.exists() and json.loads(self.bad.read_bytes()) >= revision:
+            sources = [self.directory / f"{name}.json"]
+            if name == "schema":
+                sources.append(self.directory / "schema.previous.json")
+            else:
+                sources.append(BUNDLED_EVENTS)
+            for path in sources:
+                try:
+                    raw = path.read_bytes()
+                    revision = package(raw)["revision"]
+                    if self.revisions.get(name, 0) >= revision:
                         continue
-                    self.schema = load_schema(raw)
-                else:
-                    cls = self.schema.response if self.schema else message_classes()[1]
-                    self.events = EventData(package(raw), cls)
-                self.revisions[name] = revision
-            except FileNotFoundError:
-                continue
-            except Exception as error:
-                self.log(name, f"ignored invalid {name} cache ({type(error).__name__})")
+                    if name == "schema":
+                        if revision in rejected:
+                            continue
+                        self.schema = load_schema(raw)
+                    else:
+                        cls = self.schema.response if self.schema else message_classes()[1]
+                        self.events = EventData(package(raw), cls)
+                    self.revisions[name] = revision
+                except FileNotFoundError:
+                    continue
+                except Exception as error:
+                    self.log(name, f"ignored invalid {name} file {path.name} ({type(error).__name__})")
+
+    def _rejected(self) -> set[int]:
+        """Schema revisions that failed to decode the game's frames. Never used again."""
+        try:
+            value = json.loads(self.bad.read_bytes())
+        except (OSError, ValueError):
+            return set()
+        values = value if isinstance(value, list) else [value]
+        return {v for v in values if type(v) is int}
 
     def decode(self, message):
         if self.schema is None:
@@ -145,12 +167,16 @@ class DataSource:
                 revision = self.schema.info["revision"]
                 self.schema = None
                 self.events = None
+                self.revisions.pop("schema", None)
                 self.revisions.pop("events", None)
                 try:
-                    _write_atomic(self.bad, json.dumps(revision).encode())
+                    _write_atomic(self.bad, json.dumps(sorted(self._rejected() | {revision})).encode())
                 except OSError:
                     self.log("schema", "could not persist rejected schema revision")
-                self.log("schema", "repeated schema decode failures, using the bundled schema")
+                # Back to the last downloaded revision that worked, else the bundled schema. The events follow it.
+                self.activate()
+                source = f"revision {self.schema.info['revision']}" if self.schema else "the bundled schema"
+                self.log("schema", f"repeated schema decode failures, using {source}")
             return message
 
     async def refresh(self):
@@ -162,9 +188,11 @@ class DataSource:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
                 for name in ("schema", "events"):
                     try:
-                        async with client.get(URL + name + ".json", allow_redirects=False) as response:
+                        headers = {"If-None-Match": _ETAGS[name]} if name in _ETAGS else {}
+                        async with client.get(URL + name + ".json", allow_redirects=False, headers=headers) as response:
                             if response.status != 200:
                                 continue
+                            etag = response.headers.get("ETag")
                             raw = bytearray()
                             async for chunk in response.content.iter_chunked(65536):
                                 raw.extend(chunk)
@@ -179,12 +207,21 @@ class DataSource:
                             except (ValueError, KeyError, TypeError):
                                 pass
                         if data["revision"] <= revision:
+                            if etag:
+                                _ETAGS[name] = etag
                             continue
                         if name == "schema":
+                            if data["revision"] in self._rejected():
+                                continue
                             candidate = load_schema(raw)
+                            if path.exists():
+                                # The revision before stays as the fallback should this one fail on the game's frames.
+                                await asyncio.to_thread(_write_atomic, self.directory / "schema.previous.json", path.read_bytes())
                         else:
                             EventData(data, candidate.response if candidate else message_classes()[1])
                         await asyncio.to_thread(_write_atomic, path, raw)
+                        if etag:
+                            _ETAGS[name] = etag
                     except Exception as error:
                         self.log(name, f"update unavailable ({type(error).__name__})")
             await asyncio.sleep(1800)
