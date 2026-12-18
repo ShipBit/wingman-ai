@@ -170,6 +170,8 @@ class ClientLogWatcher:
         self.path: Optional[Path] = None
         self.last_area: Optional[LogEvent] = None
         self.last_level: Optional[LogEvent] = None
+        self.levels: dict[str, LogEvent] = {}
+        """Each character's last level-up by name, the latest last."""
 
     def start(self) -> None:
         if self._thread:
@@ -221,16 +223,20 @@ class ClientLogWatcher:
         return size
 
     def prime_from_text(self, text: str) -> None:
-        for line in reversed(text.splitlines()):
+        """The last area and every character's last level-up in the tail."""
+        for line in text.splitlines():
             event = parse_line(line.strip())
             if event is None:
                 continue
-            if event.type == "area" and self.last_area is None:
+            if event.type == "area":
                 self.last_area = event
-            if event.type == "level_up" and self.last_level is None:
-                self.last_level = event
-            if self.last_area and self.last_level:
-                break
+            elif event.type == "level_up":
+                self._level_up(event)
+
+    def _level_up(self, event: LogEvent) -> None:
+        self.last_level = event
+        self.levels.pop(event.name, None)
+        self.levels[event.name] = event
 
     def _read_new(self, offset: int, partial: bytes) -> tuple[int, bytes]:
         try:
@@ -258,5 +264,5 @@ class ClientLogWatcher:
         if event.type == "area":
             self.last_area = event
         elif event.type == "level_up":
-            self.last_level = event
+            self._level_up(event)
         self._on_event(event)
