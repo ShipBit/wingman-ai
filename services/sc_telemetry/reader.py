@@ -100,11 +100,12 @@ class TelemetryReader:
             return
         request_cls, response_cls = message_classes()
         rejected = False
+        launch_until = time.monotonic() + 15
         attempt = 0
         while not self._stop.is_set():
             started = None
             probing = False
-            channel = grpc.insecure_channel(self._address, options=(("grpc.max_receive_message_length", 1 << 20),))
+            channel = grpc.insecure_channel(self._address, options=(("grpc.max_receive_message_length", 1 << 20), ("grpc.enable_retries", 0)))
             with self._lock:
                 self._channel = channel
             try:
@@ -121,7 +122,8 @@ class TelemetryReader:
                     )
                     result = probe(message_class("ListTriggerableActionsRequest")(), timeout=5, metadata=self._metadata())
                     probing = False
-                    self.actions = tuple(result.actions)
+                    with self._lock:
+                        self.actions = tuple(result.actions)
                     started = time.monotonic()
                     self._stream(channel, request_cls, response_cls)
             except grpc.RpcError as error:
@@ -144,14 +146,49 @@ class TelemetryReader:
             finally:
                 with self._lock:
                     self._channel = None
-                self.actions = ()
+                    self.actions = ()
                 channel.close()
             if started is not None and time.monotonic() - started >= 1:
                 attempt = 0
             delay = RETRY_S[min(attempt, len(RETRY_S) - 1)]
-            self._stop.wait(1.0 if rejected else delay * random.uniform(0.8, 1.2))
+            cap = 2 if time.monotonic() < launch_until else 30
+            self._stop.wait(1.0 if rejected else min(cap, delay * random.uniform(0.8, 1.2)))
             attempt += 1
         self._to(STOPPED)
+
+    def trigger(self, name: str, hold_ms: int | None = None) -> str:
+        """One attempt on the authenticated session. Never replay a gameplay input."""
+        from services.action_origin import player_initiated
+
+        if not player_initiated():
+            return "PLAYER_REQUIRED"
+        with self._lock:
+            channel, actions = self._channel, self.actions
+        if channel is None or self._stop.is_set():
+            return "DISCONNECTED"
+        action = next((a for a in actions if a.action_name == name), None)
+        if action is None:
+            return "UNKNOWN_ACTION"
+        if hold_ms is not None and (type(hold_ms) is not int or not 0 <= hold_ms <= 10000):
+            return "INVALID_HOLD"
+        if hold_ms and not action.holdable:
+            return "HOLD_NOT_ALLOWED"
+        request = message_class("TriggerGameActionRequest")(action_name=name)
+        if hold_ms is not None:
+            request.hold_ms = hold_ms
+        try:
+            call = channel.unary_unary(
+                f"/{SERVICE}/TriggerGameAction",
+                request_serializer=lambda req: req.SerializeToString(),
+                response_deserializer=message_class("TriggerGameActionResponse").FromString,
+            )
+            response = call(request, metadata=self._metadata(), timeout=5)
+        except grpc.RpcError as error:
+            return error.code().name
+        except ValueError:  # The connection closed during dispatch.
+            return "DISCONNECTED"
+        status = response.DESCRIPTOR.fields_by_name["status"].enum_type.values_by_number.get(response.status)
+        return status.name.removeprefix("TRIGGER_GAME_ACTION_STATUS_") if status else "UNKNOWN_STATUS"
 
     def _metadata(self):
         return (("authorization", f"Bearer {self._passphrase}"),)

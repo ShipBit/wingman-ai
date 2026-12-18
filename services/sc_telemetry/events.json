@@ -1,0 +1,312 @@
+{
+  "format_version": 1,
+  "minimum_core_version": "3.3.0",
+  "revision": 1,
+  "thresholds": {
+    "health_low": 0.3,
+    "oxygen_low": 0.2,
+    "hunger_low": 0.25,
+    "thirst_low": 0.25,
+    "countermeasure_bursts": 3,
+    "hydrogen_low": 0.15,
+    "shields_low": 0.25,
+    "shields_rearm": 0.4
+  },
+  "timing": {
+    "EVA_STABLE_S": 1.5,
+    "UEC_QUIET_S": 5.0,
+    "EXHAUSTED_BPM": 170.0,
+    "EXHAUSTED_SPIKES": 2,
+    "EXHAUSTED_WINDOW_S": 10.0,
+    "RECOVERED_BPM": 150.0,
+    "RESPAWN_HEALTH": 0.9,
+    "GROUND_VEHICLE_AFTER_S": 12.0
+  },
+  "holds": {
+    "powerplant": [
+      1.0,
+      1.0
+    ],
+    "engines_off": [
+      1.0,
+      0.0
+    ],
+    "engines_damaged": [
+      1.0,
+      0.0
+    ],
+    "shields_down": [
+      1.5,
+      3.0
+    ],
+    "weapons_major": [
+      1.0,
+      0.0
+    ],
+    "boost_critical": [
+      0.3,
+      0.0
+    ],
+    "landed": [
+      1.0,
+      1.0
+    ],
+    "quantum": [
+      1.0,
+      1.0
+    ],
+    "jump": [
+      1.5,
+      8.0
+    ],
+    "prox": [
+      0.2,
+      0.0
+    ],
+    "hit": [
+      0.0,
+      0.0
+    ],
+    "lock": [
+      1.0,
+      0.0
+    ]
+  },
+  "events": [
+    {
+      "id": "powerplant_offline",
+      "group": "ship",
+      "text": "The ship's powerplant went offline.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "powerplant_online",
+      "group": "ship",
+      "text": "The ship's powerplant is back online.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "engines_damaged",
+      "group": "ship",
+      "text": "The engines are damaged.",
+      "cooldown_s": 120
+    },
+    {
+      "id": "engines_offline",
+      "group": "ship",
+      "text": "The engines are offline.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "shields_low",
+      "group": "ship",
+      "text": "Shields at {percent}%.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "shields_down",
+      "group": "ship",
+      "text": "The shields are down.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "shields_restored",
+      "group": "ship",
+      "text": "The shields are back up.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "weapons_unavailable",
+      "group": "ship",
+      "text": "The weapons have no power.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "boost_depleted",
+      "group": "ship",
+      "text": "Boost is nearly empty.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "hydrogen_low",
+      "group": "ship",
+      "text": "Hydrogen fuel is low: {percent} percent.",
+      "cooldown_s": 300
+    },
+    {
+      "id": "landed",
+      "group": "ship",
+      "text": "The ship has landed.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "took_off",
+      "group": "ship",
+      "text": "The ship took off.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "gear_deployed",
+      "group": "ship",
+      "text": "The landing gear is down.",
+      "cooldown_s": 20
+    },
+    {
+      "id": "gear_retracted",
+      "group": "ship",
+      "text": "The landing gear is up.",
+      "cooldown_s": 20
+    },
+    {
+      "id": "quantum_mode_on",
+      "group": "ship",
+      "text": "Switched to quantum mode.",
+      "cooldown_s": 20
+    },
+    {
+      "id": "quantum_mode_off",
+      "group": "ship",
+      "text": "Left quantum mode.",
+      "cooldown_s": 20
+    },
+    {
+      "id": "jump_started",
+      "group": "ship",
+      "text": "The quantum jump has started.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "jump_finished",
+      "group": "ship",
+      "text": "The quantum jump is over.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "proximity_warning",
+      "group": "ship",
+      "text": "Collision warning: very close to something.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "vehicle_changed",
+      "group": "ship",
+      "text": "Now in {vehicle}.",
+      "cooldown_s": 10
+    },
+    {
+      "id": "under_fire",
+      "group": "ship",
+      "text": "The ship is taking hits.",
+      "cooldown_s": 90
+    },
+    {
+      "id": "locked_on",
+      "group": "ship",
+      "text": "Something has a lock on the ship.",
+      "cooldown_s": 90
+    },
+    {
+      "id": "countermeasures_low",
+      "group": "ship",
+      "text": "{kind} countermeasures are running low: {count} left.",
+      "cooldown_s": 120
+    },
+    {
+      "id": "countermeasures_empty",
+      "group": "ship",
+      "text": "{kind} countermeasures are used up.",
+      "cooldown_s": 120
+    },
+    {
+      "id": "ground_vehicle_entered",
+      "group": "vehicle",
+      "text": "Now in {vehicle}.",
+      "cooldown_s": 10
+    },
+    {
+      "id": "health_low",
+      "group": "on_foot",
+      "text": "The pilot's health is low: {percent} percent.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "player_down",
+      "group": "on_foot",
+      "text": "The pilot is down.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "respawned",
+      "group": "on_foot",
+      "text": "The pilot has respawned.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "oxygen_low",
+      "group": "on_foot",
+      "text": "Oxygen is low: {percent} percent.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "not_breathable",
+      "group": "on_foot",
+      "text": "The air here is not breathable.",
+      "cooldown_s": 120
+    },
+    {
+      "id": "exhausted",
+      "group": "on_foot",
+      "text": "The pilot is out of breath.",
+      "cooldown_s": 120
+    },
+    {
+      "id": "hunger_low",
+      "group": "on_foot",
+      "text": "The pilot is getting hungry.",
+      "cooldown_s": 600
+    },
+    {
+      "id": "thirst_low",
+      "group": "on_foot",
+      "text": "The pilot is getting thirsty.",
+      "cooldown_s": 600
+    },
+    {
+      "id": "intoxicated",
+      "group": "on_foot",
+      "text": "The pilot is getting drunk.",
+      "cooldown_s": 600
+    },
+    {
+      "id": "uec_changed",
+      "group": "wallet",
+      "text": "The wallet changed by {delta} aUEC, now {balance} aUEC.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "location_changed",
+      "group": "on_foot",
+      "text": "The user is now at {place}.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "jurisdiction_changed",
+      "group": "on_foot",
+      "text": "The user entered the jurisdiction of {place}.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "crime_stat_changed",
+      "group": "on_foot",
+      "text": "The user’s CrimeStat is now {rating}.",
+      "cooldown_s": 30
+    },
+    {
+      "id": "objective_changed",
+      "group": "on_foot",
+      "text": "The user’s current objective is {objective}.",
+      "cooldown_s": 30
+    }
+  ],
+  "rules": []
+}

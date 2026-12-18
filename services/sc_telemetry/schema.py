@@ -36,6 +36,28 @@ def message_classes() -> tuple[type, type]:
     return message_class("TelemetryStreamRequest"), message_class("TelemetryStreamResponse")
 
 
+def raw_frame(message) -> dict:
+    """Preserve optional absence and exact integer values, including uint64."""
+    from google.protobuf.descriptor import FieldDescriptor
+
+    result = json_format.MessageToDict(
+        message, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
+    )
+
+    def convert(data, descriptor):
+        for name, value in data.items():
+            field = descriptor.fields_by_name[name]
+            many = field.is_repeated if hasattr(field, "is_repeated") else field.label == FieldDescriptor.LABEL_REPEATED
+            if field.message_type:
+                for child in value if many else [value]:
+                    convert(child, field.message_type)
+            elif field.cpp_type in (FieldDescriptor.CPPTYPE_INT64, FieldDescriptor.CPPTYPE_UINT64):
+                data[name] = list(map(int, value)) if many else int(value)
+
+    convert(result, message.DESCRIPTOR)
+    return result
+
+
 def to_dict(message) -> dict:
     """The frame as a dict with the schema's field names. Fields at their default value (0, false, "") are left
     out, int64 values come as strings, and an enum value the schema does not know comes as its number."""

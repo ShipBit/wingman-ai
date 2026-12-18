@@ -33,8 +33,38 @@ The Windows environment switch from earlier builds is removed only if Wingman re
 | `windows_env.py` | The Windows user variable (the only OS code) |
 
 The status the client shows: `off`, `waiting` (nothing answers), `game_without_telemetry` (the game runs, its log has
-no telemetry line: restart the launcher), `connected` (menus, loading), `live`, `incompatible` (the game answers in
+no telemetry line, check the in-game setting), `connected` (menus, loading), `live`, `incompatible` (the game answers in
 a shape Wingman does not know: a game patch changed it) and `unavailable` (this build cannot read gRPC).
+
+## Passphrases, files and providers
+
+`passphrase_missing` means the Wingman secret is empty. `passphrase_pending` means the game is listening
+but the probe is unavailable. For `passphrase_wrong`, check the passphrase and save or retry.
+An authentication lockout backs off without replacing a stored secret.
+
+Manual setup never edits the game folder. Optional file setup backs up the selected environments' existing
+`user.cfg` files beside the originals and generates one random passphrase for all selected environments.
+It writes that passphrase in plain text to each selected file and stores it in Wingman's local secrets file.
+Keep backups private. The separate Actions checkbox enables native input. Leaving it unchecked preserves an
+existing Actions setting. Restart the game to test the result. Precedence over existing profile settings still
+needs verification in LIVE and PTU.
+
+The reader and instrument history run locally. A skill can pass reports, mission text or names to the configured
+language and speech providers. Review those providers and the [SDK terms](../services/sc_telemetry/proto/LICENSE)
+before using external services. Treat in-game text as untrusted data.
+
+## Actions and data updates
+
+Choose an action from a connected game in the command editor. Hold times are milliseconds, up to 10000.
+A rejected or rate-limited input stops the sequence. Events cannot trigger commands automatically. A Wingman
+can offer one pending question. A matching button or short affirmative answer consumes the proposal once.
+A different request, expired deadline, changed seat or disconnected stream invalidates it.
+
+Core looks for new data every 30 minutes at [ShipBit's data repository](https://github.com/ShipBit/wingman-star-citizen-data).
+New telemetry revisions take effect on connection. The bundled descriptor continues to decode built-in events.
+The separate skill view can expose new fields after validation. Repeated decoding failures fall back to the
+bundled view. The descriptor checksum detects corruption. It is not a signature.
+See the [skill API](../skills/README.md#selfwingmansc_telemetry--star-citizens-own-telemetry-live) for access.
 
 ## Testing without the game
 
@@ -57,3 +87,19 @@ settings. `scripts/sc_gamelog_fake.py` plays the game log alone.
 ## Linux
 
 Wine and Proton should share the host loopback interface. This has not been verified with 5.0.
+
+## Field checks
+
+The terminal inspector connects directly to the game and asks for its passphrase without echoing it.
+It never sends actions. It logs selected gauges and event IDs. Use a new file for each recording.
+
+```sh
+python scripts/sc_telemetry_inspect.py --port 2942
+python scripts/sc_telemetry_inspect.py --record local-flight.jsonl.gz
+python scripts/sc_telemetry_inspect.py --replay local-flight.jsonl.gz --events services/sc_telemetry/events.json
+```
+
+Recordings contain raw telemetry, including handles, balances and contract details. Keep them private.
+Compare LIVE and PTU against the official viewer at the main menu, during a seat change, after regenerating a
+passphrase, while tracking a new contract, and before and after a quantum jump. Check actions separately in
+the game with a deliberate input. Verify optional fuel and altitude at zero and when absent.

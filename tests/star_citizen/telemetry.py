@@ -64,12 +64,14 @@ class FakeGame:
         self._new = threading.Condition()
         self._closed = False
         self.calls = 0
+        self.triggered = []
         self.probes = 0
         self.probe_error = None
         self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
         if telemetry:
             request_cls, _ = message_classes()
             handler = grpc.method_handlers_generic_handler(SERVICE, {
+                "TriggerGameAction": grpc.unary_unary_rpc_method_handler(self._trigger),
                 "ListTriggerableActions": grpc.unary_unary_rpc_method_handler(self._probe),
                 "TelemetryStream": grpc.unary_stream_rpc_method_handler(
                     self._stream, request_deserializer=request_cls.FromString,
@@ -102,7 +104,16 @@ class FakeGame:
         if self.probe_error:
             context.abort(self.probe_error, "probe failed")
         self._authorize(context)
-        return b""
+        from services.sc_telemetry.schema import message_class
+        reply = message_class("ListTriggerableActionsResponse")()
+        reply.actions.add(action_name="lights", category="ship")
+        return reply.SerializeToString()
+
+    def _trigger(self, request, context):
+        from services.sc_telemetry.schema import message_class
+        self._authorize(context)
+        self.triggered.append(message_class("TriggerGameActionRequest").FromString(request).action_name)
+        return message_class("TriggerGameActionResponse")(status=4).SerializeToString()
 
     def _stream(self, request, context):
         self._authorize(context)

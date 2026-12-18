@@ -58,14 +58,18 @@ class _StateSubscriber:
     """Gets the latest state at most once per interval, and None once when telemetry stops being live. Polls the
     frame counter on the event loop, so the reader thread never wakes a skill 20 times a second."""
 
-    def __init__(self, service: "ScTelemetryService", callback: Callable, interval: float, loop) -> None:
+    def __init__(self, service: "ScTelemetryService", callback: Callable, interval: float, loop, raw=False) -> None:
         self.service = service
+        self.raw = raw
         self.callback = callback
         self.interval = max(MIN_STATE_INTERVAL_S, float(interval))
         self.failures = 0
         self.task = loop.create_task(self._run())
 
     async def _run(self) -> None:
+        from services.action_origin import clear_authority
+
+        clear_authority()
         name = getattr(self.callback, "__qualname__", repr(self.callback))
         seen = -1
         live = False
@@ -75,7 +79,7 @@ class _StateSubscriber:
             if frames == seen and self.service.live:
                 continue
             seen = frames
-            state = self.service.state()
+            state = self.service.frame() if self.raw else self.service.state()
             if state is None and not live:
                 continue
             live = state is not None
@@ -109,13 +113,19 @@ class ScTelemetryService:
         self._switching = asyncio.Lock()
         """Settings saved twice in a row must not start a second reader while the first is still stopping."""
         self._lock = threading.Lock()
+        self._data = None
+        self._updates = None
         self._reader = None
         self._connection = (None, "")
         self._generation = 0
         """Raised on every start and stop. Callbacks of an older reader thread are dropped."""
-        self._handler = Handler()
+        self._history = deque(maxlen=300)
+        self._reset_handler()
         self._state: Optional[dict] = None
         self._last_frame_at = 0.0
+        self._message = None
+        self._contract = None
+        self._session = 0
         self._sequence = None
         self._frames = 0
         self._failed_frames = 0
@@ -141,7 +151,7 @@ class ScTelemetryService:
     def running(self) -> bool:
         return self._reader is not None
 
-    async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "") -> None:
+    async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "", update_data: bool = False) -> None:
         """Reconnect only when the game endpoint or credentials change."""
         async with self._switching:
             self._game_path = game_path
@@ -152,6 +162,8 @@ class ScTelemetryService:
             self._connection = connection
             if enabled and not self.running:
                 await self._start()
+                if self.running and update_data:
+                    self._updates = asyncio.create_task(self._data.refresh())
             elif not enabled:
                 await self._stop()
                 self._unavailable = None
@@ -168,7 +180,10 @@ class ScTelemetryService:
             from services.sc_telemetry import reader
             from services.sc_telemetry.schema import message_classes, to_dict
 
+            from services.sc_telemetry.updates import DataSource
+
             message_classes()
+            self._data = DataSource(Path(get_generated_files_dir(DATA_DIR_NAME)), self._log_limited)
         except Exception as error:  # gRPC or protobuf missing in the build, or a damaged schema file
             self._unavailable = f"{type(error).__name__}: {error}"
             _log(f"cannot read telemetry: {self._unavailable}", LogType.ERROR)
@@ -178,8 +193,9 @@ class ScTelemetryService:
         self._generation += 1
         generation = self._generation
         with self._lock:
-            self._handler = Handler()
+            self._reset_handler()
             self._sequence = None
+            self._recent.clear()
             self._state = None
             self._last_frame_at = 0.0
             self._failed_frames = 0
@@ -201,6 +217,10 @@ class ScTelemetryService:
     async def _stop(self) -> None:
         if self._reader is None:
             return
+        if self._updates:
+            self._updates.cancel()
+            await asyncio.gather(self._updates, return_exceptions=True)
+            self._updates = None
         reader, self._reader = self._reader, None
         self._generation += 1
         if self._monitor_task:
@@ -209,7 +229,9 @@ class ScTelemetryService:
         if not await asyncio.to_thread(reader.stop):
             _log("the reader thread did not stop in time; what it still reads is ignored")
         with self._lock:
-            self._state = None
+            self._state = self._message = self._contract = None
+            self._last_frame_at = 0.0
+            self._history.clear()
             self._reader_state = ""
             self._detail = None
         self._game_without_telemetry = False
@@ -253,6 +275,74 @@ class ScTelemetryService:
         # the lock.
         return copy.deepcopy(state)
 
+    def frame(self) -> Optional[dict]:
+        from services.sc_telemetry.schema import raw_frame
+
+        with self._lock:
+            message = self._message if self._fresh() else None
+        return raw_frame(message) if message is not None else None
+
+    def tracked_contract(self) -> Optional[dict]:
+        with self._lock:
+            return copy.deepcopy(self._contract) if self._fresh() else None
+
+    @property
+    def schema(self) -> dict:
+        if self._data and self._data.schema:
+            return dict(self._data.schema.info)
+        return {"source": "bundled", "sdk_release": "sc-5.0.4", "game_build": None, "revision": 1}
+
+    def _reset_handler(self):
+        events = self._data.events if self._data else None
+        self._handler = Handler(events)
+        self._history.clear()
+        if events:
+            for rule in events.rules:
+                rule.reset()
+
+    def snapshot(self) -> Optional[dict]:
+        """One frame and all its views, even if a newer one arrives during conversion."""
+        from services.sc_telemetry.schema import raw_frame
+
+        with self._lock:
+            if self._message is None or not self._fresh():
+                return None
+            message = self._message
+            result = {"session": (self._generation, self._session), "sequence": self._sequence,
+                      "state": self._state, "contract": self._contract, "schema": self.schema,
+                      "age_s": time.monotonic() - self._last_frame_at}
+        return dict(copy.deepcopy(result), frame=raw_frame(message))
+
+    def history(self, seconds: float = 60) -> list[dict]:
+        cutoff = time.time() - min(300, max(0, seconds))
+        with self._lock:
+            return [dict(row) for row in self._history if row["time"] >= cutoff]
+
+    def target(self) -> tuple:
+        """Invalidate a proposal when the stream, vehicle or seat changes."""
+        with self._lock:
+            state = self._state if self._fresh() else None
+            vehicle = (state or {}).get("vehicle") or {}
+            player = (state or {}).get("player") or {}
+            return self._generation, self._session, bool(state), vehicle.get("name"), player.get("seat")
+
+    def actions(self) -> list[dict]:
+        reader = self._reader
+        return [
+            {"action_name": a.action_name, "category": a.category, "holdable": a.holdable}
+            for a in reader.actions
+        ] if reader else []
+
+    async def trigger(self, name: str, hold_ms: int | None = None) -> str:
+        from services.action_origin import player_initiated
+
+        if not player_initiated():
+            return "PLAYER_REQUIRED"
+        reader = self._reader
+        if reader is None or not self.live:
+            return "DISCONNECTED"
+        return await asyncio.to_thread(reader.trigger, name, hold_ms)
+
     def recent(self, limit: int = 10, types: Optional[set[str]] = None) -> list[TelemetryEvent]:
         """The newest events first."""
         with self._lock:
@@ -282,11 +372,11 @@ class ScTelemetryService:
 
         return off
 
-    def subscribe_state(self, callback: Callable, interval: float = 1.0) -> Callable[[], None]:
+    def subscribe_state(self, callback: Callable, interval: float = 1.0, *, raw=False) -> Callable[[], None]:
         """Call `callback(state)` with the latest state at most every `interval` seconds (0.2 at least), and with
         None once when telemetry stops being live. Returns the function that unsubscribes."""
         loop = self._event_loop()
-        subscriber = _StateSubscriber(self, callback, interval, loop)
+        subscriber = _StateSubscriber(self, callback, interval, loop, raw)
         self._state_subscribers.append(subscriber)
 
         def off() -> None:
@@ -300,13 +390,15 @@ class ScTelemetryService:
         vehicle = None
         with self._lock:
             if self._state and self._fresh() and self._state.get("vehicle"):
-                vehicle = self._state["vehicle"]["class_name"].replace("_", " ")
+                vehicle = self._state["vehicle"]["display_name"]
         state = self._current_state()
         return ScTelemetryStatus(
             state=state,
             released=released(SC_TELEMETRY),
             vehicle=vehicle if state == ScTelemetryState.LIVE else None,
-            detail=self._unavailable or self._detail,
+            detail=self._unavailable or self._detail or (
+                f"{self.schema['sdk_release']} ({self.schema['source']})" if self.answering else None
+            ),
         )
 
     def _current_state(self) -> ScTelemetryState:
@@ -376,21 +468,49 @@ class ScTelemetryService:
                 return
             if "header" in frame:
                 sequence = int(frame["header"].get("sequence", 0))
-                if sequence == self._sequence:
+                if sequence == self._sequence and self._message is not None:
                     return
                 if self._sequence is not None and sequence < self._sequence:
-                    self._handler = Handler()
+                    self._reset_handler()
+                    self._session += 1
                     self._recent.clear()
+                    self._contract = None
                 self._sequence = sequence
             if "game" in frame and frame["game"].get("state") != "GAME_STATE_IN_GAME":
                 if self._state is not None:
-                    self._handler = Handler()
-                self._state = None
+                    self._session += 1
+                    self._reset_handler()
+                self._state = self._message = self._contract = None
                 self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
+            previous = self._state or {}
+            current = self._handler.latest
+            for section, key in (("vehicle", "name"), ("player", "seat")):
+                if (previous.get(section) or {}).get(key) != (current.get(section) or {}).get(key):
+                    self._session += 1
+                    break
+            self._message = self._data.decode(message)
+            if self._data.events and self._data.events.rules:
+                from services.sc_telemetry.schema import raw_frame
+                events += self._data.events.evaluate(self._handler.latest, raw_frame(self._message), t)
+            contract = frame.get("actor", {}).get("state", {}).get("tracked_contract", {})
+            revision = contract.get("revision")
+            if not revision:
+                self._contract = None
+            elif "details" in contract or revision != (self._contract or {}).get("revision"):
+                self._contract = {"revision": revision, "details": contract.get("details")}
+                details = self._contract["details"]
+                if details and "ends_at_unix_ms" in details:
+                    details["ends_at_unix_ms"] = int(details["ends_at_unix_ms"])
             state = self._handler.latest
             self._state = state
+            if not self._history or t - self._history[-1]["time"] >= 1:
+                vehicle = state.get("vehicle") or {}
+                instruments = vehicle.get("instruments", {})
+                self._history.append({"time": t, "speed": instruments.get("speed"),
+                    "hydrogen": instruments.get("hydrogen_fuel"), "quantum": instruments.get("quantum_fuel"),
+                    "shields": (vehicle.get("shields") or {}).get("level"), "health": vehicle.get("health")})
             self._last_frame_at = time.monotonic()
             self._frames += 1
             self._failed_frames = 0
@@ -417,14 +537,18 @@ class ScTelemetryService:
         from services.sc_telemetry import reader
 
         with self._lock:
+            if state == reader.CONNECTED:
+                self._data.activate()
+                self._reset_handler()
             if self._reader_state == reader.INCOMPATIBLE and state == reader.CONNECTED:
                 # Every retry opens the call before the game refuses it. The same game stays incompatible until
                 # a frame comes or it closes.
                 return
             if state not in (reader.CONNECTED, reader.LIVE):
-                self._state = None
+                self._session += 1
+                self._state = self._message = self._contract = None
                 self._last_frame_at = 0.0
-                self._handler = Handler()
+                self._reset_handler()
             self._reader_state = state
             if state == reader.INCOMPATIBLE:
                 self._detail = detail

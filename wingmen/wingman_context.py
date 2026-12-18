@@ -284,6 +284,21 @@ class WingmanContext:
         if self.__hud is not None:
             self.__hud._release()
 
+    @staticmethod
+    def player_initiated() -> bool:
+        from services.action_origin import player_initiated
+        return player_initiated()
+
+    @staticmethod
+    def player_action(authorized: bool = True):
+        """Only for a deliberate external input such as a physical button."""
+        from services.action_origin import player_action
+        return player_action(authorized)
+
+    async def propose_action(self, command_or_action, question: str) -> bool:
+        """Offer a named command or StarCitizenAction for the player to confirm."""
+        return await self.__wingman.propose_action(command_or_action, question, self.__skill_name or "")
+
     def run_in_thread(self, function, *args):
         """Run a blocking callable off the event loop."""
         return self.__wingman.threaded_execution(function, *args)

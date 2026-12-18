@@ -204,6 +204,7 @@ class Timer(Skill):
             function_name=function_name,
             function_arguments=function_arguments,
         )
+        timer.authorized = self.wingman.player_initiated()
         self.timers[timer.id] = timer
         return f"Timer set with id {timer.id}.\n\n{await self.get_timer_status()}"
 
@@ -271,6 +272,8 @@ class Timer(Skill):
             return f"Timer with id '{str(id)}' not found."
 
         timer = self.timers[id]
+        if timer.authorized and not self.wingman.player_initiated():
+            return "Changing a player timer requires a player request."
         if delay is not None:
             timer.delay = max(1, int(delay))
         if is_loop is not None:
@@ -332,9 +335,10 @@ class Timer(Skill):
             return
 
         timer = self.timers[timer_id]
-        result = await self.wingman.tools.invoke(
-            timer.function_name, timer.function_arguments
-        )
+        with self.wingman.player_action(timer.authorized):
+            result = await self.wingman.tools.invoke(
+                timer.function_name, timer.function_arguments
+            )
 
         response = result.instant_response or result.response
         if response:

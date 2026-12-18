@@ -808,7 +808,21 @@ class CommandSkillActionConfig(BaseModel):
     """Static parameter values for the function, keyed by parameter name."""
 
 
+class StarCitizenAction(BaseModel):
+    action_name: str = Field(min_length=1, max_length=256)
+    hold_ms: Optional[int] = Field(default=None, ge=0, le=10000)
+
+
+class StarCitizenActionInfo(BaseModel):
+    action_name: str
+    category: str
+    holdable: bool
+
+
 class CommandActionConfig(BaseModel):
+    sc_action: Optional[StarCitizenAction] = None
+    """A documented Star Citizen action selected by the player."""
+
     keyboard: Optional[CommandKeyboardConfig] = None
     """The keyboard configuration for this action. Optional."""
 
@@ -1876,6 +1890,7 @@ class ScTelemetrySettings(BaseModel):
 
     enabled: bool
     port: int = Field(ge=1, le=65535)
+    confirmation_seconds: int = Field(ge=5, le=60)
 
 
 class ScTelemetryStatus(BaseModel):

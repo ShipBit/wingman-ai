@@ -25,6 +25,7 @@ from openai.types.chat import ChatCompletion
 from api.interface import (
     BenchmarkResult,
     CommandConfig,
+    StarCitizenAction,
     InputBinding,
     SettingsConfig,
     SkillConfig,
@@ -68,7 +69,10 @@ from services.conversation_manager import ConversationManager
 from services.token_utils import count_tokens
 from services.conversation_condenser import ConversationCondenser
 from services.context_builder import ContextBuilder
-from services.command_executor import CommandExecutor
+from services.action_confirmation import Confirmation
+from services.action_origin import player_action
+from services.sc_telemetry.service import ScTelemetryService
+from services.command_executor import ActionFailure, CommandExecutor
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
 from services.skill_registry import SkillRegistry
@@ -207,6 +211,7 @@ class Wingman:
             on_reset_history=self.reset_conversation_history,
             on_add_forced_commands=self.conversation.add_forced_assistant_command_calls,
             on_execute_skill_action=self.execute_skill_command_action,
+            propose=self.propose_action,
         )
 
         # --- Metrics service ---
@@ -258,6 +263,7 @@ class Wingman:
         # Set by unload(): a turn still running when the Wingman is switched
         # off neither speaks nor writes to memory.
         self._unloaded = False
+        self._confirmation = Confirmation()
 
         # --- Image generation (lazy) ---
         self._image_subscription = None
@@ -579,11 +585,60 @@ class Wingman:
 
     # ──────────────────────────── The main processing loop ──────────────────────── #
 
+    async def propose_action(self, action, question: str, origin: str = "") -> bool:
+        """Offer a specific action. A newer event can never displace a spoken question."""
+        from wingmen.facade import SkillHud
+
+        if isinstance(action, str):
+            action = self.command_executor.get_command(action)
+        if self._unloaded or not isinstance(action, (CommandConfig, StarCitizenAction)):
+            return False
+        proposal = self._confirmation.reserve(question, action, ScTelemetryService().target(), origin)
+        if not proposal:
+            return False
+        try:
+            await self.play_to_user(question, priority=SpeechPriority.EVENT)
+            seconds = self.settings.sc_telemetry.confirmation_seconds
+            if not self._confirmation.open(proposal, seconds):
+                return False
+            await printr.print_async(
+                question, color=LogType.POSITIVE, source=LogSource.WINGMAN,
+                source_name=self.name, wingman_name=self.name, skill_name=origin,
+                additional_data={"confirmation": {"id": proposal.id, "wingman": self.name,
+                    "expires": int((time.time() + seconds) * 1000)}},
+            )
+            await SkillHud(self).show_message(self.name, question, duration=seconds)
+            return True
+        except BaseException:
+            self._confirmation.cancel(proposal)
+            raise
+
+    async def answer_action(self, **answer) -> bool:
+        result = self._confirmation.consume(ScTelemetryService().target(), **answer)
+        if not result or self._unloaded:
+            return False
+        proposal, approved = result
+        if approved is None:
+            return True  # A stale answer cannot become a new player command.
+        response = "OK."
+        if approved:
+            with player_action():
+                if isinstance(proposal.action, CommandConfig):
+                    spoken, status = await self.command_executor.execute_command(proposal.action)
+                    response = spoken or ("OK." if not isinstance(status, ActionFailure) else status)
+                else:
+                    response = await ScTelemetryService().trigger(proposal.action.action_name, proposal.action.hold_ms)
+        await printr.print_async(response, color=LogType.POSITIVE, source=LogSource.WINGMAN,
+                                 source_name=self.name, wingman_name=self.name)
+        await self.play_to_user(response)
+        return True
+
     async def process(
         self,
         transcript: str,
         images: list[tuple[str, str]] = None,
         transcription_benchmark: BenchmarkResult | None = None,
+        heard_at: float | None = None,
     ):
         """Answer what the user said. While this runs the user counts as busy
         (services/user_activity.py): nothing a wingman says on its own may
@@ -594,7 +649,8 @@ class Wingman:
             return
         user_activity.turn_started()
         try:
-            await self._process(transcript, images, transcription_benchmark)
+            with player_action():
+                await self._process(transcript, images, transcription_benchmark, heard_at)
         finally:
             user_activity.turn_finished()
 
@@ -603,6 +659,7 @@ class Wingman:
         transcript: str,
         images: list[tuple[str, str]] = None,
         transcription_benchmark: BenchmarkResult | None = None,
+        heard_at: float | None = None,
     ):
         """Answer what the user said.
 
@@ -627,6 +684,8 @@ class Wingman:
                     additional_data=additional_data,
                 )
 
+                if await self.answer_action(answer=transcript, voice=heard_at is not None, heard_at=heard_at):
+                    return
                 benchmark_llm = Benchmark(label="Command/AI Processing")
                 answered = False
                 try:
@@ -1170,7 +1229,8 @@ class Wingman:
         instant_response, _function_response = await self.command_executor.execute_command(
             command, is_instant=True
         )
-        await self.conversation.add_forced_assistant_command_calls([command])
+        if not isinstance(_function_response, ActionFailure):
+            await self.conversation.add_forced_assistant_command_calls([command])
         return True, instant_response or None
 
     async def execute_command_by_function_call(

@@ -30,7 +30,8 @@ def _command_has_effective_actions(command: CommandConfig) -> bool:
         if not action:
             continue
         if (
-            action.keyboard is not None
+            action.sc_action is not None
+            or action.keyboard is not None
             or action.mouse is not None
             or action.joystick is not None
             or action.audio is not None
@@ -77,6 +78,14 @@ def _play_strokes(config: CommandKeyboardConfig) -> None:
         up()
 
 
+class ActionFailure(str):
+    """A tool result that must never produce an executed history entry."""
+
+
+class ActionRejected(Exception):
+    """End the action sequence without reporting success."""
+
+
 class CommandExecutor:
     """Focused service for command lookup, instant activation, and action dispatch."""
 
@@ -88,11 +97,13 @@ class CommandExecutor:
         on_reset_history,  # async callable: reset_conversation_history
         on_add_forced_commands=None,  # async callable: add_forced_assistant_command_calls
         on_execute_skill_action=None,  # async (skill_name, function_name, parameters) -> (func_resp, instant_resp)
+        propose=None,
     ):
         self.config = config
         self.audio_library = audio_library
         self.wingman_name = wingman_name
         self.on_reset_history = on_reset_history
+        self.propose = propose
         self.on_add_forced_commands = on_add_forced_commands
         self.on_execute_skill_action = on_execute_skill_action
 
@@ -119,7 +130,7 @@ class CommandExecutor:
         result = await self._execute_instant_activation_command(transcript)
         if result:
             commands, instant_responses = result
-            if self.on_add_forced_commands is not None:
+            if commands and self.on_add_forced_commands is not None:
                 await self.on_add_forced_commands(commands)
             # execute_command already folds the skill_action instant_response (or the command's
             # static response) into its returned instant_response, so use that here. This lets a
@@ -175,11 +186,14 @@ class CommandExecutor:
 
             commands = commands_by_phrase[phrase]
             instant_responses = []
+            completed = []
             for command in commands:
                 instant_resp, _func_resp = await self.execute_command(command, True)
+                if not isinstance(_func_resp, ActionFailure):
+                    completed.append(command)
                 instant_responses.append(instant_resp)
 
-            return commands, instant_responses
+            return completed, instant_responses
         except Exception as e:
             await printr.print_async(
                 f"Error during instant activation in Wingman '{self.wingman_name}': {str(e)}",
@@ -230,13 +244,16 @@ class CommandExecutor:
                 else (command.additional_context or "OK")
             )
             return instant_response, function_response
+        except ActionRejected as error:
+            await printr.print_async(str(error), color=LogType.WARNING)
+            return str(error), ActionFailure(str(error))
         except Exception as e:
             await printr.print_async(
                 f"Error executing command '{command.name}' for Wingman '{self.wingman_name}': {str(e)}",
                 color=LogType.ERROR,
             )
             printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)
-            return None, "ERROR DURING PROCESSING"
+            return None, ActionFailure("ERROR DURING PROCESSING")
 
     # ───────────────── Tool definition ───────────────────────── #
 
@@ -318,6 +335,15 @@ class CommandExecutor:
         if not command or not command.actions:
             return []
 
+        from services.action_origin import player_initiated
+
+        if not player_initiated() and any(
+            any(value is not None for value in (a.keyboard, a.mouse, a.write, a.joystick, a.sc_action, a.skill_action))
+            for a in command.actions
+        ):
+            if self.propose and await self.propose(command, f"{command.name}?"):
+                raise ActionRejected("Waiting for player confirmation.")
+            raise ActionRejected("This command needs a deliberate player request.")
         collected: list[tuple[str, str]] = []
 
         def contains_numpad_key(hotkey: str) -> bool:
@@ -326,113 +352,110 @@ class CommandExecutor:
             tokens = hotkey.lower().split("+")
             return any(token.startswith("num ") for token in tokens)
 
-        try:
-            for action in command.actions:
-                if action.keyboard and _plays_by_strokes(action.keyboard):
-                    _play_strokes(action.keyboard)
-                elif action.keyboard:
-                    if action.keyboard.hotkey_codes and not contains_numpad_key(
-                        action.keyboard.hotkey
+        for action in command.actions:
+            if action.sc_action:
+                from services.sc_telemetry.service import ScTelemetryService
+                result = await ScTelemetryService().trigger(action.sc_action.action_name, action.sc_action.hold_ms)
+                if result != "OK":
+                    raise ActionRejected(f"Star Citizen: {result}")
+            if action.keyboard and _plays_by_strokes(action.keyboard):
+                _play_strokes(action.keyboard)
+            elif action.keyboard:
+                if action.keyboard.hotkey_codes and not contains_numpad_key(
+                    action.keyboard.hotkey
+                ):
+                    code = action.keyboard.hotkey_codes
+                else:
+                    code = action.keyboard.hotkey
+
+                if action.keyboard.press == action.keyboard.release:
+                    hold = action.keyboard.hold or 0.1
+                    if (
+                        action.keyboard.hotkey_codes
+                        and len(action.keyboard.hotkey_codes) == 1
+                        and not contains_numpad_key(action.keyboard.hotkey)
                     ):
-                        code = action.keyboard.hotkey_codes
-                    else:
-                        code = action.keyboard.hotkey
-
-                    if action.keyboard.press == action.keyboard.release:
-                        hold = action.keyboard.hold or 0.1
-                        if (
-                            action.keyboard.hotkey_codes
-                            and len(action.keyboard.hotkey_codes) == 1
-                            and not contains_numpad_key(action.keyboard.hotkey)
-                        ):
-                            keyboard.direct_event(
-                                action.keyboard.hotkey_codes[0],
-                                0 + (1 if action.keyboard.hotkey_extended else 0),
-                            )
-                            time.sleep(hold)
-                            keyboard.direct_event(
-                                action.keyboard.hotkey_codes[0],
-                                2 + (1 if action.keyboard.hotkey_extended else 0),
-                            )
-                        else:
-                            keyboard.press(code)
-                            time.sleep(hold)
-                            keyboard.release(code)
-                    else:
-                        if (
-                            action.keyboard.hotkey_codes
-                            and len(action.keyboard.hotkey_codes) == 1
-                            and not contains_numpad_key(action.keyboard.hotkey)
-                        ):
-                            keyboard.direct_event(
-                                action.keyboard.hotkey_codes[0],
-                                (0 if action.keyboard.press else 2)
-                                + (1 if action.keyboard.hotkey_extended else 0),
-                            )
-                        else:
-                            keyboard.send(
-                                code,
-                                action.keyboard.press,
-                                action.keyboard.release,
-                            )
-
-                if action.mouse:
-                    # On Linux the mouse library needs root: it raises
-                    # ImportError on first use. A setup problem, told to the
-                    # user outside the except so it is not reported as a bug.
-                    mouse_denied = False
-                    try:
-                        if action.mouse.move_to:
-                            x, y = action.mouse.move_to
-                            mouse.move(x, y)
-
-                        if action.mouse.move:
-                            x, y = action.mouse.move
-                            mouse.move(x, y, absolute=False, duration=0.5)
-
-                        if action.mouse.scroll:
-                            mouse.wheel(action.mouse.scroll)
-
-                        if action.mouse.button:
-                            if action.mouse.hold:
-                                mouse.press(button=action.mouse.button)
-                                time.sleep(action.mouse.hold)
-                                mouse.release(button=action.mouse.button)
-                            else:
-                                mouse.click(button=action.mouse.button)
-                    except ImportError:
-                        mouse_denied = True
-                    if mouse_denied:
-                        await printr.print_async(
-                            f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: mouse actions on Linux need root or uinput access.",
-                            color=LogType.ERROR,
+                        keyboard.direct_event(
+                            action.keyboard.hotkey_codes[0],
+                            0 + (1 if action.keyboard.hotkey_extended else 0),
                         )
-                        return collected
+                        time.sleep(hold)
+                        keyboard.direct_event(
+                            action.keyboard.hotkey_codes[0],
+                            2 + (1 if action.keyboard.hotkey_extended else 0),
+                        )
+                    else:
+                        keyboard.press(code)
+                        time.sleep(hold)
+                        keyboard.release(code)
+                else:
+                    if (
+                        action.keyboard.hotkey_codes
+                        and len(action.keyboard.hotkey_codes) == 1
+                        and not contains_numpad_key(action.keyboard.hotkey)
+                    ):
+                        keyboard.direct_event(
+                            action.keyboard.hotkey_codes[0],
+                            (0 if action.keyboard.press else 2)
+                            + (1 if action.keyboard.hotkey_extended else 0),
+                        )
+                    else:
+                        keyboard.send(
+                            code,
+                            action.keyboard.press,
+                            action.keyboard.release,
+                        )
 
-                if action.write:
-                    keyboard.write(action.write)
+            if action.mouse:
+                # On Linux the mouse library needs root: it raises
+                # ImportError on first use. A setup problem, told to the
+                # user outside the except so it is not reported as a bug.
+                mouse_denied = False
+                try:
+                    if action.mouse.move_to:
+                        x, y = action.mouse.move_to
+                        mouse.move(x, y)
 
-                if action.wait:
-                    time.sleep(action.wait)
+                    if action.mouse.move:
+                        x, y = action.mouse.move
+                        mouse.move(x, y, absolute=False, duration=0.5)
 
-                if action.audio:
-                    await self.audio_library.handle_action(
-                        action.audio, self.config.sound.volume
+                    if action.mouse.scroll:
+                        mouse.wheel(action.mouse.scroll)
+
+                    if action.mouse.button:
+                        if action.mouse.hold:
+                            mouse.press(button=action.mouse.button)
+                            time.sleep(action.mouse.hold)
+                            mouse.release(button=action.mouse.button)
+                        else:
+                            mouse.click(button=action.mouse.button)
+                except ImportError:
+                    mouse_denied = True
+                if mouse_denied:
+                    await printr.print_async(
+                        f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: mouse actions on Linux need root or uinput access.",
+                        color=LogType.ERROR,
                     )
+                    return collected
 
-                if action.skill_action and self.on_execute_skill_action:
-                    func_resp, instant_resp = await self.on_execute_skill_action(
-                        action.skill_action.skill_name,
-                        action.skill_action.function_name,
-                        action.skill_action.parameters or {},
-                    )
-                    collected.append((func_resp, instant_resp))
+            if action.write:
+                keyboard.write(action.write)
 
-            return collected
-        except Exception as e:
-            await printr.print_async(
-                f"Error executing actions of command '{command.name}' for wingman '{self.wingman_name}': {str(e)}",
-                color=LogType.ERROR,
-            )
-            printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)
-            return []
+            if action.wait:
+                time.sleep(action.wait)
+
+            if action.audio:
+                await self.audio_library.handle_action(
+                    action.audio, self.config.sound.volume
+                )
+
+            if action.skill_action and self.on_execute_skill_action:
+                func_resp, instant_resp = await self.on_execute_skill_action(
+                    action.skill_action.skill_name,
+                    action.skill_action.function_name,
+                    action.skill_action.parameters or {},
+                )
+                collected.append((func_resp, instant_resp))
+
+        return collected

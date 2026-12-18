@@ -43,7 +43,9 @@ def play(**keyboard_config):
         name="Test",
         actions=[CommandActionConfig(keyboard=CommandKeyboardConfig(**keyboard_config))],
     )
-    asyncio.run(executor.execute_action(command))
+    from services.action_origin import player_action
+    with player_action():
+        asyncio.run(executor.execute_action(command))
 
 
 # What 3.2.11 did with these actions, call for call.

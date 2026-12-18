@@ -149,7 +149,7 @@ def session(delay: float) -> list[tuple[float, Pilot, str, str | None]]:
 
 
 def frames(delay: float, start: float = 0.0) -> list[tuple[float, dict]]:
-    """The whole session as (time, frame) at 17 frames a second, for the tests: what the server streams."""
+    """The whole session as (time, frame) at 20 frames a second, for the tests: what the server streams."""
     steps = session(delay)
     end = steps[-1][0] + delay
     result = []
@@ -166,11 +166,43 @@ class FakeGame:
     def __init__(self) -> None:
         self.frame: dict = Pilot().frame()
         self.stopped = threading.Event()
+        self.last = {}
+        self.menu = True
+        self.auth_error = None
+
+    def actions(self, request, context):
+        from services.sc_telemetry.schema import message_class
+        self.authenticate(request, context)
+        response = message_class("ListTriggerableActionsResponse")()
+        response.actions.add(action_name="lights", category="Ship")
+        response.actions.add(action_name="ping", category="Ship", holdable=True)
+        return response.SerializeToString()
+
+    def trigger(self, request, context):
+        from services.sc_telemetry.schema import message_class
+        self.authenticate(request, context)
+        action = message_class("TriggerGameActionRequest").FromString(request)
+        name = action.action_name
+        now = time.monotonic()
+        if name not in ("lights", "ping"):
+            status = 2
+        elif action.hold_ms and name != "ping":
+            status = 6
+        elif self.menu:
+            status = 7
+        elif now < self.last.get(name, 0):
+            status = 4
+        else:
+            status = 1
+            self.last[name] = now + max(0.2, min(10, action.hold_ms / 1000))
+        return message_class("TriggerGameActionResponse")(status=status).SerializeToString()
 
     def authenticate(self, request, context):
         import grpc
         import os
 
+        if self.auth_error:
+            context.abort(getattr(grpc.StatusCode, self.auth_error), "simulated failure")
         secret = os.environ.get("SC_FAKE_PASSPHRASE")
         if not secret:
             context.abort(grpc.StatusCode.UNAVAILABLE, "set SC_FAKE_PASSPHRASE")
@@ -188,10 +220,18 @@ class FakeGame:
         print("  Wingman connected")
         sequence = 0
         while context.is_active() and not self.stopped.is_set():
+            if self.menu:
+                time.sleep(0.05)
+                continue
             sequence += 1
             frame = ParseDict(_clamped(self.frame), response_cls())
             frame.header.sequence = sequence
             frame.game.state = 3
+            if "actor" in self.frame and "tracked_contract" not in self.frame["actor"].get("state", {}):
+                contract = frame.actor.state.tracked_contract
+                contract.revision = 1 + (sequence - 1) // 400
+                if sequence % 400 == 1:
+                    contract.details.title = f"Test flight {contract.revision}"
             yield frame
             time.sleep(1 / FRAMES_PER_SECOND)
 
@@ -213,7 +253,8 @@ def serve(game: FakeGame):
 
     request_cls, _ = message_classes()
     handler = grpc.method_handlers_generic_handler(SERVICE, {
-        "ListTriggerableActions": grpc.unary_unary_rpc_method_handler(game.authenticate),
+        "ListTriggerableActions": grpc.unary_unary_rpc_method_handler(game.actions),
+        "TriggerGameAction": grpc.unary_unary_rpc_method_handler(game.trigger),
         "TelemetryStream": grpc.unary_stream_rpc_method_handler(
             game.stream, request_deserializer=request_cls.FromString,
             response_serializer=lambda message: message.SerializeToString())})
@@ -267,17 +308,20 @@ def main() -> None:
     parser.add_argument("--with-gamelog", action="store_true", help="also write the matching Game.log lines")
     parser.add_argument("--folder", default=str(Path.home() / "SC-Fake"), help="game folder for --with-gamelog")
     parser.add_argument("--replay", help="stream a recorded moment (.jsonl.gz) instead of the flight")
+    parser.add_argument("--auth-error", choices=["UNAVAILABLE", "UNAUTHENTICATED", "RESOURCE_EXHAUSTED", "UNIMPLEMENTED"])
     args = parser.parse_args()
 
     game = FakeGame()
+    game.auth_error = args.auth_error
     server = serve(game)
     print("Fake Star Citizen telemetry on 127.0.0.1:2942. Waiting a few seconds for Wingman to connect.")
     try:
+        time.sleep(5)
+        game.menu = False
         if args.replay:
             _replay(game, args.replay)
             return
         log = _game_log(args.folder) if args.with_gamelog else None
-        time.sleep(5)
         for _, pilot, label, notification in session(args.delay):
             game.frame = pilot.frame()
             print(f"  {label}" + (f"  (Game.log: {notification})" if log and notification else ""))

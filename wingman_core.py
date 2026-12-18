@@ -37,6 +37,7 @@ from api.enums import (
 from api.interface import (
     ScGameLogStatus,
     ScTelemetryStatus,
+    StarCitizenActionInfo,
     SettingsConfig,
     StarCitizenGameFolder,
     StarCitizenSetup,
@@ -245,6 +246,12 @@ class WingmanCore(WebSocketUser):
             response_model=ScTelemetryStatus,
             tags=tags,
         )
+        self.router.add_api_route("/sc-telemetry/actions", self.get_sc_actions, methods=["GET"],
+                                  response_model=list[StarCitizenActionInfo], tags=tags)
+        self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/action-confirmation", self.answer_action, methods=["POST"], tags=tags)
+        self._sc_setup_lock = asyncio.Lock()
         # The Star Citizen step of the first-start setup. Its switches are
         # the normal skill and MCP toggles.
         self.router.add_api_route(
@@ -1193,6 +1200,7 @@ class WingmanCore(WebSocketUser):
         await ScTelemetryService().apply_settings(
             telemetry_on(settings), settings.star_citizen.game_path,
             port=settings.sc_telemetry.port,
+            update_data=True,
             passphrase=self.secret_keeper.secrets.get("sc_telemetry_passphrase", ""),
         )
 
@@ -1205,6 +1213,42 @@ class WingmanCore(WebSocketUser):
     # GET /sc-telemetry/status
     async def get_sc_telemetry_status(self) -> ScTelemetryStatus:
         return ScTelemetryService().status()
+
+    def get_sc_actions(self):
+        return ScTelemetryService().actions()
+
+    async def retry_sc_telemetry(self):
+        await ScTelemetryService().stop()
+        await self._apply_sc_telemetry_settings(self.settings_service.settings)
+
+    async def setup_sc_telemetry(self, environments: list[str] = Body(), actions: bool = Body(False)):
+        from services.sc_telemetry.setup import Setup
+
+        settings = self.settings_service.settings
+        if not telemetry_on(settings):
+            raise HTTPException(409, "Enable telemetry first")
+        async with self._sc_setup_lock:
+            key = "sc_telemetry_passphrase"
+            previous = self.secret_keeper.secrets.get(key)
+            setup = None
+            try:
+                setup = Setup(settings.star_citizen.game_path, environments, actions)
+                await asyncio.to_thread(setup.write)
+                self.secret_keeper.secrets[key] = setup.secret
+                if not await self.secret_keeper.save():
+                    raise OSError("Cannot save passphrase")
+            except (OSError, ValueError) as error:
+                if previous is None:
+                    self.secret_keeper.secrets.pop(key, None)
+                else:
+                    self.secret_keeper.secrets[key] = previous
+                if setup:
+                    await asyncio.to_thread(setup.rollback)
+                raise HTTPException(400, "Check the selected folders and write permissions") from error
+
+    async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:
+        wingman = self._loaded_wingman(wingman_name)
+        return bool(wingman and await wingman.answer_action(answer=approved, button=proposal_id))
 
     # GET /star-citizen/game-folder
     def check_star_citizen_game_folder(self, path: str) -> StarCitizenGameFolder:
@@ -2061,10 +2105,11 @@ class WingmanCore(WebSocketUser):
         the one whose key was held; None means voice activation, the text picks.
         `during_playback` says a wingman was speaking when this was said."""
         user_activity.heard()
+        heard_at = time.monotonic() - utterance.duration_s
         self.transcription_worker.submit_utterance(
             utterance,
             on_text=lambda text, benchmark: self._on_transcript(
-                text, benchmark, wingman, during_playback
+                text, benchmark, wingman, during_playback, heard_at
             ),
         )
 
@@ -2073,9 +2118,10 @@ class WingmanCore(WebSocketUser):
         client. `wingman` is the one it is meant for; None lets the text pick."""
         if not self.tower:
             return
+        heard_at = time.monotonic()
         self.transcription_worker.submit_file(
             wav_path,
-            on_text=lambda text, benchmark: self._on_transcript(text, benchmark, wingman, False),
+            on_text=lambda text, benchmark: self._on_transcript(text, benchmark, wingman, False, heard_at),
         )
 
     def _on_transcript(
@@ -2084,6 +2130,7 @@ class WingmanCore(WebSocketUser):
         benchmark: BenchmarkResult,
         wingman: Wingman | None,
         during_playback: bool,
+        heard_at: float | None = None,
     ) -> None:
         """On the transcription thread. Three outcomes:
 
@@ -2166,7 +2213,7 @@ class WingmanCore(WebSocketUser):
             asyncio.set_event_loop(loop)
             try:
                 loop.run_until_complete(
-                    target.process(transcript=text, transcription_benchmark=benchmark)
+                    target.process(transcript=text, transcription_benchmark=benchmark, heard_at=heard_at)
                 )
             finally:
                 loop.close()

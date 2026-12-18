@@ -11,4 +11,12 @@ class Migration3217To330(BaseMigration):
 
     def migrate_settings(self, old: dict) -> dict:
         old.setdefault("sc_telemetry", {"enabled": True}).setdefault("port", 2942)
+        old["sc_telemetry"].setdefault("confirmation_seconds", 15)
+        return old
+
+    def migrate_wingman(self, old: dict) -> dict:
+        for command in old.get("commands") or []:
+            for action in command.get("actions") or []:
+                if isinstance(action, dict):
+                    action.setdefault("sc_action", None)
         return old

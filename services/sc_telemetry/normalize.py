@@ -1,9 +1,11 @@
 """One telemetry frame (protobuf JSON dict, field names as in the schema) -> a plain, complete state dict.
 
 Missing fields read as their defaults (false, 0), because the stream leaves out default values. Values the game never
-fills (doors, presets, manufacturer) are not reported as if they worked. Rules: the field-test report.
+fills in older builds (doors, presets) are not reported as if they worked. Rules: the field-test report.
 """
 from __future__ import annotations
+
+from services.sc_gamelog.item_names import vehicle_name
 
 NO_PLANET_ALTITUDE = 1e30
 """Altitude above this (the game sends 3.4028235e38) means: not inside a planet's frame."""
@@ -58,6 +60,10 @@ def _player(actor: dict | None) -> dict | None:
         gauges[f"{key}_fraction"] = _fraction(current, maximum)
     return {
         "locomotion": _enum(state.get("locomotion"), "ACTOR_LOCOMOTION_STATE_"),
+        "location": state.get("location"),
+        "crime_stat": state.get("crime_stat", 0),
+        "operator_mode": _enum(state.get("operator_mode"), "ACTOR_OPERATOR_MODE_"),
+        "player_name": state.get("player_name", ""),
         "seat": state.get("seat_name", ""),
         "crew_role": _enum(state.get("crew_role"), "ACTOR_CREW_ROLE_"),
         "uec_balance": int(state.get("uec_balance", 0)),
@@ -96,7 +102,12 @@ def _vehicle(vehicle: dict | None) -> dict | None:
         "name": name,
         "instance_id": _instance(name)[1],
         "class_name": class_name,
-        "manufacturer": MANUFACTURERS.get(class_name.split("_", 1)[0], ""),
+        "display_name": name if name and name != class_name and not _instance(name)[1] else vehicle_name(class_name),
+        "health": state.get("health"),
+        "shields": {"level": 0.0, "faces": [], **state["shields"]} if "shields" in state else None,
+        "master_mode": state.get("master_mode"),
+        "quantum_travel": state.get("quantum_travel"),
+        "manufacturer": state.get("manufacturer") or MANUFACTURERS.get(class_name.split("_", 1)[0], ""),
         "type": _enum(state.get("type"), "VEHICLE_TYPE_"),
         "lights_on": bool(state.get("lights_enabled", False)),
         "landed": bool(flight_state.get("is_landed", False)),
@@ -165,6 +176,7 @@ def normalize(frame: dict) -> dict:
     # without any altitude (e.g. a frozen Ironclad) is not trusted either.
     in_planet = bool(instruments.get("altitude_sent")) and altitude < NO_PLANET_ALTITUDE
     return {
+        "game": frame.get("game"),
         "player": _section(_player, frame.get("actor"), broken, "actor"),
         "vehicle": vehicle,
         "weapons": _section(_weapons, frame.get("weapons"), broken, "weapons"),

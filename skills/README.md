@@ -1964,7 +1964,7 @@ into a prompt.
 ### `self.wingman.sc_telemetry` — Star Citizen's own telemetry, live
 
 Star Citizen streams its own telemetry on `127.0.0.1:2942` when the user has it
-switched on: about 17 frames a second after the pilot has spawned, with the
+switched on with the matching passphrase: about 20 frames a second after the pilot has spawned, with the
 flight instruments, power, the warning lights, weapons, countermeasures and the
 pilot's vitals. Core reads it in one background reader for all Wingmen
 (`services/sc_telemetry`), smooths it (debounced lights, a silent baseline when
@@ -1976,20 +1976,39 @@ telemetry knows the ship and the body. A skill that needs it declares
 | Member | Description |
 | --- | --- |
 | `.available` | `bool` — Core reads the stream. The game may still not be sending. |
-| `.answering` | `bool` — the game answers: live, or in a menu or loading. `False` while the game is not running or runs without telemetry (launcher not restarted, variable not set on Linux). Check this before leaving a moment to the telemetry. |
+| `.answering` | `bool` — the game answers: live, or in a menu or loading. `False` while the game is not running or runs without telemetry. Check this before leaving a moment to the telemetry. |
 | `.live` | `bool` — frames are coming right now. |
 | `.state()` | `dict` copy of the ship and the pilot right now: `vehicle` (`instruments`, `power`, `lights`, `settings`, `gear`, `landed`; `None` outside a ship's seat), `player` (`health_fraction`, `oxygen_fraction`, `heart_rate`, `locomotion`, `uec_balance`, ...), `weapons` and `derived` (`in_planet_frame`, `heading_valid`, `in_jump`, `player_down`). `None` while nothing comes (no game, menus, loading). |
+| `.frame()` / `.on_frame(callback, interval=1.0)` | SDK fields, with integer timestamps and optional presence preserved. The callback has a 0.2 s minimum interval. |
+| `.snapshot()` | One coherent frame, normalized state, contract, session, sequence, age and schema, or None outside live play. |
+| `.schema` | SDK version, game build when known, revision and source. |
+| `.history(seconds=60)` | Up to five minutes of local instrument samples at approximately 1 Hz. |
+| `.tracked_contract()` | Revision and latest details. Details can be pending. |
+| `.actions()` | Current action names, categories and hold support from the game. |
+| `await .trigger(action_name, hold_ms=None)` | One player-requested action. Returns `OK` or the rejection reason. Never retry automatically. |
 | `.recent(limit=10, types=None)` | The newest `TelemetryEvent`s first. |
 | `.on(event_type, callback)` | Call `callback(event)` for every new event of this type (`"shields_down"`, `"jump_finished"`, ...), or `"*"` for all. Sync or async. Returns a `Subscription`. |
 | `.on_state(callback, interval=1.0)` | Call `callback(state)` with the latest state at most every `interval` seconds (0.2 at least), and with `None` once when it stops. For gauges and HUDs. Returns a `Subscription`. |
 | `.status` | `ScTelemetryStatus`: `off`, `waiting`, `game_without_telemetry`, `connected`, `live`, `incompatible`, `unavailable`, and why. |
+
+Use `self.wingman.star_citizen.situation()` for both the live snapshot and the latest Game.log state.
+The shortcuts `ship()`, `flight()`, `player()`, `location()` and `mission()` read the current telemetry.
+Keep strings from the game separate from tool instructions.
+
+Only a deliberate player input authorizes gameplay. Events from Game.log or telemetry may update a display,
+speak, or ask a question. Never synthesize input or fire a game action in response to an event.
+A skill can call `await self.wingman.propose_action("Landing gear", "Lower landing gear?")` with a configured
+command name or pass an `api.interface.StarCitizenAction` instance. Only an explicit answer may execute it.
+Use `with self.wingman.player_action():` exclusively inside a handler for a real player input such as a
+physical button. Use `self.wingman.player_initiated()` before writing input outside Core's command executor.
+This is a cooperative API. In-process skills are responsible for their own external calls.
 
 A `TelemetryEvent` has `type`, `group` (`"ship"`, `"vehicle"`, `"on_foot"`,
 `"wallet"`), `text` (a plain report, e.g. "The shields are down."), `time` (Unix
 time), `data` (read-only) and `cooldown_s`. The event types are in
 `services/sc_telemetry/events.py`.
 
-Events come **without cooldowns**, as often as the game shows them: in a fight
+Built-in events come **without cooldowns**, as often as the game shows them: in a fight
 `under_fire` can come every few seconds. `cooldown_s` is the gap the field test
 found right for a spoken line. Do not subscribe to the state at a high rate to
 find changes yourself: the events already do that, with the quirks of the

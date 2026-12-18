@@ -238,3 +238,4 @@ sc_gamelog:
 sc_telemetry:
   enabled: true
   port: 2942
+  confirmation_seconds: 15

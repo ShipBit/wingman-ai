@@ -465,7 +465,7 @@ custom_properties:
     value: true
   - id: react_tm_shields
     group: combat
-    name: Shields down and back up
+    name: Shields low, down and back up
     property_type: boolean
     required: false
     value: true
@@ -662,6 +662,74 @@ custom_properties:
       - label: Game log (the game's warning)
         value: log
       - label: Telemetry (hydrogen in percent)
+        value: telemetry
+  - id: react_tm_location
+    group: flight
+    name: Location changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_location
+    group: sources
+    name: Location from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_jurisdiction
+    group: flight
+    name: Jurisdiction changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_jurisdiction
+    group: sources
+    name: Jurisdiction from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_crime_stat
+    group: flight
+    name: CrimeStat changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_crime_stat
+    group: sources
+    name: CrimeStat from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_objective
+    group: flight
+    name: Tracked objective changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_objective
+    group: sources
+    name: Tracked objective from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
         value: telemetry
   - id: source_quantum_arrival
     group: sources

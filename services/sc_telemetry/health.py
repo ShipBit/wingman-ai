@@ -1,10 +1,4 @@
-"""Whether the running game has telemetry, from its Game.log.
-
-A game started without the variable never opens the port, so the reader alone only sees "nothing listens". The
-Game.log tells the two cases apart: the game writes `Service 'sc.game.telemetry.v1.GameTelemetryService' registered`
-in its first seconds when telemetry is on. A log that is written to right now and lacks the line is a game that runs
-without telemetry: on Windows the RSI Launcher was started before the variable was set.
-"""
+"""Check for the telemetry registration line in the newest active Game.log."""
 from __future__ import annotations
 
 import time
@@ -58,7 +52,7 @@ class GameLogCheck:
                     return True
                 head = key[1] + handle.read(HEAD_BYTES - SESSION_KEY_BYTES)
         except OSError:
-            return True  # can't tell: don't send the user to restart the launcher for nothing
+            return True  # can't tell: don't send the user to change settings for nothing
         found = REGISTERED_LINE in head
         if found:
             self._registered = {key: True}
