@@ -150,6 +150,12 @@ def test_the_setup_lists_the_features_and_the_follow_ups(setup, service, tmp_pat
     (tmp_path / keybindings.FILE_NAME).write_text("[GENERAL]\n")
     found = setup.get_setup()
     assert found.keybindings_found and found.keybindings_path == str(tmp_path / keybindings.FILE_NAME)
+    assert found.keybindings_imported_at is None and found.keybindings_imported_count is None
+
+    service.remember_keybindings_import("click", 3)
+    imported = setup.get_setup()
+    assert imported.keybindings_imported_at is not None
+    assert imported.keybindings_imported_mode.value == "click" and imported.keybindings_imported_count == 3
 
 
 def test_a_skill_that_is_not_installed_is_left_out(setup, monkeypatch):

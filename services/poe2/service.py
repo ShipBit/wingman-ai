@@ -935,7 +935,23 @@ class Poe2Service:
             f.scale = self._scale(f.stat_id, spec.category)
         return spec
 
-    # --- overlay -------------------------------------------------------------------------------
+    # --- key bindings import --------------------------------------------------------
+
+    def keybindings_import(self) -> dict:
+        """The last key bindings import as Poe2KeyBindings fields (all None
+        before the first), so the client shows it instead of asking again."""
+        last = self.storage.keybindings_import() or {}
+        return {
+            "imported_at": last.get("at"),
+            "imported_mode": last.get("mode"),
+            "imported_count": last.get("count"),
+        }
+
+    def remember_keybindings_import(self, mode: Optional[str], count: int) -> dict:
+        self.storage.save_keybindings_import(time.time(), mode, count)
+        return self.keybindings_import()
+
+        # --- overlay -------------------------------------------------------------------------------
 
     def toggle_overlay(self, show: Optional[bool] = None) -> None:
         self._send(Poe2ToggleOverlayCommand(open=show))

@@ -17,6 +17,7 @@ from __future__ import annotations
 import configparser
 import os
 import platform
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -293,21 +294,41 @@ def _shipped(manager, wingman_name: str) -> list[CommandConfig]:
         return []
 
 
-async def write_to_wingmen(config_service: "ConfigService", bindings: list[Poe2KeyBinding]) -> list[str]:
+@dataclass
+class Written:
+    wingmen: list[str] = field(default_factory=list)
+    """The Wingmen that changed."""
+    commands: set[str] = field(default_factory=set)
+    """The comfort commands whose key changed or that were removed or added,
+    in any of them."""
+
+
+def _keys(commands: list[CommandConfig]) -> dict[str, Optional[str]]:
+    names = {c for c, _ in COMMANDS}
+    return {
+        c.name: next((a.keyboard.hotkey for a in c.actions or [] if a.keyboard), None)
+        for c in commands
+        if c.name in names
+    }
+
+
+async def write_to_wingmen(config_service: "ConfigService", bindings: list[Poe2KeyBinding]) -> Written:
     """Rewrites the commands of the shipped Wingmen in the "Path of Exile 2"
     config through Core's config manager (the user's own Wingmen keep their
-    commands); reloads the config when it is the current one. Returns the
-    Wingmen that changed."""
+    commands); reloads the config when it is the current one."""
     manager = config_service.config_manager
-    changed_wingmen = []
+    written = Written()
     for config_dir, wingman_file in shipped_wingmen(manager):
         config = manager.load_wingman_config(config_dir=config_dir, wingman_file=wingman_file)
+        before = _keys(list(config.commands or []))
         commands, changed = apply(list(config.commands or []), bindings, _shipped(manager, wingman_file.name))
         if not changed:
             continue
+        after = _keys(commands)
+        written.commands |= {n for n in before.keys() | after.keys() if before.get(n, "-") != after.get(n, "-")}
         manager.save_wingman_commands(config_dir=config_dir, wingman_file=wingman_file, commands=commands)
-        changed_wingmen.append(wingman_file.name)
+        written.wingmen.append(wingman_file.name)
     current_dir = config_service.current_config_dir
-    if changed_wingmen and current_dir is not None and current_dir.name == CONFIG_NAME:
+    if written.wingmen and current_dir is not None and current_dir.name == CONFIG_NAME:
         await config_service.load_config(current_dir)
-    return changed_wingmen
+    return written

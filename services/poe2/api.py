@@ -280,8 +280,8 @@ def create_router(
 
     @router.get("/keybindings", response_model=Poe2KeyBindings)
     async def get_poe2_keybindings() -> Poe2KeyBindings:
-        """Whether the game's preferences file is there (not read) and the
-        keys the PoE2 Wingmen's comfort commands use now."""
+        """Whether the game's preferences file is there (not read), the keys
+        the PoE2 Wingmen's comfort commands use now and the last import."""
 
         def look() -> Poe2KeyBindings:
             path = keybindings.find()
@@ -289,6 +289,7 @@ def create_router(
                 found=path is not None,
                 path=str(path) if path else None,
                 bindings=keybindings.current(config_service()),
+                **service().keybindings_import(),
             )
 
         return await asyncio.to_thread(look)
@@ -296,7 +297,8 @@ def create_router(
     @router.post("/keybindings/import", response_model=Poe2KeyBindings)
     async def post_poe2_keybindings_import(request: Poe2KeyBindingsImportRequest) -> Poe2KeyBindings:
         """Reads the game's preferences file once and rewrites the comfort
-        commands' hotkeys of the PoE2 Wingmen (docs/poe2.md, Key bindings import)."""
+        commands' hotkeys of the PoE2 Wingmen (docs/poe2.md, Key bindings import).
+        Remembers when, the input mode and how many commands changed."""
         path = await asyncio.to_thread(keybindings.find, request.path)
         if path is None:
             return Poe2KeyBindings(found=False, path=request.path)
@@ -305,8 +307,11 @@ def create_router(
         except (OSError, ValueError, UnicodeError) as error:
             raise HTTPException(status_code=422, detail=f"Could not read the key bindings: {error}") from error
         configs = config_service()
+        changed = 0
         if configs is not None:
-            await keybindings.write_to_wingmen(configs, result.bindings)
-        return result
+            changed = len((await keybindings.write_to_wingmen(configs, result.bindings)).commands)
+        mode = result.mode.value if result.mode else None
+        last = await asyncio.to_thread(service().remember_keybindings_import, mode, changed)
+        return Poe2KeyBindings.model_validate(result.model_dump() | last)
 
     return router

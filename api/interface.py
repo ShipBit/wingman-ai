@@ -2671,6 +2671,12 @@ class Poe2Setup(BaseModel):
     """The game's preferences file exists, for the key bindings import. Only
     checked, not read."""
     keybindings_path: Optional[str] = None
+    keybindings_imported_at: Optional[float] = None
+    """When the key bindings were last imported (Unix seconds). None: never;
+    the step offers the import."""
+    keybindings_imported_mode: Optional[Poe2InputMode] = None
+    keybindings_imported_count: Optional[int] = None
+    """Comfort commands that import changed."""
     disclaimer: str
     """GGG's disclaimer, to show with the step."""
     wingmen: list[Poe2SetupWingman]
@@ -3061,6 +3067,14 @@ class Poe2KeyBindings(BaseModel):
     path: Optional[str] = None
     mode: Optional[Poe2InputMode] = None
     bindings: list[Poe2KeyBinding] = Field(default_factory=list)
+    imported_at: Optional[float] = None
+    """When the last import rewrote the Wingmen (Unix seconds). None: never
+    imported."""
+    imported_mode: Optional[Poe2InputMode] = None
+    """The game's input mode at the last import."""
+    imported_count: Optional[int] = None
+    """Comfort commands the last import changed (key set, removed or added),
+    counted once even if both Wingmen have them."""
 
 
 class Poe2RateLimitError(BaseModel):

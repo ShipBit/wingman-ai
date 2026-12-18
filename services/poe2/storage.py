@@ -122,6 +122,18 @@ class Storage:
                 return
             self._write("build-source.json", json.dumps(source).encode())
 
+    # --- key bindings import ------------------------------------------------------
+
+    def keybindings_import(self) -> Optional[dict]:
+        """{"at": Unix seconds, "mode": input mode, "count": commands changed}
+        of the last key bindings import, None before the first."""
+        with self._lock:
+            return self._load("keybindings-import.json", json.loads)
+
+    def save_keybindings_import(self, at: float, mode: Optional[str], count: int) -> None:
+        with self._lock:
+            self._write("keybindings-import.json", json.dumps({"at": at, "mode": mode, "count": count}).encode())
+
     @property
     def trade_data_dir(self) -> str:
         return self._path("trade-data")

@@ -68,6 +68,7 @@ class Poe2SetupService:
         status = self.poe2.status()
         found = keybindings.find()
         available = self._available()
+        last = self.poe2.keybindings_import()
         return Poe2Setup(
             plays=status.settings.plays,
             settings=status.settings,
@@ -76,6 +77,9 @@ class Poe2SetupService:
             account=status.account,
             keybindings_found=found is not None,
             keybindings_path=str(found) if found else None,
+            keybindings_imported_at=last["imported_at"],
+            keybindings_imported_mode=last["imported_mode"],
+            keybindings_imported_count=last["imported_count"],
             disclaimer=DISCLAIMER,
             wingmen=[
                 Poe2SetupWingman(

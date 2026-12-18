@@ -139,8 +139,12 @@ class FakeConfigs:
 def test_import_rewrites_the_poe2_wingmen():
     configs = FakeConfigs()
     _, bindings = keybindings.parse(fixture_text(os.path.join("prefs", keybindings.FILE_NAME)))
-    changed = asyncio.run(keybindings.write_to_wingmen(configs, bindings))
-    assert sorted(changed) == ["Guide", "Trader"]
+    written = asyncio.run(keybindings.write_to_wingmen(configs, bindings))
+    assert sorted(written.wingmen) == ["Guide", "Trader"]
+    # Counted once across both Wingmen: new keys, the unbound OpenWorld
+    # removed, OpenPortal added.
+    assert {"OpenMap", "OpenWorld", "OpenPortal"} <= written.commands
+    assert "GoToHideout" not in written.commands  # its key is the template's already
     trader = {c.name: c for c in configs.saved["Trader"]}
     assert trader["OpenInventory"].actions[0].keyboard.hotkey == "tab"
     assert trader["GoToHideout"].actions[0].keyboard.hotkey == "enter"
@@ -156,6 +160,10 @@ def test_import_rewrites_the_poe2_wingmen():
     asyncio.run(keybindings.write_to_wingmen(other, bindings))
     assert other.saved and other.reloads == []
 
+    # Nothing left to change: no Wingman written, no command counted.
+    again = asyncio.run(keybindings.write_to_wingmen(configs, bindings))
+    assert again.wingmen == [] and again.commands == set()
+
 
 def test_api(service, tmp_path, monkeypatch):
     monkeypatch.setattr(keybindings, "candidate_paths", lambda: [tmp_path / keybindings.FILE_NAME])
@@ -164,14 +172,25 @@ def test_api(service, tmp_path, monkeypatch):
     app.include_router(create_router(lambda: service, lambda: configs))
     client = TestClient(app)
 
+    never = client.get("/poe2/keybindings").json()
+    assert never["imported_at"] is None and never["imported_mode"] is None and never["imported_count"] is None
+
     missing = client.post("/poe2/keybindings/import", json={"path": str(tmp_path / keybindings.FILE_NAME)})
     assert missing.json()["found"] is False and not configs.saved
+    assert client.get("/poe2/keybindings").json()["imported_at"] is None  # no file, no import
 
     imported = client.post("/poe2/keybindings/import", json={"path": PREFS}).json()
     assert imported["found"] and imported["mode"] == "wasd" and imported["path"] == PREFS
     assert {b["command"]: b["hotkey"] for b in imported["bindings"]}["OpenMap"] == "z"
     assert configs.saved
+    assert imported["imported_at"] > 0 and imported["imported_mode"] == "wasd"
+    assert imported["imported_count"] == 8
 
     now = client.get("/poe2/keybindings").json()
+    assert (now["imported_at"], now["imported_mode"], now["imported_count"]) == (
+        imported["imported_at"],
+        "wasd",
+        imported["imported_count"],
+    )
     assert now["found"] is False and now["mode"] is None
     assert {b["command"]: b["hotkey"] for b in now["bindings"]}["OpenMap"] == "z"
