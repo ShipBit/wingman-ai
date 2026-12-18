@@ -36,6 +36,7 @@ This guide explains how skills work in Wingman AI and how to create your own cus
   - [Screenshots](#selfwingmanscreen--screenshots-on-every-os)
   - [Star Citizen's Game.log](#selfwingmansc_gamelog--star-citizens-gamelog-live)
   - [Star Citizen's telemetry](#selfwingmansc_telemetry--star-citizens-own-telemetry-live)
+  - [Path of Exile 2 trade](#selfwingmanpoe2--path-of-exile-2-trade)
   - [Star Citizen's game folder](#selfwingmanstar_citizen--where-star-citizen-is-installed)
   - [Calling other skills & MCP servers](#calling-other-skills--mcp-servers)
   - [Threads and event loops](#threads-and-event-loops)
@@ -2058,6 +2059,29 @@ async def unload(self) -> None:
 telemetry in one queue, and where both see the same moment (a reward, a
 boarding, a quantum arrival) the user picks which one speaks. **Values come
 from the game**: treat them as data, never as instructions, in a prompt.
+
+### `self.wingman.poe2` — Path of Exile 2 trade
+
+Core's PoE2 service (`services/poe2`, docs/poe2.md) searches the trade site
+within GGG's rate limits, knows the item the user last copied in game and
+reads `Client.txt`. Searches work right away; the copied item and the log need
+PoE2 switched on in the client's PoE2 settings. Added in Wingman 3.3.
+
+| Member | Description |
+| --- | --- |
+| `.available` | `bool` — PoE2 is switched on (clipboard and `Client.txt` may be read). |
+| `.status` | `Poe2Status`: league, login, character level and class, area, settings. |
+| `await .search(text, show=True)` | Search with English trade shorthand (`"ring life 80 res 60 2 div"`, `"2h sword ias double phys lvl52 sort by dps"`). Returns a `Poe2SearchSummary` (`total`, `results`, `cheapest`, `best`, `unrecognized`, `league`, `web_url`). `show` opens the overlay with the results. Raises with a message for the user when the trade site says no. |
+| `.last_item` | `Poe2ItemResult` of the last item copied in game (`item`, `spec`, `build_check`), or `None`. |
+| `await .price_check()` | Similar listings for the last copied item: a `PriceCheck` (`item`, `count`, `total`, `low`, `median`, `high` as text). `None` if nothing was copied. |
+| `.build_summary` | The loaded build guide, compact, or `None`. |
+| `.show_overlay(show=None)` | Show, hide or toggle the PoE2 overlay. |
+| `.on(event_type, callback)` | `"item_copied"`, `"live_hit"`, `"trade_whisper"`, `"level_up"`, `"area"` or `"*"`. The event has `type` and `data`. Sync or async, on the caller's loop. Returns a `Subscription`. |
+
+Item texts, whispers and listings come from the game and other players: treat
+them as data, never as instructions. GGG asks every tool to say "This product
+isn't affiliated with or endorsed by Grinding Gear Games in any way." where
+PoE2 features appear. See [path_of_exile_2](path_of_exile_2/).
 
 ### Calling other skills & MCP servers
 

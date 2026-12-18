@@ -56,22 +56,65 @@ From `~/Developer/poe2-trade/mac/Core` and `mac/Web` (Swift) to Python, with the
 
 ## REST API (`/poe2`)
 
-Typed in `api/interface.py` so the client can regenerate its API.
+Typed in `api/interface.py` (`Poe2*` models), served by `services/poe2/api.py`; the operation ids are the function names there. Errors: 404 gone / not an item / no gear found, 409 a newer search replaced this one, 429 the trade site's limit (with `Retry-After`), 401 not logged in, 502 any other trade site answer (its message in `detail`), 503 trade data not loadable.
 
-- `GET /poe2/status` → league, leagues, logged in + account, data loaded, max level, character level and class (from the log), game in front.
-- `PUT /poe2/settings` → league, max level, default listing status (`securable`), clipboard on/off, live sound/notification switches.
-- `POST /poe2/session` `{poesessid}` / `DELETE /poe2/session` → login from the client's login window.
-- `GET /poe2/slot-mods?category=&defence=` → `[{stat_id, text, kind: common|prefix|suffix, top}]`.
-- `GET /poe2/stats?q=` → fuzzy stat search.
-- `POST /poe2/parse` `{text}` → `SearchSpec` from shorthand.
-- `POST /poe2/item` `{text}` → `{item, spec, build_check}` for a copied item (also pushed as an event).
-- `POST /poe2/search` `{spec}` → `{query_id, total, results: ItemView[], has_more}`; waits for the rate limit; a newer search cancels an older one.
-- `POST /poe2/search/more` `{query_id}` → next 20.
-- `POST /poe2/contact` `{listing_id, hideout}` → travel to hideout / whisper (needs login).
-- `GET/POST/DELETE /poe2/saved`, `GET/POST/DELETE /poe2/bookmarks`, `PUT /poe2/saved/{id}/live`.
-- `GET /poe2/build`, `POST /poe2/build` `{url, title, text}` → parsed build profile, `DELETE /poe2/build`.
+| Method and path | Body | Answer | Operation |
+|---|---|---|---|
+| `GET /poe2/status` | | `Poe2Status` (league, leagues, logged in, account, data loaded, max level, character name/class/level, area, game in front, clipboard supported, Client.txt path, settings, GGG disclaimer) | `get_poe2_status` |
+| `PUT /poe2/settings` | `Poe2Settings` | `Poe2Status` | `put_poe2_settings` |
+| `POST /poe2/session` | `{poesessid}` | `Poe2Status`; 401 for a guest cookie | `post_poe2_session` |
+| `DELETE /poe2/session` | | `Poe2Status` | `delete_poe2_session` |
+| `PUT /poe2/overlay` | `{open}` | | `put_poe2_overlay` |
+| `POST /poe2/data/refresh` | | `Poe2Status` | `post_poe2_data_refresh` |
+| `GET /poe2/slot-mods?category=&defence=` | | `Poe2SlotMod[]` (`stat_id, text, kind: common/prefix/suffix, top`) | `get_poe2_slot_mods` |
+| `GET /poe2/stats?q=&limit=` | | `Poe2StatEntry[]` | `get_poe2_stats` |
+| `POST /poe2/parse` | `{text}` | `{spec, unrecognized}` | `post_poe2_parse` |
+| `POST /poe2/item` | `{text}` | `Poe2ItemResult` `{item, spec, build_check}` | `post_poe2_item` |
+| `GET /poe2/item` | | last copied `Poe2ItemResult` or null | `get_poe2_last_item` |
+| `POST /poe2/search` | `{spec, league?}` | `Poe2SearchResult` `{query_id, total, results: Poe2ItemView[], has_more, league, web_url}` | `post_poe2_search` |
+| `POST /poe2/search/more` | `{query_id}` | next 20 as `Poe2SearchResult` | `post_poe2_search_more` |
+| `POST /poe2/contact` | `{listing_id, hideout}` | `{outcome: sent/copy, whisper?}`: `copy` when not logged in, the client copies `whisper` | `post_poe2_contact` |
+| `GET /poe2/saved` | | `Poe2SavedSearch[]` (with `live_state`) | `get_poe2_saved` |
+| `POST /poe2/saved` | `{name?, spec, league?, live}` | `Poe2SavedSearch` | `post_poe2_saved` |
+| `DELETE /poe2/saved/{id}` | | | `delete_poe2_saved` |
+| `PUT /poe2/saved/{id}/live` | `{live}` | `Poe2SavedSearch` | `put_poe2_saved_live` |
+| `GET /poe2/live-hits` | | `Poe2LiveHit[]` (newest first, 100) | `get_poe2_live_hits` |
+| `GET /poe2/whispers` | | `Poe2TradeWhisper[]` (newest first, 50) | `get_poe2_whispers` |
+| `GET /poe2/bookmarks` | | `Poe2ItemView[]` | `get_poe2_bookmarks` |
+| `POST /poe2/bookmarks` | `Poe2ItemView` | `Poe2ItemView[]` | `post_poe2_bookmark` |
+| `DELETE /poe2/bookmarks/{id}` | | `Poe2ItemView[]` | `delete_poe2_bookmark` |
+| `GET /poe2/build` | | `Poe2BuildProfile` or null | `get_poe2_build` |
+| `POST /poe2/build` | `{url, title, text}` | `Poe2BuildProfile` | `post_poe2_build` |
+| `PUT /poe2/build/{item_id}/mods/{mod_id}/key` | `{key}` | `Poe2BuildProfile` (both rings change together) | `put_poe2_build_key` |
+| `DELETE /poe2/build` | | | `delete_poe2_build` |
+| `GET /poe2/build/upgrade?category=` | | `Poe2SearchSpec` for an upgrade of that slot | `get_poe2_build_upgrade` |
 
-Websocket events to the client: `poe2_item_copied` `{item, spec}`, `poe2_live_hit`, `poe2_trade_whisper`, `poe2_rate_wait` `{seconds}`, `poe2_toggle_overlay`.
+A stat row's `importance` is `off`, `low`, `mid`, `high`, `must` or null. Null is a plain required filter without weights (the shorthand parser's output); any level makes the search rank by the weighted sum (sort `statgroup.0`), with `must` and rows with a minimum or maximum also required.
+
+Websocket events to the client (`api/commands.py`):
+
+| `command` | Payload | Queued while no client is connected |
+|---|---|---|
+| `poe2_item_copied` | `item: Poe2ParsedItem, spec, build_check` | no |
+| `poe2_search_results` | `spec, result: Poe2SearchResult` (the Wingman searched: open the overlay) | no |
+| `poe2_live_hit` | `hit: Poe2LiveHit` | yes |
+| `poe2_live_state` | `search_id, state` (`connecting`, `live`, an error, null = off) | no |
+| `poe2_trade_whisper` | `whisper: Poe2TradeWhisper` | yes |
+| `poe2_rate_wait` | `seconds, policy` | no |
+| `poe2_toggle_overlay` | `open` (true, false, null = toggle) | no |
+| `poe2_status_changed` | `status: Poe2Status` (login, settings, level, area) | no |
+
+## Phase 1 in Core: decisions
+
+- **Settings** live in the service's own `APPDATA/WingmanAI/poe2/settings.json` (not versioned), next to `saved-searches.json`, `bookmarks.json`, `build.json` and the trade data cache `trade-data/`. No field in Wingman's settings, so no config migration. `enabled` (default off) is the switch for the clipboard and `Client.txt`; searches work without it.
+- **Login cookie** in `poe2/session.json`, readable by the user only, not in `secrets.yaml`: the client lists those as API keys. Core checks a posted cookie with `/my-account` (guests get a POESESSID too).
+- **HTTP**: Core calls the trade site directly with `httpx` (one client per call) and the honest User-Agent. The prototype ran every request inside a logged-in webview for Cloudflare. If Cloudflare challenges Core's requests, the client has to proxy them; Core then says "The trade site wants a browser check".
+- **Clipboard**: macOS (`NSPasteboard.changeCount`) and Windows (`GetClipboardSequenceNumber`). Linux has no change counter without reading the clipboard, so there it is off (`clipboard_supported: false`). Only the counter is polled; the text is read once per change and only while the game or the overlay is in front.
+- **Game in front**: macOS from Quartz' window list (NSWorkspace goes stale without an AppKit run loop), Windows from the foreground window's process and title, Linux X11 via `xprop`. The client also reports its overlay with `PUT /poe2/overlay`.
+- **Client.txt**: Steam libraries from Steam's own `libraryfolders.vdf` (macOS, Windows, Linux native and Flatpak, Proton), the standalone Windows client, or a path the user sets (`client_log_path`). Nothing else of the game folder is opened.
+- **Live searches**: `websockets` on an event loop of their own in one thread, a login required, at most 20, back-off up to 5 minutes, 4xx not retried.
+- **Price check**: the copied item's search (its mods as wanted stats, weights, no minimums; uniques and items without stats by price), the first 20 listings converted to exalted with exchange rates (median of the best offers, refreshed every 30 minutes), shown as divine above one divine.
+- **Skill**: `PathOfExile2` imports nothing from Core but the facade; HUD messages for live hits and incoming trade whispers (each with a switch); the current search as an info panel for 5 minutes.
 
 ## Skill `path_of_exile_2`
 
