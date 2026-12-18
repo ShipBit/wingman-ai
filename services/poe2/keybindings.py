@@ -200,9 +200,15 @@ def _set_key(command: CommandConfig, key: str) -> bool:
     return False
 
 
-def apply(commands: list[CommandConfig], bindings: list[Poe2KeyBinding]) -> tuple[list[CommandConfig], bool]:
+def apply(
+    commands: list[CommandConfig],
+    bindings: list[Poe2KeyBinding],
+    shipped: Optional[list[CommandConfig]] = None,
+) -> tuple[list[CommandConfig], bool]:
     """The commands with the game's keys: bound ones get the key, unbound
-    ones are removed, mouse-bound ones stay; OpenPortal is added when bound."""
+    ones are removed, mouse-bound ones stay. A bound command the Wingman's
+    template has (`shipped`) comes back if an earlier import removed it;
+    OpenPortal is added when bound."""
     by_command = {b.command: b for b in bindings}
     out: list[CommandConfig] = []
     changed = False
@@ -220,6 +226,14 @@ def apply(commands: list[CommandConfig], bindings: list[Poe2KeyBinding]) -> tupl
         else:
             changed |= _set_key(command, binding.hotkey)
             out.append(command)
+    have = {c.name for c in out}
+    for command in shipped or []:
+        binding = by_command.get(command.name)
+        if binding and binding.hotkey and command.name not in have and command.name != ADDED_WHEN_BOUND:
+            command = command.model_copy(deep=True)
+            _set_key(command, binding.hotkey)
+            out.append(command)
+            comfort = changed = True
     portal = by_command.get(ADDED_WHEN_BOUND)
     if comfort and portal and portal.hotkey and not any(c.name == ADDED_WHEN_BOUND for c in commands):
         out.append(portal_command(portal.hotkey))
@@ -254,6 +268,19 @@ def current(config_service: Optional["ConfigService"]) -> list[Poe2KeyBinding]:
     ]
 
 
+def _shipped(manager, wingman_name: str) -> list[CommandConfig]:
+    """The comfort commands of the Wingman's template, if it has one."""
+    path = os.path.join(manager.templates_dir, "configs", CONFIG_NAME, f"{wingman_name}.template.yaml")
+    if not os.path.isfile(path):
+        return []
+    try:
+        raw = manager.read_config(path) or {}
+        names = {c for c, _ in COMMANDS}
+        return [CommandConfig(**c) for c in raw.get("commands") or [] if c.get("name") in names]
+    except Exception:
+        return []
+
+
 async def write_to_wingmen(config_service: "ConfigService", bindings: list[Poe2KeyBinding]) -> list[str]:
     """Rewrites the commands of every Wingman in the "Path of Exile 2" config
     through Core's config manager; reloads the config when it is the current
@@ -265,7 +292,7 @@ async def write_to_wingmen(config_service: "ConfigService", bindings: list[Poe2K
     changed_wingmen = []
     for wingman_file in manager.get_wingmen_configs(config_dir):
         config = manager.load_wingman_config(config_dir=config_dir, wingman_file=wingman_file)
-        commands, changed = apply(list(config.commands or []), bindings)
+        commands, changed = apply(list(config.commands or []), bindings, _shipped(manager, wingman_file.name))
         if not changed:
             continue
         manager.save_wingman_commands(config_dir=config_dir, wingman_file=wingman_file, commands=commands)

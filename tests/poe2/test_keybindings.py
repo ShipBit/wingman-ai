@@ -86,6 +86,11 @@ def test_commands_follow_the_game():
         assert by_name[name].actions == original[name].actions
     # Once applied, nothing changes any more.
     assert keybindings.apply(commands, bindings)[1] is False
+    # Bound again later: the template's command comes back.
+    world = next(b for b in bindings if b.command == "OpenWorld")
+    rebound = [b.model_copy(update={"hotkey": "u"}) if b is world else b for b in bindings]
+    back, changed = keybindings.apply(commands, rebound, guide_commands())
+    assert changed and {c.name: c for c in back}["OpenWorld"].actions[0].keyboard.hotkey == "u"
 
 
 class FakeConfigs:
@@ -105,6 +110,7 @@ class FakeConfigs:
         }
         self.saved = {}
         self.reloads = []
+        self.templates_dir = os.path.join(os.path.dirname(FIXTURES), "no-templates")
         self.current_config_dir = SimpleNamespace(name=current)
         self.config_manager = self
 
