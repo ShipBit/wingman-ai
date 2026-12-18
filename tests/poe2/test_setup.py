@@ -171,3 +171,23 @@ def test_api(setup, service, configs):
     answered = client.post("/poe2/plays", params={"plays": False}).json()
     assert answered["plays"] is False and answered["settings"]["enabled"] is False
     assert answered["wingmen"][0]["features"][0]["enabled"] is False
+
+
+def test_the_passive_coach_goes_on_the_guide_only(setup, configs, monkeypatch):
+    monkeypatch.setattr(
+        poe2_setup.ModuleManager,
+        "read_available_skills",
+        staticmethod(
+            lambda: [
+                SimpleNamespace(name=name, config=SimpleNamespace(display_name=name, platforms=None))
+                for name in ("PathOfExile2", "PathOfExile2Coach")
+            ]
+        ),
+    )
+    for name in configs.files:
+        configs.files[name].discoverable_skills = ["Timer"]
+    asyncio.run(setup.apply_answer(True))
+    assert configs.files["Trader"].discoverable_skills == ["Timer", "PathOfExile2"]
+    assert configs.files["Guide"].discoverable_skills == ["Timer", "PathOfExile2", "PathOfExile2Coach"]
+    asyncio.run(setup.apply_answer(False))
+    assert configs.files["Guide"].discoverable_skills == ["Timer"]
