@@ -219,9 +219,11 @@ class ScTelemetryState(Enum):
     """This build of Wingman cannot read it: gRPC or protobuf is missing."""
     WAITING = "waiting"
     """Nothing answers: the game is not running, or runs without telemetry."""
+    PASSPHRASE_MISSING = "passphrase_missing"
+    PASSPHRASE_WRONG = "passphrase_wrong"
+    PASSPHRASE_PENDING = "passphrase_pending"
     GAME_WITHOUT_TELEMETRY = "game_without_telemetry"
-    """The game runs, but its Game.log shows no telemetry. On Windows the RSI
-    Launcher was started before the switch: quit it completely and start it again."""
+    """The game runs, but its Game.log shows no telemetry. Enable Game Telemetry in the game options."""
     CONNECTED = "connected"
     """The game answers but sends no frames: menus or loading."""
     LIVE = "live"

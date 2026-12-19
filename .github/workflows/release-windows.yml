@@ -125,7 +125,7 @@ jobs:
           retention-days: 5
 
       - name: Delete unsigned intermediate artifact
-        uses: geekyeggo/delete-artifact@v5
+        uses: geekyeggo/delete-artifact@v6
         with:
           name: core-windows-unsigned
 

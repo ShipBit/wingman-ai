@@ -210,15 +210,14 @@ class ScGameEvents(Skill):
         """Which source speaks for a moment both see. The one picked speaks
         only while it can; otherwise the other one does. The telemetry can
         only while the game answers on it: switched on is not enough, the
-        game may run without it (launcher not restarted, Linux without the
-        variable), and then the log would stay silent too."""
+        game may run with Game Telemetry disabled, and then the log would stay silent too."""
         default, _, _ = telemetry.SOURCES[topic]
         chosen = self.retrieve_custom_property_value(topic, [])
         if chosen not in (telemetry.LOG, telemetry.TELEMETRY):
             chosen = default
         if chosen == telemetry.TELEMETRY and not self.wingman.sc_telemetry.answering:
             return telemetry.LOG
-        if chosen == telemetry.LOG and not self.wingman.sc_gamelog.available:
+        if chosen == telemetry.LOG and not self.wingman.sc_gamelog.available and self.wingman.sc_telemetry.answering:
             return telemetry.TELEMETRY
         return chosen
 
@@ -337,7 +336,8 @@ class ScGameEvents(Skill):
         self._keep_telemetry(event, now)
         if event.type == "took_off":
             self._forget_repaired()
-        if not self._speaks() or event.type not in self._enabled_telemetry():
+        enabled = self._switch(event.group) if event.type.startswith("field.") else event.type in self._enabled_telemetry()
+        if not self._speaks() or not enabled:
             return
         offered = self._telemetry_offered.get(event.type)
         if offered is not None and now - offered < event.cooldown_s:
@@ -348,7 +348,7 @@ class ScGameEvents(Skill):
         if not self._worth_saying_aboard(event.type):
             return
         self._telemetry_offered[event.type] = now
-        if event.type not in telemetry.REPORTS and event.type not in self._unknown_telemetry:
+        if not event.type.startswith("field.") and event.type not in telemetry.REPORTS and event.type not in self._unknown_telemetry:
             # A newer Core: its own wording ("The pilot ...") until the table knows the event.
             self._unknown_telemetry.add(event.type)
             self.log.warning(f"Telemetry event without a report of its own: {event.type}", server_only=True)
@@ -580,7 +580,18 @@ class ScGameEvents(Skill):
         if state is None:
             return "Nothing from Star Citizen yet. The game has not written a log this session."
         if topic == "missions":
-            return self._missions(state)
+            missions = self._missions(state)
+            source = self.wingman.sc_telemetry
+            if source.available and source.live:
+                tracked = source.tracked_contract() or {}
+                # Pending: the game moved on to a new revision whose details have not come yet. The old objective
+                # is not the current one anymore.
+                details = {} if tracked.get("pending") else tracked.get("details") or {}
+                if title := _literal(details.get("title")):
+                    missions += f"\nTracked in game: {title}."
+                if objective := _literal(details.get("current_objective", {}).get("text")):
+                    missions += f"\nCurrent objective: {objective}."
+            return missions
         return self._overview(state)
 
     def _telemetry_answer(self, topic: str) -> str:

@@ -1,0 +1,66 @@
+"""The live telemetry view: values named and formatted by CIG's field catalog."""
+
+from services.sc_telemetry import live
+
+
+def field(field_id: str) -> dict:
+    return next(f for f in live.catalog() if f["id"] == field_id)
+
+
+def test_values_follow_the_catalogs_rules():
+    assert live.format_value(field("speed"), 60.0) == "216.0 km/h"  # m/s as the HUD's km/h
+    assert live.format_value(field("alt"), 1234.4) == "1234 m"
+    assert live.format_value(field("alt"), 25_000.0) == "25.0k"
+    assert live.format_value(field("alt"), 3.4e38) == "—"  # in space
+    assert live.format_value(field("h2_fuel"), 0.5) == "50%"
+
+
+def test_enums_bools_and_missing_values_read_as_words():
+    assert live.format_value(field("gear"), "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED") == "DEPLOYED"
+    assert live.format_value(field("pwr_plants"), True) == "ON"
+    assert live.format_value(field("pwr_plants"), False) == "OFF"
+    assert live.format_value(field("speed"), None) == "—"
+
+
+def test_the_view_groups_what_the_frame_carries_and_reads_repeated_fields():
+    frame = {
+        "vehicle": {"state": {
+            "power": {"powerplants": True, "engines": False},
+            "shields": {"faces": [0.9, 0.4]},
+            "flight": {"instruments": {"speed": 10.0}},
+        }},
+        "weapons": {"countermeasures": [
+            {"type": "COUNTERMEASURE_TYPE_DECOY", "amount": 20}, {"type": "COUNTERMEASURE_TYPE_DECOY", "amount": 4},
+        ]},
+        "actor": {"state": {"location": {
+            "hierarchy": [{"display_name": "Stanton"}, {"display_name": "Port Olisar"}],
+            "jurisdiction": {"display_name": "Crusader"},
+        }}},
+    }
+
+    groups = {group["id"]: {f["id"]: f["value"] for f in group["fields"]} for group in live.view(frame)}
+
+    assert groups["power"]["pwr_plants"] == "ON" and groups["power"]["pwr_all"] == "OFF"
+    assert groups["ship"]["shield_front"] == "90%" and "shield_left" not in groups["ship"]
+    assert groups["weapons"]["wpn_decoys"] == "24"
+    assert groups["situation"]["location"] == "Port Olisar"
+    assert groups["situation"]["location_system"] == "Stanton"
+    assert groups["situation"]["jurisdiction"] == "Crusader"
+    assert list(groups) == ["flight", "ship", "power", "weapons", "situation"]
+    assert live.view(None) == []
+
+
+def test_every_catalog_field_lands_in_a_group_or_is_left_out_on_purpose():
+    grouped = {f["id"] for f in live.catalog()}
+    assert grouped  # the catalog loads
+    for f in live.catalog():
+        assert f["group"] in {group for group, _ in live.GROUPS}
+        assert "extract" not in f or f["extract"] in live.EXTRACTORS
+
+
+def test_dials_get_the_number_shown_and_bars_their_ratio():
+    assert live.numbers(field("speed"), 60.0) == (216.0, None)
+    assert live.numbers(field("h2_fuel"), 0.25) == (25.0, 0.25)
+    assert live.numbers(field("health"), {"current": 50.0, "max": 100.0}) == (50.0, 0.5)
+    assert live.numbers(field("alt"), 3.4e38) == (None, None)  # in space: no number to draw
+    assert live.numbers(field("gear"), "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED") == (None, None)

@@ -1,12 +1,4 @@
-"""The switch in the game: the Windows user environment variable GRPC_CLIENT_SERVER_ENABLED.
-
-Star Citizen inherits it from the RSI Launcher, which reads the user environment when it starts. A change only takes
-effect after the launcher is quit completely (tray too) and started again.
-
-Only Windows. On Linux (the game under Wine or Proton, through Lutris or Steam) Wingman cannot see or set the
-environment the game starts with: `MANAGED` is False, `is_set()` returns None and the client tells the user to add the
-variable to their launcher. Everything else about telemetry has no OS code.
-"""
+"""Cleanup for the pre-5.0 Windows switch recorded by Core."""
 from __future__ import annotations
 
 import platform
@@ -40,7 +32,7 @@ def set_variable(on: bool) -> bool:
     """Set or remove the user variable and tell Windows the environment changed. False when Windows was not told
     in time; the variable is set anyway, new processes started from Explorer may just not see it yet."""
     if not MANAGED:
-        raise OSError("Star Citizen telemetry can only be switched on Windows")
+        raise OSError("Windows registry unavailable")
     import winreg
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _ENV_KEY, 0, winreg.KEY_SET_VALUE) as key:

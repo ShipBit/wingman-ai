@@ -179,8 +179,15 @@ class Tower:
         return wingman
 
     def get_wingman_from_text(self, text: str) -> Wingman | None:
-        """The wingman addressed in the text, else the default one."""
-        return self.get_addressed_wingman(text) or self.get_default_wingman()
+        """The wingman addressed in the text, else the one waiting for a yes or no to its question, else the
+        default one."""
+        return self.get_addressed_wingman(text) or self.get_asking_wingman() or self.get_default_wingman()
+
+    def get_asking_wingman(self) -> Wingman | None:
+        """The one wingman whose spoken question a yes or no would answer right now. None when no wingman or more
+        than one is waiting: then the player has to say whom they mean."""
+        asking = [w for w in self.wingmen if getattr(w, "awaiting_answer", False)]
+        return asking[0] if len(asking) == 1 else None
 
     def get_addressed_wingman(self, text: str) -> Wingman | None:
         """The wingman named in the text.

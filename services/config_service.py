@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from api.enums import LogSource, LogType, McpAuthType
 from api.interface import (
+    SharedEventSwitch,
     ConfigDirInfo,
     ConfigWithDirInfo,
     ConfigsInfo,
@@ -204,6 +205,13 @@ class ConfigService:
         )
         self.router.add_api_route(
             methods=["GET"],
+            path="/wingman-skills/shared-switches",
+            endpoint=self.get_shared_event_switches,
+            response_model=list[SharedEventSwitch],
+            tags=tags,
+        )
+        self.router.add_api_route(
+            methods=["GET"],
             path="/wingman-skills/missing",
             endpoint=self.get_missing_wingman_skills,
             response_model=list[MissingSkillInfo],
@@ -337,6 +345,13 @@ class ConfigService:
             raise e
 
         return skills
+
+    # GET /wingman-skills/shared-switches
+    async def get_shared_event_switches(self, config_name: str, skill_name: str) -> list[SharedEventSwitch]:
+        """Reaction switches of a skill that are on for more than one Wingman of the config: each reacts."""
+        from services.skill_overlap import find_shared_switches
+
+        return find_shared_switches(self.config_manager, config_name, skill_name)
 
     # GET /wingman-skills
     async def get_wingman_skills(

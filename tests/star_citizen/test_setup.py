@@ -32,9 +32,8 @@ def service(monkeypatch, tmp_path):
                     config=SimpleNamespace(
                         display_name=name,
                         platforms=None,
-                        requires=["sc_gamelog"]
-                        if name in ("ScGameEvents", "SC_Accountant")
-                        else None,
+                        requires=["sc_gamelog"] if name == "SC_Accountant" else None,
+                        requires_any=["sc_gamelog", "sc_telemetry"] if name == "ScGameEvents" else None,
                     ),
                 )
                 for name in SKILLS
@@ -138,7 +137,8 @@ def test_yes_switches_on_what_is_on_by_default_and_leaves_the_rest(service):
     asyncio.run(service.apply_answer(True))
     settings = service.saved[0]
     assert settings.sc_gamelog.enabled is True
-    assert settings.sc_telemetry.enabled is True
+    # Telemetry only with the player's consent, asked for in the client: "I play" does not switch it on.
+    assert settings.sc_telemetry.enabled is False
     assert settings.pronunciation.presets == ["star_citizen"]
     assert settings.star_citizen.plays is True
     assert service.files["ATC"].discoverable_skills == ["UEXCorp"]
@@ -216,10 +216,23 @@ def test_yes_without_the_game_leaves_the_log_reader_and_its_skills_off(
     service, tmp_path
 ):
     service.settings_service.settings.star_citizen.game_path = str(tmp_path / "missing")
+    service.settings_service.settings.sc_telemetry.enabled = False
     asyncio.run(service.apply_answer(True))
     assert service.saved[0].sc_gamelog.enabled is False
     assert "ScGameEvents" not in service.files["Computer"].discoverable_skills
     assert "wingman_starhead" in service.files["Computer"].discoverable_mcps
+
+
+def test_yes_without_the_game_but_with_telemetry_allowed_switches_the_events_on(service, tmp_path, monkeypatch):
+    """The events skill reacts to the log or the telemetry: telemetry the player agreed to is enough. The
+    accountant needs the log and stays off."""
+    monkeypatch.setattr(build_channel, "CHANNEL", "unstable")
+    service.settings_service.settings.star_citizen.game_path = str(tmp_path / "missing")
+    service.settings_service.settings.sc_telemetry.enabled = True
+    asyncio.run(service.apply_answer(True))
+    assert service.saved[0].sc_telemetry.enabled is True
+    assert "ScGameEvents" in service.files["Computer"].discoverable_skills
+    assert "SC_Accountant" not in service.files["Computer"].discoverable_skills
 
 
 def test_a_shipped_server_missing_from_mcp_yaml_is_added_from_the_template(service):
@@ -248,3 +261,48 @@ def test_the_log_reader_and_telemetry_run_only_for_players(enabled, plays, runs,
     )
     assert sc_setup.log_reader_on(settings) is runs
     assert sc_setup.telemetry_on(settings) is runs
+
+
+def _summary_settings(tmp_path, plays=True, telemetry=True, actions=False, folder=True):
+    if folder:
+        (tmp_path / "LIVE").mkdir(exist_ok=True)
+    return SimpleNamespace(
+        star_citizen=SimpleNamespace(plays=plays, game_path=str(tmp_path) if folder else ""),
+        sc_gamelog=SimpleNamespace(enabled=True),
+        sc_telemetry=SimpleNamespace(enabled=telemetry, port=2942, actions=actions),
+    )
+
+
+def test_the_start_line_says_what_support_needs_to_know(tmp_path, monkeypatch):
+    from services.star_citizen.setup import summary
+
+    monkeypatch.setattr(build_channel, "CHANNEL", "unstable")
+    line = summary(_summary_settings(tmp_path, actions=True), passphrase_set=True)
+    assert f"game folder {tmp_path} (LIVE)" in line
+    assert "log reader on" in line
+    assert "telemetry on (port 2942, passphrase set)" in line
+    assert "game actions allowed" in line
+
+    line = summary(_summary_settings(tmp_path, actions=False), passphrase_set=False)
+    assert "passphrase missing" in line and "game actions not allowed" in line
+    assert "telemetry off" in summary(_summary_settings(tmp_path, telemetry=False), True)
+    assert "game folder not set (no game in it)" in summary(_summary_settings(tmp_path, folder=False), True)
+    assert "does not play" in summary(_summary_settings(tmp_path, plays=False), True)
+
+    monkeypatch.setattr(build_channel, "CHANNEL", "production")
+    assert "telemetry not in this build" in summary(_summary_settings(tmp_path), True)
+
+
+@pytest.mark.parametrize(
+    ("requires", "requires_any", "log_reader", "telemetry", "on"),
+    [
+        ([], ["sc_gamelog", "sc_telemetry"], True, False, True),
+        ([], ["sc_gamelog", "sc_telemetry"], False, True, True),  # the events skill with telemetry alone
+        ([], ["sc_gamelog", "sc_telemetry"], False, False, False),
+        (["sc_gamelog"], [], False, True, False),  # the accountant needs the log, whatever else runs
+        (["hud_server"], [], False, False, True),  # not switched by the answer
+        ([], [], False, False, True),
+    ],
+)
+def test_a_feature_needs_all_of_requires_and_one_of_requires_any(requires, requires_any, log_reader, telemetry, on):
+    assert sc_setup.services_on(requires, requires_any, log_reader, telemetry) is on

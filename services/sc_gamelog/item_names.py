@@ -29,7 +29,8 @@ import aiohttp
 
 from services.sc_gamelog.rules import FETCH_TIMEOUT_SECONDS, _write_atomic
 
-NAMES_URL = (
+NAMES_URL = "https://raw.githubusercontent.com/ShipBit/wingman-star-citizen-data/main/gamelog/item_names.json"
+LEGACY_URL = (
     "https://raw.githubusercontent.com/Diftic/wingman-ai/main/"
     "skills/sc_log_reader/updates/item_names.json"
 )
@@ -56,14 +57,14 @@ class _Table:
             raise TableError("invalid revision")
         self.revision = revision
         maps = []
-        for key in ("by_guid", "by_class"):
+        for key in ("by_guid", "by_class", "vehicles"):
             entries = data.get(key, {})
             if not isinstance(entries, dict) or len(entries) > MAX_ENTRIES:
                 raise TableError(f"invalid {key}")
             if not all(isinstance(k, str) and isinstance(v, str) and v for k, v in entries.items()):
                 raise TableError(f"invalid {key} entry")
             maps.append({k.lower(): v[:_MAX_NAME] for k, v in entries.items()})
-        self.by_guid, self.by_class = maps
+        self.by_guid, self.by_class, self.vehicles = maps
         suffixes = data.get("strip_suffixes", [])
         if (
             not isinstance(suffixes, list)
@@ -132,6 +133,10 @@ def lookup(guid: Optional[str], class_name: Optional[str]) -> Optional[str]:
     return None
 
 
+def vehicle_name(class_name: str) -> str:
+    return _active().vehicles.get(class_name.lower()) or class_name.replace("_", " ")
+
+
 def tidy(class_name: str) -> str:
     """ESPR_BallisticCannon_Barrel_S3 -> ESPR Ballistic Cannon Barrel S3."""
     cls = class_name[: len(_strip(class_name.lower(), _active()))]
@@ -173,12 +178,22 @@ class ItemNamesSource:
         return _active().revision
 
     async def _fetch(self) -> tuple[int, bytes, Optional[str]]:
+        try:
+            result = await self._download(self.url)
+            if result[0] in (200, 304) or self.url != NAMES_URL:
+                return result
+        except (aiohttp.ClientError, TimeoutError, OSError):
+            if self.url != NAMES_URL:
+                raise
+        return await self._download(LEGACY_URL)
+
+    async def _download(self, url: str) -> tuple[int, bytes, Optional[str]]:
         headers = {"Accept": "application/json", "User-Agent": "WingmanAI-SCGameLog"}
         if self._etag:
             headers["If-None-Match"] = self._etag
         timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT_SECONDS)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(self.url, headers=headers, allow_redirects=False) as resp:
+            async with session.get(url, headers=headers, allow_redirects=False) as resp:
                 if resp.status != 200:
                     return resp.status, b"", None
                 chunks, size = [], 0

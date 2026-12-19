@@ -42,7 +42,7 @@ def test_frames_become_state_events_and_status(telemetry, game):
 
     async def run():
         telemetry.status_callback = status_changed
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         telemetry.subscribe("*", events.append)
         await until(lambda: game.calls)
         await _stream(game, _ship(), 0.5)  # the first frames are the baseline: quiet
@@ -66,7 +66,7 @@ def test_live_turns_to_connected_when_the_frames_stop(telemetry, game, monkeypat
     monkeypatch.setattr(service_module, "FRAME_STALE_S", 0.3)
 
     async def run():
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         await until(lambda: game.calls)
         await _stream(game, _ship(), 0.3)
         await until(lambda: telemetry.status().state == ScTelemetryState.LIVE)
@@ -82,7 +82,7 @@ def test_stop_does_not_wait_for_a_silent_stream(telemetry, game):
     """In the menus the game sends nothing; stopping must not hang until it does."""
 
     async def run():
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         await until(lambda: telemetry.status().state == ScTelemetryState.CONNECTED)
         started = time.monotonic()
         await telemetry.apply_settings(False, "")
@@ -108,7 +108,7 @@ def test_a_renamed_service_reads_as_incompatible(telemetry, monkeypatch):
 
     async def run():
         telemetry.status_callback = changed
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         await until(lambda: telemetry.status().state == ScTelemetryState.INCOMPATIBLE)
         await asyncio.sleep(0.5)  # several retries
         status = telemetry.status()
@@ -132,7 +132,7 @@ def test_nothing_listening_is_waiting_and_a_running_game_without_telemetry_says_
     log = tmp_path / "game" / "LIVE" / "Game.log"
 
     async def run():
-        await telemetry.apply_settings(True, str(tmp_path / "game"))
+        await telemetry.apply_settings(True, str(tmp_path / "game"), passphrase="test")
         await until(lambda: telemetry.status().state == ScTelemetryState.WAITING)
         # The game starts, from a launcher that was running before the switch was set.
         log.parent.mkdir(parents=True)
@@ -158,7 +158,7 @@ def test_a_failing_and_a_slow_subscriber_do_not_hold_up_another(telemetry, game)
         await asyncio.sleep(10)
 
     async def run():
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         telemetry.subscribe("*", failing)
         telemetry.subscribe("*", slow)
         telemetry.subscribe("shields_down", fast.append)
@@ -177,7 +177,7 @@ def test_state_subscribers_get_the_latest_state_and_none_once_it_stops(telemetry
     states = []
 
     async def run():
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         telemetry.subscribe_state(states.append, interval=0.2)
         await until(lambda: game.calls)
         await _stream(game, _ship(balance=4242), 0.5)
@@ -200,7 +200,7 @@ def test_without_grpc_or_protobuf_the_status_says_so(telemetry, monkeypatch):
     monkeypatch.setattr(schema, "message_classes", broken)
 
     async def run():
-        await telemetry.apply_settings(True, "")
+        await telemetry.apply_settings(True, "", passphrase="test")
         return telemetry.status()
 
     status = asyncio.run(run())
@@ -224,3 +224,58 @@ def test_the_fake_game_script_flies_a_session_with_every_moment(monkeypatch):
         assert expected in found, expected
     assert found.index("jump_started") < found.index("jump_finished")
     assert not [event for event in events if event.time < 1_000_010.0]  # the baseline is quiet
+
+
+def test_authentication_precedes_stream_and_recovers_on_secret_change(telemetry, game):
+    async def run():
+        try:
+            await telemetry.apply_settings(True, "")
+            await until(lambda: telemetry.status().state.value == "passphrase_missing")
+            assert game.probes == 0
+            await telemetry.apply_settings(True, "", passphrase="wrong")
+            await until(lambda: telemetry.status().state.value == "passphrase_wrong")
+            assert game.calls == 0
+            await telemetry.apply_settings(True, "", passphrase=" test ")
+            await until(lambda: game.calls == 1)
+            assert telemetry.status().state == ScTelemetryState.CONNECTED
+        finally:
+            await telemetry.stop()
+
+    asyncio.run(run())
+
+
+def test_pending_probe_does_not_open_stream(telemetry, game):
+    import grpc
+
+    async def run():
+        try:
+            game.probe_error = grpc.StatusCode.UNAVAILABLE
+            await telemetry.apply_settings(True, "", passphrase="test")
+            await until(lambda: telemetry.status().state.value == "passphrase_pending")
+            assert game.calls == 0
+            game.probe_error = None
+            await until(lambda: game.calls == 1)
+        finally:
+            await telemetry.stop()
+
+    asyncio.run(run())
+
+
+def test_duplicate_frames_and_menu_do_not_report_leaving_ship(telemetry, game):
+    async def run():
+        try:
+            await telemetry.apply_settings(True, "", passphrase="test")
+            await until(lambda: game.calls == 1)
+            ship = dict(_ship(), header={"sequence": "10"}, game={"state": "GAME_STATE_IN_GAME"})
+            game.send(ship, ship, {"header": {"sequence": "11"}, "game": {"state": "GAME_STATE_FRONT_END"}})
+            await until(lambda: telemetry.frames > 0 and not telemetry.live)
+            assert telemetry.frames == 1
+            assert telemetry.state() is None
+            assert not telemetry.recent()
+            game.send(dict(ship, header={"sequence": "1"}))
+            await until(lambda: telemetry.live)
+            assert telemetry.frames == 2
+        finally:
+            await telemetry.stop()
+
+    asyncio.run(run())

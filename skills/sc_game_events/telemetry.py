@@ -18,7 +18,7 @@ BODY = "telemetry_body"
 WALLET = "telemetry_wallet"
 SWITCHES: dict[str, tuple[str, tuple[str, ...]]] = {
     # react_<switch>: (the group it sits under, the telemetry events it speaks for)
-    "tm_shields": (COMBAT, ("shields_down", "shields_restored")),
+    "tm_shields": (COMBAT, ("shields_low", "shields_down", "shields_restored")),
     "tm_under_fire": (COMBAT, ("under_fire",)),
     "tm_locked_on": (COMBAT, ("locked_on",)),
     "tm_countermeasures": (COMBAT, ("countermeasures_low", "countermeasures_empty")),
@@ -29,6 +29,10 @@ SWITCHES: dict[str, tuple[str, tuple[str, ...]]] = {
     "tm_hydrogen": (SHIP_ALERTS, ("hydrogen_low",)),
     "tm_proximity": (SHIP_ALERTS, ("proximity_warning",)),
     "tm_landing": (FLIGHT, ("landed", "took_off")),
+    "tm_location": (FLIGHT, ("location_changed",)),
+    "tm_jurisdiction": (FLIGHT, ("jurisdiction_changed",)),
+    "tm_crime_stat": (FLIGHT, ("crime_stat_changed",)),
+    "tm_objective": (FLIGHT, ("objective_changed",)),
     "tm_jump": (FLIGHT, ("jump_started", "jump_finished")),
     "tm_vehicle": (FLIGHT, ("vehicle_changed", "ground_vehicle_entered")),
     "tm_gear": (FLIGHT, ("gear_deployed", "gear_retracted")),
@@ -62,6 +66,10 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     # The telemetry sees the jump start and end to the second; the log only the arrival.
     "source_quantum_arrival": (TELEMETRY, frozenset({"qt_arrived"}), frozenset({"jump_started", "jump_finished"})),
     # The telemetry sees going down and the respawn, both tested live.
+    "source_location": (LOG, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
+    "source_jurisdiction": (LOG, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
+    "source_crime_stat": (LOG, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
+    "source_objective": (LOG, frozenset(["mission_objective_new", "objective_new"]), frozenset({"objective_changed"})),
     "source_down": (TELEMETRY, frozenset({"incapacitated"}), frozenset({"player_down"})),
 }
 REPORTS: dict[str, str] = {
@@ -74,6 +82,11 @@ REPORTS: dict[str, str] = {
     "powerplant_online": "The user's ship: the powerplant is back online.",
     "engines_damaged": "The user's ship: the engines are damaged.",
     "engines_offline": "The user's ship: the engines are switched off or offline.",
+    "location_changed": "The user is now at {place}.",
+    "jurisdiction_changed": "The user entered the jurisdiction of {place}.",
+    "crime_stat_changed": "The user’s CrimeStat is now {rating}.",
+    "objective_changed": "The user’s current objective is {objective}.",
+    "shields_low": "The user’s shields are at {percent}%.",
     "shields_down": "The user's ship: the shields are down.",
     "shields_restored": "The user's ship: the shields are back up.",
     "weapons_unavailable": "The user's ship: the weapons have no power.",
@@ -119,6 +132,8 @@ def report(event) -> str:
     if not wording:
         return event.text
     data = {k: _literal(v) if isinstance(v, str) else v for k, v in event.data.items()}
+    if event.type == "jump_started" and data.get("destination"):
+        wording += " Destination: {destination}."
     return wording.format_map(_Unknown(data))
 
 
@@ -171,8 +186,10 @@ def whereabouts(state: dict | None) -> str | None:
 
 NOT_LIVE = {
     "waiting": "The game sends no telemetry: it is not running, or it was started before telemetry was switched on.",
-    "game_without_telemetry": "Star Citizen runs without telemetry. Quit the RSI Launcher completely, tray icon "
-                              "too, start it again and restart the game.",
+    "game_without_telemetry": "Enable Game Telemetry in the Star Citizen Comms options.",
+    "passphrase_missing": "Copy the game passphrase into Wingman's Star Citizen settings.",
+    "passphrase_wrong": "Check the game passphrase in Wingman's Star Citizen settings.",
+    "passphrase_pending": "The game has not supplied a passphrase yet.",
     "connected": "Connected to Star Citizen, but no data yet: the pilot is in a menu or loading.",
     "incompatible": "Star Citizen answers in a way Wingman does not know. A game patch probably changed the "
                     "telemetry; a Wingman update will follow.",
@@ -225,10 +242,25 @@ def ship_summary(state: dict, log_ship: str = "") -> str:
                     "unknown. Do NOT conclude which vehicle this is from that." + boarded)
         return "Not in a ship's seat, so there is no ship telemetry."
     instr, derived = vehicle["instruments"], state["derived"]
-    name = vehicle["class_name"].replace("_", " ")
+    name = _literal(vehicle.get("display_name") or vehicle["class_name"].replace("_", " "))
     lines = [f"Ship: {name}" + (f" ({vehicle['manufacturer']})" if vehicle["manufacturer"] else "")]
+    if vehicle.get("shields") is not None:
+        lines.append(f"Shields {vehicle['shields']['level']:.0%}.")
+    if vehicle.get("health") is not None:
+        lines.append(f"Ship health {vehicle['health']:.0%}.")
+    if instr.get("quantum_fuel") is not None:
+        lines.append(f"Quantum fuel {instr['quantum_fuel']:.0%}.")
+    if vehicle.get("master_mode"):
+        mode = vehicle["master_mode"].get("mode", "")
+        if isinstance(mode, str):
+            lines.append("Master mode " + mode.removeprefix("VEHICLE_MASTER_MODE_") + ".")
     if derived.get("in_jump"):
         lines.append("In a quantum jump.")
+        travel = vehicle.get("quantum_travel") or {}
+        if destination := travel.get("destination", {}).get("display_name"):
+            lines.append("Destination " + _literal(destination) + ".")
+        if "eta_seconds" in travel:
+            lines.append(f"ETA {travel['eta_seconds']:.0f} seconds.")
     elif vehicle["landed"]:
         lines.append("Landed.")
     else:
@@ -282,5 +314,13 @@ def player_summary(state: dict) -> str:
         lines.append(f"Outside {player['outside_temperature']:.0f} °C, air "
                      + ("breathable" if player["breathable"] else "NOT breathable")
                      + f", gravity {player['gravity']:.1f} g.")
+    if "crime_stat" in player:
+        lines.append(f"CrimeStat {player['crime_stat']}.")
+    location = player.get("location") or {}
+    places = [_literal(place.get("display_name", "")) for place in location.get("hierarchy", [])]
+    if places:
+        lines.append("Location: " + " / ".join(places) + ".")
+    if jurisdiction := location.get("jurisdiction", {}).get("display_name"):
+        lines.append("Jurisdiction: " + _literal(jurisdiction) + ".")
     lines.append(f"Wallet {player['uec_balance']:,} aUEC.")
     return "\n".join(lines)

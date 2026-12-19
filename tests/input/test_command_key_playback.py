@@ -43,7 +43,9 @@ def play(**keyboard_config):
         name="Test",
         actions=[CommandActionConfig(keyboard=CommandKeyboardConfig(**keyboard_config))],
     )
-    asyncio.run(executor.execute_action(command))
+    from services.action_origin import player_action
+    with player_action():
+        asyncio.run(executor.execute_action(command))
 
 
 # What 3.2.11 did with these actions, call for call.
@@ -117,3 +119,110 @@ def test_a_numpad_combination_keeps_the_old_way(keyboard):
         keys=strokes((29, False, "ctrl"), (72, False, "num 8")),
     )
     assert keyboard.calls == [("press", "ctrl+num 8"), ("release", "ctrl+num 8")]
+
+
+@pytest.mark.parametrize(
+    ("result", "keys_pressed"),
+    [
+        ("OK", False),  # the game did it: the key would act twice
+        ("NOT_ALLOWED", True),  # game actions off: the key, as before
+        ("DISCONNECTED", True),
+        ("UNKNOWN_ACTION", True),  # gone in a patch
+        ("UNAVAILABLE", True),
+        ("UNAUTHENTICATED", True),
+    ],
+)
+def test_a_key_next_to_a_star_citizen_action_is_its_fallback(keyboard, monkeypatch, result, keys_pressed):
+    from services.action_origin import player_action
+    from services.sc_telemetry.service import ScTelemetryService
+
+    async def trigger(self, name, hold_ms=None):
+        return result
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    executor = CommandExecutor(config=None, audio_library=None, wingman_name="Computer", on_reset_history=None)
+    command = CommandConfig(
+        name="Lights",
+        actions=[{"sc_action": {"action_name": "v_lights"}, "keyboard": {"hotkey": "l"}}],
+    )
+    with player_action():
+        asyncio.run(executor.execute_action(command))
+    assert bool(keyboard.calls) is keys_pressed
+
+
+@pytest.mark.parametrize("result", ["RATE_LIMITED", "FILTERED", "MAP_INACTIVE", "PLAYER_REQUIRED", "DEADLINE_EXCEEDED"])
+def test_no_key_when_the_game_said_no_on_purpose(keyboard, monkeypatch, result):
+    """On foot, `i` opens the inventory instead of switching the thrusters; too fast, it switches twice."""
+    from services.action_origin import player_action
+    from services.command_executor import ActionRejected
+    from services.sc_telemetry.service import ScTelemetryService
+
+    async def trigger(self, name, hold_ms=None):
+        return result
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    executor = CommandExecutor(config=None, audio_library=None, wingman_name="Computer", on_reset_history=None)
+    command = CommandConfig(
+        name="Thrusters",
+        actions=[{"sc_action": {"action_name": "v_power_toggle_thrusters"}, "keyboard": {"hotkey": "i"}}],
+    )
+    with player_action(), pytest.raises(ActionRejected):
+        asyncio.run(executor.execute_action(command))
+    assert keyboard.calls == []
+
+
+def test_a_macro_mixes_star_citizen_actions_and_keys(keyboard, monkeypatch):
+    from services.action_origin import player_action
+    from services.sc_telemetry.service import ScTelemetryService
+
+    sent = []
+
+    async def trigger(self, name, hold_ms=None):
+        sent.append(name)
+        return "OK"
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    executor = CommandExecutor(config=None, audio_library=None, wingman_name="Computer", on_reset_history=None)
+    command = CommandConfig(
+        name="Launch",
+        actions=[
+            {"keyboard": {"hotkey": "alt+n"}},
+            {"sc_action": {"action_name": "v_power_toggle"}, "keyboard": {"hotkey": "u"}},
+            {"sc_action": {"action_name": "v_lights"}},
+        ],
+    )
+    with player_action():
+        asyncio.run(executor.execute_action(command))
+    assert sent == ["v_power_toggle", "v_lights"]
+    assert keyboard.calls == [("press", "alt+n"), ("release", "alt+n")]
+
+
+@pytest.mark.parametrize(("result", "clicked"), [("OK", False), ("DISCONNECTED", True), ("MAP_INACTIVE", False)])
+def test_a_mouse_input_next_to_a_star_citizen_action_is_its_fallback_too(keyboard, monkeypatch, result, clicked):
+    from services.action_origin import player_action
+    from services.command_executor import ActionRejected
+    from services.sc_telemetry.service import ScTelemetryService
+
+    clicks = []
+
+    class FakeMouse:
+        def click(self, button):
+            clicks.append(button)
+
+    async def trigger(self, name, hold_ms=None):
+        return result
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    monkeypatch.setattr(executor_module, "mouse", FakeMouse())
+    executor = CommandExecutor(config=None, audio_library=None, wingman_name="Computer", on_reset_history=None)
+    command = CommandConfig(
+        name="Fire",
+        actions=[{"sc_action": {"action_name": "v_attack1"}, "mouse": {"button": "left"}}],
+    )
+    with player_action():
+        if result == "MAP_INACTIVE":
+            with pytest.raises(ActionRejected):
+                asyncio.run(executor.execute_action(command))
+        else:
+            asyncio.run(executor.execute_action(command))
+    assert bool(clicks) is clicked

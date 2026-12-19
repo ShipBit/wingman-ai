@@ -1,0 +1,317 @@
+"""The live telemetry view: every value the game sends, named and formatted for people.
+
+Labels, units and display rules come from CIG's field catalog (proto/fields.toml, unchanged from the SDK);
+the formatting below is Wingman's own and follows the rules the catalog describes in its header: a sentinel
+first, then the transform, the deadband, the summary, the precision and the unit. Fields that need more than
+a plain path (repeated fields, sums, lookups) are read by the extractors here, named as in the catalog.
+
+The client polls `view()` while the live view is open; nothing is computed while nobody looks.
+"""
+
+from __future__ import annotations
+
+import math
+import tomllib
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+CATALOG = Path(__file__).with_name("proto") / "fields.toml"
+NO_DATA = "—"
+
+GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # (group id, the catalog paths and extractors that belong to it, first match wins)
+    ("flight", ("vehicle.state.flight.instruments", "vehicle.state.flight.state")),
+    ("ship", ("vehicle.state.hull", "vehicle.state.shields", "ShieldFace", "vehicle.state.master_mode",
+              "vehicle.state.name", "vehicle.state.class_name", "vehicle.state.type", "vehicle.state.manufacturer",
+              "vehicle.state.lights", "vehicle.state.doors", "vehicle.state")),
+    ("quantum", ("vehicle.state.quantum_travel",)),
+    ("power", ("vehicle.state.power", "AllPowerOn")),
+    ("warnings", ("vehicle.state.annunciators",)),
+    ("flight_settings", ("vehicle.state.flight.settings", "FirstPresent")),
+    ("weapons", ("weapons", "CountermeasureAmount", "ReadyWeaponCount", "TotalWeaponCount", "ActivePresetName")),
+    ("pilot", ("actor.vitals",)),
+    ("situation", ("actor.state", "LocationLocal", "LocationSystem", "LocationJurisdiction")),
+    ("environment", ("actor.environment",)),
+)
+"""The groups of the view in their order. Force feedback and the game's debug statistics are left out:
+they mean nothing to a player and stay in the raw frame."""
+
+
+@lru_cache(maxsize=1)
+def catalog() -> list[dict]:
+    """The catalog's fields that belong to a group, each with its group."""
+    fields = []
+    for field in tomllib.loads(CATALOG.read_text(encoding="utf-8"))["field"]:
+        group = group_of(field)
+        if group:
+            fields.append({**field, "group": group})
+    return fields
+
+
+def group_of(field: dict) -> Optional[str]:
+    """The group whose most specific prefix matches: vehicle.state.power is power, not ship."""
+    source = field.get("path") or field.get("extract", "")
+    best: tuple[int, Optional[str]] = (-1, None)
+    for group, prefixes in GROUPS:
+        for prefix in prefixes:
+            if source == prefix or source.startswith(prefix + ".") or source.startswith(prefix + "("):
+                best = max(best, (len(prefix), group), key=lambda item: item[0])
+    return best[1]
+
+
+# --- reading values ------------------------------------------------------------------------------------------
+
+def at(frame: dict, path: str) -> Any:
+    """The value at a dotted path of the raw frame, or None when any part is missing."""
+    value: Any = frame
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
+
+
+def _location(frame: dict, index: int) -> Optional[str]:
+    hierarchy = at(frame, "actor.state.location.hierarchy") or []
+    if not hierarchy:
+        return None
+    name = (hierarchy[index].get("display_name") or "").strip()
+    return name or None
+
+
+def _shield(index: int) -> Callable[[dict], Any]:
+    def read(frame: dict) -> Any:
+        faces = at(frame, "vehicle.state.shields.faces")
+        return faces[index] if isinstance(faces, list) and index < len(faces) else None
+    return read
+
+
+def _countermeasures(kind: str) -> Callable[[dict], Any]:
+    def read(frame: dict) -> Any:
+        pods = at(frame, "weapons.countermeasures")
+        if pods is None:
+            return None
+        return sum(int(pod.get("amount") or 0) for pod in pods if pod.get("type") == f"COUNTERMEASURE_TYPE_{kind}")
+    return read
+
+
+def _weapons(ready: bool) -> Callable[[dict], Any]:
+    def read(frame: dict) -> Any:
+        weapons = at(frame, "weapons.weapons")
+        if weapons is None:
+            return None
+        return sum(1 for weapon in weapons if weapon.get("ready_to_fire") or not ready)
+    return read
+
+
+def _preset(frame: dict) -> Any:
+    name = (at(frame, "weapons.preset_name") or "").strip()
+    return name or None
+
+
+def _all_power(frame: dict) -> Any:
+    power = at(frame, "vehicle.state.power")
+    return all(bool(value) for value in power.values()) if isinstance(power, dict) and power else None
+
+
+def _light_amplification(frame: dict) -> Any:
+    if isinstance(frame.get("turret"), dict):
+        return bool(frame["turret"].get("light_amplification"))
+    return at(frame, "vehicle.state.flight.settings.flight_light_amplification")
+
+
+def _jurisdiction(frame: dict) -> Optional[str]:
+    name = (at(frame, "actor.state.location.jurisdiction.display_name") or "").strip()
+    return name or None
+
+
+EXTRACTORS: dict[str, Callable[[dict], Any]] = {
+    "ShieldFace(FRONT)": _shield(0),
+    "ShieldFace(BACK)": _shield(1),
+    "ShieldFace(LEFT)": _shield(2),
+    "ShieldFace(RIGHT)": _shield(3),
+    "LocationLocal": lambda frame: _location(frame, -1),
+    "LocationSystem": lambda frame: _location(frame, 0),
+    "LocationJurisdiction": _jurisdiction,
+    "CountermeasureAmount(DECOY)": _countermeasures("DECOY"),
+    "CountermeasureAmount(NOISE)": _countermeasures("NOISE"),
+    "ReadyWeaponCount": _weapons(True),
+    "TotalWeaponCount": _weapons(False),
+    "ActivePresetName": _preset,
+    "AllPowerOn": _all_power,
+    "FirstPresent(turret.light_amplification, vehicle.state.flight.settings.flight_light_amplification)":
+        _light_amplification,
+}
+
+
+def value_of(field: dict, frame: dict) -> Any:
+    if "extract" in field:
+        reader = EXTRACTORS.get(field["extract"])
+        return reader(frame) if reader else None
+    return at(frame, field["path"])
+
+
+# --- formatting --------------------------------------------------------------------------------------------
+
+def _fixed(value: float, precision: int, group: bool = False) -> str:
+    text = f"{value:,.{precision}f}" if group else f"{value:.{precision}f}"
+    # No "-0" or "-0.0": a value that rounds to zero has no sign.
+    return text.lstrip("-") if float(text.replace(",", "")) == 0 else text
+
+
+def _duration(seconds: float) -> str:
+    total = max(0, math.ceil(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
+
+
+def _distance(metres: float) -> str:
+    metres = max(0.0, metres)
+    for limit, unit in ((1e9, "Gm"), (1e6, "Mm"), (1e3, "km")):
+        if metres >= limit:
+            return f"{metres / limit:.{1 if unit == 'km' else 2}f} {unit}"
+    return f"{metres:.0f} m"
+
+
+def _numeric(field: dict, raw: float) -> str:
+    if raw == 0 and field.get("zero_sentinel"):
+        return field["zero_sentinel"]
+    sentinel = field.get("sentinel")
+    if sentinel:
+        if sentinel.get("also_non_finite") and not math.isfinite(raw):
+            return sentinel["render"]
+        if "abs_ge" in sentinel and abs(raw) >= sentinel["abs_ge"]:
+            return sentinel["render"]
+    if not math.isfinite(raw):
+        return NO_DATA
+    if field.get("levels"):
+        levels = field["levels"]
+        return levels[min(max(int(math.floor(raw)), 0), len(levels) - 1)]
+    value = raw * (field.get("transform") or {}).get("multiply", 1)
+    if abs(value) < field.get("deadband", 0):
+        value = 0.0
+    precision = field.get("precision", 0)
+    suffix = ""
+    summarize = field.get("summarize")
+    if summarize == "duration":
+        return _duration(value)
+    if summarize == "distance":
+        return _distance(value)
+    if isinstance(summarize, dict) and abs(value) >= summarize["threshold"]:
+        value /= summarize["divisor"]
+        suffix = summarize["suffix"]
+        precision = summarize["precision"]
+    text = _fixed(value, precision, group=field.get("kind") == "Count" and not suffix) + suffix
+    unit = field.get("unit")
+    if unit and not suffix:
+        text += unit if unit.startswith(("°", "%")) else f" {unit}"
+    return text
+
+
+def format_value(field: dict, value: Any) -> str:
+    """The value as the view shows it; NO_DATA when there is none."""
+    if value is None:
+        return NO_DATA
+    if isinstance(value, dict):
+        if "current" in value:  # A gauge: current of max.
+            return _numeric(field, float(value.get("current") or 0))
+        if "enabled" in value:  # An availability: not installed, or off/on.
+            return ("ON" if value.get("active") else "OFF") if value.get("enabled") else "N/I"
+        return NO_DATA
+    if isinstance(value, bool):
+        return (field.get("words") or {}).get("on" if value else "off", "ON" if value else "OFF")
+    if isinstance(value, (int, float)) or (isinstance(value, str) and _is_number(value)):
+        return _numeric(field, float(value))
+    text = str(value).strip()
+    if not text:
+        return field.get("zero_sentinel") or NO_DATA
+    words = field.get("words") or {}
+    if field.get("kind") == "Enum" and text.isupper() and "_" in text:
+        # A proto enum: its state name, e.g. VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED.
+        for name, word in words.items():
+            if text.endswith("_" + name) or text == name:
+                return word
+        if text.endswith("_UNSPECIFIED"):
+            return field.get("zero_sentinel") or NO_DATA
+        return _state_name(text).replace("_", " ")
+    return text
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+
+def _state_name(text: str) -> str:
+    """VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED -> DEPLOYED: what follows the enum's prefix. Proto enum
+    values carry their type as the prefix, which ends at STATE_, TYPE_, MODE_ or ROLE_ in this schema."""
+    for marker in ("_STATE_", "_TYPE_", "_MODE_", "_ROLE_", "_LEVEL_"):
+        if marker in text:
+            return text.rsplit(marker, 1)[1]
+    return text
+
+
+# --- the view ------------------------------------------------------------------------------------------------
+
+def view(frame: Optional[dict]) -> list[dict]:
+    """The groups of the live view with their fields, in catalog order; only fields the frame carries."""
+    if not frame:
+        return []
+    groups: dict[str, list[dict]] = {group: [] for group, _ in GROUPS}
+    for field in catalog():
+        value = value_of(field, frame)
+        if value is None:
+            continue
+        number, ratio = numbers(field, value)
+        groups[field["group"]].append({
+            "id": field["id"],
+            "label": field["long_label"],
+            "value": format_value(field, value),
+            "level": level(field, value),
+            "number": number,
+            "ratio": ratio,
+        })
+    return [{"id": group, "fields": fields} for group, fields in groups.items() if fields]
+
+
+def numbers(field: dict, value: Any) -> tuple[Optional[float], Optional[float]]:
+    """For gauges and dials: the value in the units shown, and where it stands from 0 to 1 (a ratio field, or a
+    gauge's current of its max). None where the value is no number or the catalog says it is unknown."""
+    current, maximum = value, None
+    if isinstance(value, dict) and "current" in value:
+        current, maximum = value.get("current"), value.get("max")
+    if isinstance(current, str) and _is_number(current):
+        current = float(current)
+    if not isinstance(current, (int, float)) or isinstance(current, bool) or not math.isfinite(current):
+        return None, None
+    if format_value(field, value) in (NO_DATA, field.get("zero_sentinel")) or (
+            field.get("sentinel") and format_value(field, value) == field["sentinel"]["render"]):
+        return None, None
+    shown = float(current) * (field.get("transform") or {}).get("multiply", 1)
+    if field.get("kind") == "Ratio01":
+        return shown, min(max(float(current), 0.0), 1.0)
+    if isinstance(maximum, (int, float)) and maximum:
+        return shown, min(max(float(current) / float(maximum), 0.0), 1.0)
+    return shown, None
+
+
+def level(field: dict, value: Any) -> Optional[str]:
+    """warning, danger or critical when a gauge's default threshold trips (in the units shown), else None."""
+    if isinstance(value, dict):
+        value = value.get("current")
+    if isinstance(value, str) and _is_number(value):
+        value = float(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    shown = value * (field.get("transform") or {}).get("multiply", 1)
+    for side, trips in (("low", lambda limit: shown <= limit), ("high", lambda limit: shown >= limit)):
+        limits = field.get(side) or {}
+        for name in ("critical", "danger", "warning"):
+            if name in limits and trips(limits[name]):
+                return name
+    return None

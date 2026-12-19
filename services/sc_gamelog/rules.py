@@ -35,7 +35,8 @@ from services.sc_gamelog.reader import (
     bundled_bytes,
 )
 
-RULES_URL = (
+RULES_URL = "https://raw.githubusercontent.com/ShipBit/wingman-star-citizen-data/main/gamelog/instructions.json"
+LEGACY_URL = (
     "https://raw.githubusercontent.com/Diftic/wingman-ai/main/"
     "skills/sc_log_reader/updates/instructions.json"
 )
@@ -132,12 +133,22 @@ class RulesSource:
     # --- checking GitHub ----------------------------------------------------
 
     async def _fetch(self) -> tuple[int, bytes, Optional[str]]:
+        try:
+            result = await self._download(self.url)
+            if result[0] in (200, 304) or self.url != RULES_URL:
+                return result
+        except (aiohttp.ClientError, TimeoutError, OSError):
+            if self.url != RULES_URL:
+                raise
+        return await self._download(LEGACY_URL)
+
+    async def _download(self, url: str) -> tuple[int, bytes, Optional[str]]:
         headers = {"Accept": "application/json", "User-Agent": "WingmanAI-SCGameLog"}
         if self._etag:
             headers["If-None-Match"] = self._etag
         timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT_SECONDS)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(self.url, headers=headers, allow_redirects=False) as resp:
+            async with session.get(url, headers=headers, allow_redirects=False) as resp:
                 if resp.status != 200:
                     return resp.status, b"", None
                 # read(n) returns what has arrived so far, not n bytes: collect

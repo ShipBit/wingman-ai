@@ -234,10 +234,12 @@ star_citizen:
 # On, it waits for a Game.log at almost no cost.
 sc_gamelog:
   enabled: true
-# Core reads Star Citizen's own telemetry stream (ship and pilot) and hands
-# it to skills. Runs only while star_citizen.plays is true. On Windows, on
-# also sets the user variable GRPC_CLIENT_SERVER_ENABLED=true that switches
-# telemetry on in the game (after the RSI Launcher restarts); off removes it
-# again if Wingman set it.
+# Enable Game Telemetry in Star Citizen. Use the same loopback port here.
+# Off until the player agrees in the client that game data may go to their
+# cloud models and speech services.
 sc_telemetry:
-  enabled: true
+  enabled: false
+  port: 2942
+  confirmation_seconds: 15
+  # Game actions through the telemetry API, always only on the player's own order.
+  actions: false

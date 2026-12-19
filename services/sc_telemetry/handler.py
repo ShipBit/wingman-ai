@@ -10,28 +10,11 @@ import copy
 from collections import deque
 from dataclasses import dataclass
 
-from services.sc_telemetry.events import TelemetryEvent, make_event
+from services.sc_telemetry.events import BASELINE, BY_ID, TelemetryEvent, make_event
 from services.sc_telemetry.normalize import normalize
 
-EVA_STABLE_S = 1.5
 GEAR_DOWN = frozenset({"deploying", "deployed", "retracting"})
 """No proximity warning with the gear down or moving: landing is meant to be close (user, 2026-10-30)."""
-JUMP_ON_S = 1.5
-JUMP_OFF_S = 8.0
-"""THR drops to NOMINAL for several seconds in the middle of a jump (seen on the Vulture)."""
-UEC_QUIET_S = 5.0
-"""Purchases arrive one item every ~2 s; report the total once the balance has settled."""
-EXHAUSTED_BPM = 170.0
-"""The HUD turns the heart rate red here (user, 2026-10-27)."""
-EXHAUSTED_SPIKES = 2
-EXHAUSTED_WINDOW_S = 10.0
-"""Measured sprint (2026-10-27): 170+ spikes about every 6 s (17:39:13, :19, :25, :31)."""
-RECOVERED_BPM = 150.0
-RESPAWN_HEALTH = 0.9
-GROUND_VEHICLE_AFTER_S = 12.0
-"""Seated without a vehicle frame this long = a ground vehicle (they send none). In ships the vehicle frame arrives
-6-9 s after sitting down, so a shorter wait would mistake every boarding for a ground vehicle."""
-
 
 def _weightless(g: float) -> bool:
     """The g meter reads 0 in a quantum jump; a little slack in case a patch adds noise."""
@@ -47,6 +30,8 @@ class Thresholds:
     countermeasure_bursts: int = 3
     """'Low' means this many bursts or fewer are left."""
     hydrogen_low: float = 0.15
+    shields_low: float = 0.25
+    shields_rearm: float = 0.4
 
 
 class _Hold:
@@ -58,12 +43,16 @@ class _Hold:
         self._pending: bool | None = None
         self._since = 0.0
 
-    def reset(self, value: bool) -> None:
+    def reset(self, value: bool | None) -> None:
         self.value, self._pending = value, None
 
-    def update(self, raw: bool, t: float) -> bool | None:
+    def update(self, raw: bool | None, t: float) -> bool | None:
         """The confirmed new value when it just changed, otherwise None."""
-        if raw == self.value:
+        # Missing readings interrupt the hold. The first known sample sets a silent baseline.
+        if self.value is None:
+            self.reset(raw)
+            return None
+        if raw is None or raw == self.value:
             self._pending = None
             return None
         if self._pending != raw:
@@ -74,8 +63,26 @@ class _Hold:
         return None
 
 
+def _ship_readings(vehicle: dict) -> tuple[bool | None, bool | None, bool | None]:
+    power = vehicle["power"]
+    powered = power["powerplants"] if vehicle["power_sent"] else None
+    engines_off = powered and not power["engines"]
+    shields, light = vehicle["shields"], vehicle["lights"]["shld"]
+    if shields is not None:
+        down = shields["level"] <= 0
+    elif light == "unspecified" or light.startswith("unknown_"):
+        down = None
+    else:
+        down = light == "major_on"
+    return powered, engines_off, down
+
+
 class Handler:
-    def __init__(self) -> None:
+    def __init__(self, events=None) -> None:
+        self.config = events.config if events else BASELINE
+        self.specs = events.specs if events else BY_ID
+        self.thresholds = Thresholds(**self.config["thresholds"])
+        self.timing = self.config["timing"]
         self._state: dict | None = None
         self._locomotion = "unspecified"
         self._locomotion_pending: tuple[str, float] | None = None
@@ -85,6 +92,7 @@ class Handler:
         """The last vehicle seen at all, for 'vehicle_changed'."""
         self._holds = self._ship_holds()
         self._player_holds = {"down": _Hold(1.0), "breathless": _Hold(2.0, 2.0)}
+        self._context = {}
         self._player_seen = False
         self._first_frame_t: float | None = None
         self._seat_without_vehicle: tuple[str, float] | None = None
@@ -100,14 +108,8 @@ class Handler:
         self._uec_pending: tuple[int, float] | None = None
         """(balance before the change, time of the latest change)"""
 
-    @staticmethod
-    def _ship_holds() -> dict[str, _Hold]:
-        return {
-            "powerplant": _Hold(1.0, 1.0), "engines_off": _Hold(1.0), "engines_damaged": _Hold(1.0),
-            "shields_down": _Hold(1.5, 3.0), "weapons_major": _Hold(1.0),
-            "boost_critical": _Hold(0.3), "landed": _Hold(1.0, 1.0), "quantum": _Hold(1.0, 1.0),
-            "jump": _Hold(JUMP_ON_S, JUMP_OFF_S), "prox": _Hold(0.2), "hit": _Hold(0.0), "lock": _Hold(1.0),
-        }
+    def _ship_holds(self) -> dict[str, _Hold]:
+        return {key: _Hold(*seconds) for key, seconds in self.config["holds"].items()}
 
     @property
     def state(self) -> dict:
@@ -122,11 +124,39 @@ class Handler:
 
     # --- per frame --------------------------------------------------------------------------------------------
 
-    def update(self, frame: dict, t: float, thresholds: Thresholds = Thresholds()) -> list[TelemetryEvent]:
+    def update(self, frame: dict, t: float, thresholds: Thresholds | None = None) -> list[TelemetryEvent]:
         """Every event of this frame. Cooldowns are the business of whoever reacts to them."""
+        thresholds = thresholds or self.thresholds
         state = normalize(frame)
         fired: list[TelemetryEvent] = []
         player = state["player"]
+        actor = frame.get("actor", {}).get("state")
+        if actor is None:
+            self._context.clear()
+        else:
+            location = actor.get("location", {})
+            hierarchy = location.get("hierarchy", [])
+            current = {
+                "location": ("place", hierarchy[-1].get("display_name") if hierarchy else None),
+                "jurisdiction": ("place", location.get("jurisdiction", {}).get("display_name")),
+                "crime_stat": ("rating", actor.get("crime_stat", 0)),
+            }
+            contract = actor.get("tracked_contract", {})
+            if "details" in contract or not contract.get("revision"):
+                current["objective"] = ("objective", contract.get("details", {}).get("current_objective", {}).get("text"))
+            # The context keeps the last value that was set: a gap without one ("not set outside any jurisdiction")
+            # does not count as a change, but Hurston, nothing, then Crusader is one. The first sample is the
+            # baseline and fires nothing.
+            for key, (field, value) in current.items():
+                if key not in self._context:
+                    self._context[key] = value
+                    continue
+                if value is None:
+                    continue
+                previous = self._context[key]
+                if previous is not None and previous != value:
+                    fired.append(self._event(key + "_changed", t, **{field: value}))
+                self._context[key] = value
         if player is not None:
             player["locomotion"] = self._smooth_locomotion(player["locomotion"], t)
             fired += self._player_events(player, t, thresholds)
@@ -152,9 +182,8 @@ class Handler:
         self._state = state
         return fired
 
-    @staticmethod
-    def _event(event_id: str, t: float, **data) -> TelemetryEvent:
-        return make_event(event_id, t, **data)
+    def _event(self, event_id: str, t: float, **data) -> TelemetryEvent:
+        return make_event(event_id, t, specs=self.specs, **data)
 
     # --- player -------------------------------------------------------------------------------------------------
 
@@ -166,7 +195,7 @@ class Handler:
         if {raw, self._locomotion} <= {"on_foot", "eva"}:
             if self._locomotion_pending is None or self._locomotion_pending[0] != raw:
                 self._locomotion_pending = (raw, t)
-            if t - self._locomotion_pending[1] < EVA_STABLE_S:
+            if t - self._locomotion_pending[1] < self.timing["EVA_STABLE_S"]:
                 return self._locomotion
         self._locomotion, self._locomotion_pending = raw, None
         return raw
@@ -187,13 +216,13 @@ class Handler:
             # was already there.
             self._player_seen = True
             self._player_holds["breathless"].reset(player["environment_known"] and not player["breathable"])
-            self._armed["exhausted"] = player["heart_rate"] < RECOVERED_BPM
+            self._armed["exhausted"] = player["heart_rate"] < self.timing["RECOVERED_BPM"]
         health = player["health_fraction"] if player["health_max"] > 0 else None
         if health is not None:
             if self._player_holds["down"].update(health <= 0.0, t):
                 self._dead = True
                 fired.append(self._event("player_down", t))
-            if self._dead and health >= RESPAWN_HEALTH:
+            if self._dead and health >= self.timing["RESPAWN_HEALTH"]:
                 # Not tied to the 'down' hold: health may pass through other values on the way back.
                 self._dead = False
                 self._player_holds["down"].reset(False)
@@ -219,19 +248,19 @@ class Handler:
 
     def _exhaustion_events(self, rate: float, t: float) -> list[TelemetryEvent]:
         """The heart rate only touches 170+ in spikes of ~0.3 s while sprinting flat out (measured), so
-        'exhausted' is EXHAUSTED_SPIKES spikes within EXHAUSTED_WINDOW_S, re-armed once it drops below 150."""
-        if rate < RECOVERED_BPM:
+        Count heart rate spikes in a rolling window and rearm after recovery."""
+        if rate < self.timing["RECOVERED_BPM"]:
             self._spikes.clear()
             self._armed["exhausted"] = True
             return []
-        if rate >= EXHAUSTED_BPM and (not self._spikes or self._spikes[-1][1] != "high"):
+        if rate >= self.timing["EXHAUSTED_BPM"] and (not self._spikes or self._spikes[-1][1] != "high"):
             self._spikes.append((t, "high"))
-        elif rate < EXHAUSTED_BPM and self._spikes and self._spikes[-1][1] == "high":
+        elif rate < self.timing["EXHAUSTED_BPM"] and self._spikes and self._spikes[-1][1] == "high":
             self._spikes.append((t, "low"))
-        while self._spikes and t - self._spikes[0][0] > EXHAUSTED_WINDOW_S:
+        while self._spikes and t - self._spikes[0][0] > self.timing["EXHAUSTED_WINDOW_S"]:
             self._spikes.popleft()
         spikes = sum(1 for _, kind in self._spikes if kind == "high")
-        if spikes >= EXHAUSTED_SPIKES and self._armed.get("exhausted", True):
+        if spikes >= self.timing["EXHAUSTED_SPIKES"] and self._armed.get("exhausted", True):
             self._armed["exhausted"] = False
             return [self._event("exhausted", t)]
         return []
@@ -245,7 +274,7 @@ class Handler:
             self._uec_pending = (before, t)
             self._uec = balance
             return []
-        if self._uec_pending and t - self._uec_pending[1] >= UEC_QUIET_S:
+        if self._uec_pending and t - self._uec_pending[1] >= self.timing["UEC_QUIET_S"]:
             before, _ = self._uec_pending
             self._uec_pending = None
             if balance != before:
@@ -266,7 +295,7 @@ class Handler:
             self._seat_without_vehicle = (seat, t)
         since = self._seat_without_vehicle[1]
         vehicle = seat.split("_SCItem", 1)[0]
-        if t - since < GROUND_VEHICLE_AFTER_S or vehicle == self._ground_vehicle:
+        if t - since < self.timing["GROUND_VEHICLE_AFTER_S"] or vehicle == self._ground_vehicle:
             return []
         self._ground_vehicle = vehicle
         if since == self._first_frame_t:  # already seated when the stream started: baseline, no event
@@ -279,17 +308,22 @@ class Handler:
         fired = []
         if key != self._vehicle_key:
             if self._last_vehicle_name is not None and key != self._last_vehicle_name:
-                fired.append(self._event("vehicle_changed", t, vehicle=vehicle["class_name"].replace("_", " ")))
+                fired.append(self._event("vehicle_changed", t, vehicle=vehicle["display_name"]))
             self._vehicle_key = self._last_vehicle_name = key
             self._baseline(vehicle)
             return fired
-        lights, power, instr = vehicle["lights"], vehicle["power"], vehicle["instruments"]
+        lights, instr = vehicle["lights"], vehicle["instruments"]
+        powered, engines_off, shields_down = _ship_readings(vehicle)
         holds = self._holds
+        shields = vehicle["shields"]
+        travel = vehicle["quantum_travel"]
+        for key, direct in (("jump", travel), ("shields_down", shields)):
+            holds[key].on_s, holds[key].off_s = (0, 0) if direct is not None else self.config["holds"][key]
         changes = {
-            "powerplant": holds["powerplant"].update(power["powerplants"], t),
-            "engines_off": holds["engines_off"].update(power["powerplants"] and not power["engines"], t),
+            "powerplant": holds["powerplant"].update(powered, t),
+            "engines_off": holds["engines_off"].update(engines_off, t),
             "engines_damaged": holds["engines_damaged"].update(lights["thr"] == "minor_on", t),
-            "shields_down": holds["shields_down"].update(lights["shld"] == "major_on", t),
+            "shields_down": holds["shields_down"].update(shields_down, t),
             # WPN MAJOR only (no power). MINOR also stays on while landed or after quantum mode with the guns firing
             # normally (live test 2026-10-29), so it says too little for an event.
             "weapons_major": holds["weapons_major"].update(lights["wpn"] == "major_on", t),
@@ -297,6 +331,7 @@ class Handler:
             "landed": holds["landed"].update(vehicle["landed"], t),
             "quantum": holds["quantum"].update(lights["qdrv"] == "nominal", t),
             "jump": holds["jump"].update(
+                travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING" if travel is not None else
                 lights["thr"] == "major_on" and _weightless(instr["g"]) and not vehicle["landed"], t),
             "prox": holds["prox"].update(_proximity(vehicle), t),
             "hit": holds["hit"].update(lights["hit"] in ("major_flashing", "major_on", "minor_flashing",
@@ -317,7 +352,17 @@ class Handler:
                 continue
             event_id = on_off[name][0 if change else 1]
             if event_id and not (name == "engines_off" and changes["powerplant"] is False):
-                fired.append(self._event(event_id, t))
+                destination = (travel or {}).get("destination", {}).get("display_name")
+                if event_id == "jump_started" and destination:
+                    fired.append(self._event(event_id, t, destination=destination))
+                else:
+                    fired.append(self._event(event_id, t))
+        if shields is not None:
+            level = shields["level"]
+            if self._shield_ready and 0 < level <= thresholds.shields_low:
+                fired.append(self._event("shields_low", t, percent=round(level * 100)))
+            if level <= thresholds.shields_low or level >= thresholds.shields_rearm:
+                self._shield_ready = level >= thresholds.shields_rearm
         fired += self._deployment_events(vehicle, t)
         hydrogen = instr["hydrogen_fuel"]
         if hydrogen > 0 and self._crossed_below("hydrogen", hydrogen, thresholds.hydrogen_low):
@@ -327,11 +372,14 @@ class Handler:
     def _baseline(self, vehicle: dict) -> None:
         """A new vehicle: take its current values silently, so entering a ship is not a burst of events."""
         self._holds = self._ship_holds()
-        lights, power, instr = vehicle["lights"], vehicle["power"], vehicle["instruments"]
-        self._holds["powerplant"].reset(power["powerplants"])
-        self._holds["engines_off"].reset(power["powerplants"] and not power["engines"])
+        lights, instr = vehicle["lights"], vehicle["instruments"]
+        powered, engines_off, shields_down = _ship_readings(vehicle)
+        self._holds["powerplant"].reset(powered)
+        self._holds["engines_off"].reset(engines_off)
         self._holds["engines_damaged"].reset(lights["thr"] == "minor_on")
-        self._holds["shields_down"].reset(lights["shld"] == "major_on")
+        shields = vehicle["shields"]
+        self._shield_ready = shields is not None and shields["level"] >= self.thresholds.shields_rearm
+        self._holds["shields_down"].reset(shields_down)
         self._holds["weapons_major"].reset(lights["wpn"] == "major_on")
         self._holds["boost_critical"].reset(instr["boost_critical"])
         self._holds["landed"].reset(vehicle["landed"])
@@ -339,7 +387,8 @@ class Handler:
         self._holds["lock"].reset(lights["radr"] == "major_on")
         self._holds["prox"].reset(_proximity(vehicle))
         self._holds["hit"].reset(lights["hit"] in ("major_flashing", "major_on", "minor_flashing", "minor_on"))
-        self._holds["jump"].reset(lights["thr"] == "major_on" and _weightless(instr["g"]) and not vehicle["landed"])
+        travel = vehicle["quantum_travel"]
+        self._holds["jump"].reset(travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING" if travel is not None else lights["thr"] == "major_on" and _weightless(instr["g"]) and not vehicle["landed"])
         self._gear, self._vtol = vehicle["gear"], vehicle["vtol"]
         self._cm = {}
         self._armed.pop("hydrogen", None)  # a new ship's fuel level is its baseline
