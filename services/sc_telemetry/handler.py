@@ -148,8 +148,11 @@ class Handler:
         else:
             location = actor.get("location", {})
             hierarchy = location.get("hierarchy", [])
+            # In a quantum jump the game names only the star system: that is no arrival there.
+            travel = ((frame.get("vehicle") or {}).get("state") or {}).get("quantum_travel") or {}
+            jumping = travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING"
             current = {
-                "location": ("place", hierarchy[-1].get("display_name") if hierarchy else None),
+                "location": ("place", hierarchy[-1].get("display_name") if hierarchy and not jumping else None),
                 "jurisdiction": ("place", location.get("jurisdiction", {}).get("display_name")),
                 "crime_stat": ("rating", actor.get("crime_stat", 0)),
             }

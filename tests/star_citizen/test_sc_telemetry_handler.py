@@ -252,3 +252,24 @@ def test_shields_shot_down_with_the_generators_running_are_still_reported():
     fired += ids(handler.update(_shielded(None, True, "MAJOR_ON"), 2.0))
     fired += ids(handler.update(_shielded(0.3, True, "NOMINAL"), 9.0))
     assert fired == ["shields_low", "shields_down", "shields_restored"]
+
+
+def test_a_quantum_jump_is_not_an_arrival_in_the_star_system():
+    """In the jump the game names only the star system as the place and drops the jurisdiction."""
+    def frame(places: list[str], travel: str, jurisdiction: str | None) -> dict:
+        location = {"hierarchy": [{"display_name": place} for place in places]}
+        if jurisdiction:
+            location["jurisdiction"] = {"display_name": jurisdiction}
+        return {"actor": {"state": {"location": location}},
+                "vehicle": {"state": {"name": "Cutter", "quantum_travel": {"state": f"QUANTUM_TRAVEL_STATE_{travel}"}}}}
+
+    handler = Handler()
+    fired = []
+    for t, places, travel, law in [
+        (0, ["Nyx System", "Levski"], "IDLE", "People's Alliance"),
+        (1, ["Nyx System"], "TRAVELING", "Ungoverned"),
+        (2, ["Nyx System"], "TRAVELING", "Ungoverned"),
+        (3, ["Nyx System", "Keeger Belt"], "IDLE", "Ungoverned"),
+    ]:
+        fired += ids(handler.update(frame(places, travel, law), t))
+    assert fired == ["jurisdiction_changed", "jump_started", "location_changed", "jump_finished"]
