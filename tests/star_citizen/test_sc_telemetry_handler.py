@@ -239,8 +239,9 @@ def test_shields_switched_off_are_not_reported_low_or_down():
     for level in (0.8, 0.5, 0.24, 0.1, None, None):
         fired += ids(handler.update(_shielded(level, False, "OFF"), t))
         t += 0.5
-    for level in (0.01, 0.2, 0.6, 0.95):
-        fired += ids(handler.update(_shielded(level, True, "NOMINAL"), t))
+    # Power is back: the generators run, the level is still empty and the light shows MAJOR until it charges.
+    for level in (None, None, 0.01, 0.2, 0.6, 0.95):
+        fired += ids(handler.update(_shielded(level, True, "MAJOR_ON" if level is None else "NOMINAL"), t))
         t += 0.5
     assert fired == []
 

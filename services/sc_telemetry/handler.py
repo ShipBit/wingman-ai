@@ -115,6 +115,8 @@ class Handler:
         """Health reached 0 and stayed there; only a return to RESPAWN_HEALTH clears it."""
         self._armed: dict[str, bool] = {}
         self._gear = self._vtol = None
+        self._shields_starting = False
+        """Switched off and not yet charged again: empty shields are then a start-up, not a loss."""
         self._cm: dict[str, dict] = {}
         self._uec: int | None = None
         self._uec_pending: tuple[int, float] | None = None
@@ -331,6 +333,12 @@ class Handler:
         powered, engines_off, shields_down = _ship_readings(vehicle)
         holds = self._holds
         shields = vehicle["shields"]
+        if _shields_off(vehicle):
+            self._shields_starting = True
+        elif shields is None or shields["level"] > 0:
+            self._shields_starting = False
+        if self._shields_starting:
+            shields_down = None
         travel = vehicle["quantum_travel"]
         for key, direct in (("jump", travel), ("shields_down", shields)):
             holds[key].on_s, holds[key].off_s = (0, 0) if direct is not None else self.config["holds"][key]
@@ -389,6 +397,7 @@ class Handler:
     def _baseline(self, vehicle: dict) -> None:
         """A new vehicle: take its current values silently, so entering a ship is not a burst of events."""
         self._holds = self._ship_holds()
+        self._shields_starting = False
         lights, instr = vehicle["lights"], vehicle["instruments"]
         powered, engines_off, shields_down = _ship_readings(vehicle)
         self._holds["powerplant"].reset(powered)
