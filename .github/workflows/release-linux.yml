@@ -7,7 +7,7 @@ on:
         type: string
         default: 'github'
       channel:
-        description: "Update channel the build ships on: unstable or production. Decides which features Core offers (services/features.py) and where it is staged."
+        description: "Update channel the build ships on: internal, unstable or production. Decides which features Core offers (services/features.py) and where it is staged."
         type: string
         default: 'unstable'
     outputs:
