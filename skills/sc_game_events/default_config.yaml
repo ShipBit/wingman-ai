@@ -15,8 +15,8 @@ tags:
   - Star Citizen
   - Game Integration
 description:
-  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship. Needs the Log Reader or Telemetry in the Star Citizen settings. The log knows missions, places and trades, the telemetry the ship and the pilot.
-  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht. Braucht den Log Reader oder die Telemetrie in den Star-Citizen-Einstellungen. Das Log kennt Missionen, Orte und Handel, die Telemetrie Schiff und Pilot.
+  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship.
+  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht.
 # A production build does not offer telemetry yet (services/features.py).
 unreleased:
   sc_telemetry:
@@ -24,8 +24,8 @@ unreleased:
       - sc_gamelog
     requires_any: null
     description:
-      en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades and quantum travel, and knows where you are and your missions. Needs the Star Citizen log in the settings.
-      de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel und Quantenreisen, und weiß, wo du bist und welche Missionen du hast. Braucht das Star Citizen Log in den Einstellungen.
+      en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades and quantum travel, and knows where you are and your missions.
+      de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel und Quantenreisen, und weiß, wo du bist und welche Missionen du hast.
 discovery_keywords:
   - star citizen
   - game events
@@ -76,42 +76,38 @@ property_groups:
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Combat
     toggle: react_telemetry_combat
   - id: ship_alerts
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Ship alerts
     toggle: react_telemetry_ship_alerts
   - id: flight
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings. These come on every flight.
+    hint: These come on every flight.
     name: Flight and travel
     toggle: react_telemetry_flight
   - id: survival
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Survival
     toggle: react_telemetry_survival
   - id: body
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Body needs
     toggle: react_telemetry_body
   - id: wallet
     requires:
       - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings. Only speaks when purchases, sales and rewards come from the telemetry (see Game log or telemetry).
+    hint: Only speaks when purchases, sales and rewards come from the telemetry (see Game log or telemetry).
     name: Wallet
     toggle: react_telemetry_wallet
   - id: sources
