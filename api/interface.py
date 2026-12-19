@@ -986,6 +986,9 @@ class CustomPropertyGroup(BaseModel):
     """A line below the heading."""
     toggle: Optional[str] = None
     """The id of a boolean property that turns the whole group on or off. The UI shows it as the switch in the heading."""
+    requires: Optional[list[SkillRequirement]] = None
+    """Core services the group's settings need switched on, like the Star Citizen log reader. While one is off,
+    the client moves the group into a folded section that says what to switch on. None means none."""
 
 
 class LocalizedMetadata(BaseModel):
@@ -1076,6 +1079,13 @@ class SkillConfig(CustomClassConfig):
                     "name": name,
                     "hint": hint if isinstance(hint, str) else None,
                     "toggle": toggle if isinstance(toggle, str) and toggle else None,
+                    # Only services Core knows: an unknown one would fold the group away for good.
+                    "requires": [
+                        getattr(r, "value", r)
+                        for r in group.get("requires") or []
+                        if getattr(r, "value", r) in {e.value for e in SkillRequirement}
+                    ]
+                    or None,
                 }
             )
         return usable or None

@@ -34,58 +34,87 @@ discovery_keywords:
   - health
 property_groups:
   - id: missions
+    requires:
+      - sc_gamelog
     name: Missions
     toggle: react_mission
   - id: safety
+    requires:
+      - sc_gamelog
     name: Zones and safety
     toggle: react_safety
   - id: health
+    requires:
+      - sc_gamelog
     name: Health
     toggle: react_health
   - id: ship
+    requires:
+      - sc_gamelog
     name: Ship and hangar
     toggle: react_ship
   - id: money
+    requires:
+      - sc_gamelog
     name: Trade and rewards
     toggle: react_money
   - id: location
+    requires:
+      - sc_gamelog
     hint: These come often.
     name: Location and quantum travel
     toggle: react_location
   - id: session
+    requires:
+      - sc_gamelog
     name: Session and social
     toggle: react_session
   - id: combat
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings.
     name: Combat
     toggle: react_telemetry_combat
   - id: ship_alerts
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings.
     name: Ship alerts
     toggle: react_telemetry_ship_alerts
   - id: flight
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings. These come on every flight.
     name: Flight and travel
     toggle: react_telemetry_flight
   - id: survival
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings.
     name: Survival
     toggle: react_telemetry_survival
   - id: body
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings.
     name: Body needs
     toggle: react_telemetry_body
   - id: wallet
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
     hint: Needs Star Citizen telemetry in the settings. Only speaks when purchases, sales and rewards come from the telemetry (see Game log or telemetry).
     name: Wallet
     toggle: react_telemetry_wallet
   - id: sources
+    requires:
+      - sc_gamelog
+      - sc_telemetry
     feature: sc_telemetry
     name: Game log or telemetry
     hint: Both see these events. Pick which one speaks. If the one you pick is off, the other one speaks.

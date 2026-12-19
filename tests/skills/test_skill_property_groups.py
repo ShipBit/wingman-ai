@@ -142,3 +142,21 @@ def test_a_saved_wingman_gets_the_group_from_the_manifest():
         ("hull", False, "combat"),
     ]
     assert [g.id for g in merged.property_groups] == ["combat"]
+
+
+def test_a_group_keeps_the_services_it_requires_and_drops_unknown_ones():
+    config = SkillConfig(
+        **manifest(
+            [
+                {"id": "log", "name": "Log", "requires": ["sc_gamelog"]},
+                {"id": "both", "name": "Both", "requires": ["sc_gamelog", "sc_telemetry", "time_machine"]},
+                {"id": "none", "name": "None", "requires": ["time_machine"]},
+            ],
+            [prop("a", "log"), prop("b", "both"), prop("c", "none")],
+        )
+    )
+    requires = {g.id: [r.value for r in g.requires] if g.requires else None for g in config.property_groups}
+    assert requires == {"log": ["sc_gamelog"], "both": ["sc_gamelog", "sc_telemetry"], "none": None}
+    # Round trip, as when Core hands a config on: the services stay.
+    again = SkillConfig(**config.model_dump())
+    assert [r.value for r in again.property_groups[1].requires] == ["sc_gamelog", "sc_telemetry"]

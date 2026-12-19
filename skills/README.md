@@ -1141,6 +1141,7 @@ property_groups:
     name: Combat # The heading
     hint: Shields, hits and locks. # Optional, shown below the heading
     toggle: react_combat # Optional: a boolean setting shown as the switch in the heading
+    requires: [sc_telemetry] # Optional: services its settings need; while one is off, the client folds the group away and says what to switch on
   - id: survival
     name: Survival
 
