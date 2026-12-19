@@ -215,7 +215,8 @@ LIGHT_MEANINGS = {
     "thr": {"off": "engines off", "minor_on": "engines damaged", "major_on": "engines starting, failing or in a jump"},
     "shld": {"off": "shields off", "major_on": "shields down or recharging"},
     "prox": {"minor_on": "close to something", "major_on": "collision danger"},
-    "wpn": {"minor_on": "weapons limited", "major_on": "weapons unavailable"},
+    # MINOR stays on with every gun ready to fire (PTU capture, 2026-12-18): it is no warning.
+    "wpn": {"major_on": "weapons unavailable"},
     "hit": {"major_flashing": "taking hits", "major_on": "taking hits"},
     "radr": {"major_on": "being locked on", "off": "radar off"},
 }
@@ -273,12 +274,20 @@ def ship_summary(state: dict, log_ship: str = "") -> str:
             flight.append(f"heading {instr['heading']:.0f}°")
         flight.append(f"vertical {instr['vertical_speed']:+.0f} m/s")
         lines.append(", ".join(flight).capitalize() + ".")
-    else:
-        lines.append("In space (no planet altitude or heading).")
-    lines.append(f"Hydrogen {instr['hydrogen_fuel'] * 100:.0f}%, boost {instr['boost_reserves'] * 100:.0f}%"
-                 + (" (low)" if instr["boost_critical"] else "") + f", g {instr['g']:.1f}.")
+    elif not vehicle["landed"] and not derived.get("in_jump"):
+        # No planet altitude is sent in space, and none inside a station or above an asteroid either.
+        if instr.get("radar_altitude_sent"):
+            lines.append(f"{instr['radar_altitude']:,.0f} m above the surface below (no planet altitude).")
+        else:
+            lines.append("No planet altitude or heading: in space, or inside a station.")
+    # A reading the game did not send is left out: it is not 0.
+    gauges = ([f"hydrogen {instr['hydrogen_fuel'] * 100:.0f}%"] if instr.get("hydrogen_sent") else []) + [
+        f"boost {instr['boost_reserves'] * 100:.0f}%" + (" (low)" if instr["boost_critical"] else "")] + (
+        [f"g {instr['g']:.1f}"] if instr.get("g_sent") else [])
+    lines.append(", ".join(gauges).capitalize() + ".")
     on = [label for key, label in SETTING_NAMES.items() if vehicle["settings"][key]["active"]]
-    lines.append("Active: " + (", ".join(on) if on else "none") + f"; gear {vehicle['gear']}"
+    lines.append("Active: " + (", ".join(on) if on else "none")
+                 + (f"; gear {vehicle['gear']}" if vehicle["gear"] != "unspecified" else "")
                  + ("; lights on" if vehicle["lights_on"] else "") + ".")
     off = [flag.replace("_", " ") for flag, value in vehicle["power"].items()
            if not value and flag != "gravity_generators"]

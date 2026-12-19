@@ -130,6 +130,9 @@ def _vehicle(vehicle: dict | None) -> dict | None:
             "boost_critical": bool(boost.get("critical", False)),
             "radar_altitude_sent": "radar_altitude" in instruments,
             "altitude_sent": "altitude" in instruments,
+            # No presence in the schema: the game leaves these out while the gauge shows nothing (ship unpowered).
+            "hydrogen_sent": "hydrogen_fuel" in instruments,
+            "g_sent": "current" in (instruments.get("g_meter") or {}),
         },
         "settings": {key: {"enabled": bool(settings.get(key, {}).get("enabled", False)),
                            "active": bool(settings.get(key, {}).get("active", False))} for key in SETTINGS}

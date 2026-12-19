@@ -1001,3 +1001,29 @@ def test_the_latest_events_include_the_telemetry_when_speaking_too(monkeypatch):
 
     answer = asyncio.run(run())
     assert wingman.said == [] and "weapons lock" in answer
+
+
+def _status_of(instruments: dict, landed: bool, lights: dict | None = None) -> str:
+    from services.sc_telemetry.handler import Handler
+    from skills.sc_game_events import telemetry
+
+    handler = Handler()
+    handler.update({"vehicle": {"state": {
+        "name": "AEGS_Avenger_Titan_1", "class_name": "AEGS_Avenger_Titan", "power": {"powerplants": True},
+        "annunciators": {key: f"ANNUNCIATOR_STATE_{value}" for key, value in (lights or {}).items()},
+        "flight": {"instruments": instruments, "state": {"is_landed": True} if landed else {}}}},
+        "weapons": {"weapons": [{"name": "Gun_1", "is_powered": True, "ready_to_fire": True}]}}, 0.0)
+    return telemetry.ship_summary(handler.state)
+
+
+def test_the_ship_status_does_not_turn_a_missing_reading_into_a_value():
+    """The game leaves out what a gauge does not show (PTU capture, 2026-12-18): an unpowered ship with a full
+    tank sent no hydrogen at all, and the answer said 'Hydrogen 0%'."""
+    parked = _status_of({"radar_altitude": 3.7, "heading": 120.0}, landed=True, lights={"wpn": "MINOR_ON"})
+    assert "Hydrogen" not in parked and "g 0.0" not in parked and "gear" not in parked
+    assert "In space" not in parked and "Landed." in parked
+    assert "weapons limited" not in parked  # the light is MINOR with every gun ready
+    hovering = _status_of({"radar_altitude": 6.0, "hydrogen_fuel": 0.5, "g_meter": {"current": 1.0}}, landed=False)
+    assert "Hydrogen 50%" in hovering and "g 1.0" in hovering
+    assert "6 m above the surface below" in hovering and "In space" not in hovering
+    assert "No planet altitude" in _status_of({"speed": 200.0}, landed=False)
