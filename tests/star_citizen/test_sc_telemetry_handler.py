@@ -219,3 +219,36 @@ def test_missing_samples_cancel_pending_transitions_without_losing_confirmed_sta
     ]:
         message = to_message({"vehicle": {"state": {"name": "Cutter", **sample}}})
         assert ids(handler.update(to_dict(message), t)) == expected, t
+
+
+def _shielded(level: float | None, generators: bool, light: str) -> dict:
+    """A powered ship with the newer shield readout. A false flag and a level of 0 are left out, as the game does."""
+    power = {"powerplants": True, "engines": True} | ({"shield_generators": True} if generators else {})
+    return {"vehicle": {"state": {
+        "name": "AEGS_Avenger_Titan_1", "class_name": "AEGS_Avenger_Titan", "power": power,
+        "shields": {} if level is None else {"level": level, "faces": [level]},
+        "annunciators": {"shld": f"ANNUNCIATOR_STATE_{light}"}}}}
+
+
+def test_shields_switched_off_are_not_reported_low_or_down():
+    """Switching to NAV mode or cutting power turns the generators off and the level drains to nothing
+    (PTU capture, 2026-12-18): nobody shot them down. Coming back up from empty is no "low" either."""
+    handler = Handler()
+    fired = ids(handler.update(_shielded(1.0, True, "NOMINAL"), 0.0))
+    t = 1.0
+    for level in (0.8, 0.5, 0.24, 0.1, None, None):
+        fired += ids(handler.update(_shielded(level, False, "OFF"), t))
+        t += 0.5
+    for level in (0.01, 0.2, 0.6, 0.95):
+        fired += ids(handler.update(_shielded(level, True, "NOMINAL"), t))
+        t += 0.5
+    assert fired == []
+
+
+def test_shields_shot_down_with_the_generators_running_are_still_reported():
+    handler = Handler()
+    fired = ids(handler.update(_shielded(1.0, True, "NOMINAL"), 0.0))
+    fired += ids(handler.update(_shielded(0.2, True, "NOMINAL"), 1.0))
+    fired += ids(handler.update(_shielded(None, True, "MAJOR_ON"), 2.0))
+    fired += ids(handler.update(_shielded(0.3, True, "NOMINAL"), 9.0))
+    assert fired == ["shields_low", "shields_down", "shields_restored"]

@@ -63,12 +63,24 @@ class _Hold:
         return None
 
 
+def _shields_off(vehicle: dict) -> bool:
+    """Switched off, by the pilot, a master mode or a power cut, and not shot down: the generators have no power
+    or the shield light is out. The level then drains to nothing on its own (PTU capture, 2026-12-18), while
+    shields that were shot down keep their generators running and show the light at MAJOR."""
+    if vehicle["lights"]["shld"] == "off":
+        return True
+    # The generator flag is trusted only next to the shield level: both came with Star Citizen 5.0.
+    return vehicle["shields"] is not None and vehicle["power_sent"] and not vehicle["power"]["shield_generators"]
+
+
 def _ship_readings(vehicle: dict) -> tuple[bool | None, bool | None, bool | None]:
     power = vehicle["power"]
     powered = power["powerplants"] if vehicle["power_sent"] else None
     engines_off = powered and not power["engines"]
     shields, light = vehicle["shields"], vehicle["lights"]["shld"]
-    if shields is not None:
+    if _shields_off(vehicle):
+        down = None
+    elif shields is not None:
         down = shields["level"] <= 0
     elif light == "unspecified" or light.startswith("unknown_"):
         down = None
@@ -357,7 +369,9 @@ class Handler:
                     fired.append(self._event(event_id, t, destination=destination))
                 else:
                     fired.append(self._event(event_id, t))
-        if shields is not None:
+        if shields is not None and _shields_off(vehicle):
+            self._shield_ready = False  # coming back up from empty is a recharge, not "low"
+        elif shields is not None:
             level = shields["level"]
             if self._shield_ready and 0 < level <= thresholds.shields_low:
                 fired.append(self._event("shields_low", t, percent=round(level * 100)))
