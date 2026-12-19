@@ -1949,6 +1949,10 @@ class ScTelemetryLiveField(BaseModel):
     """The value in the units shown, for dials and tapes; None for words."""
     ratio: Optional[float] = None
     """0 to 1 for a ratio or a gauge (current of max), for bars."""
+    source: str
+    """Where in the game's frame the value comes from: its path, or for a derived value what it reads."""
+    raw: str
+    """The value as the game sends it (for a derived value: as read from the frame), in JSON."""
 
 
 class ScTelemetryLiveGroup(BaseModel):

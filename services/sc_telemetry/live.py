@@ -10,6 +10,7 @@ The client polls `view()` while the live view is open; nothing is computed while
 
 from __future__ import annotations
 
+import json
 import math
 import tomllib
 from functools import lru_cache
@@ -147,6 +148,38 @@ EXTRACTORS: dict[str, Callable[[dict], Any]] = {
 }
 
 
+SOURCES: dict[str, str] = {
+    "ShieldFace(FRONT)": "vehicle.state.shields.faces[0]",
+    "ShieldFace(BACK)": "vehicle.state.shields.faces[1]",
+    "ShieldFace(LEFT)": "vehicle.state.shields.faces[2]",
+    "ShieldFace(RIGHT)": "vehicle.state.shields.faces[3]",
+    "LocationLocal": "actor.state.location.hierarchy[-1].display_name",
+    "LocationSystem": "actor.state.location.hierarchy[0].display_name",
+    "LocationJurisdiction": "actor.state.location.jurisdiction.display_name",
+    "CountermeasureAmount(DECOY)": "sum of weapons.countermeasures[type=COUNTERMEASURE_TYPE_DECOY].amount",
+    "CountermeasureAmount(NOISE)": "sum of weapons.countermeasures[type=COUNTERMEASURE_TYPE_NOISE].amount",
+    "ReadyWeaponCount": "count of weapons.weapons[ready_to_fire]",
+    "TotalWeaponCount": "count of weapons.weapons",
+    "ActivePresetName": "weapons.preset_name",
+    "AllPowerOn": "all of vehicle.state.power",
+    "FirstPresent(turret.light_amplification, vehicle.state.flight.settings.flight_light_amplification)":
+        "turret.light_amplification, else vehicle.state.flight.settings.flight_light_amplification",
+}
+"""What each extractor reads, in the frame's own names, so the view can say where a derived value comes from."""
+
+
+def source_of(field: dict) -> str:
+    """The frame path of a field, or what its extractor reads."""
+    if "extract" in field:
+        return SOURCES.get(field["extract"], field["extract"])
+    return field["path"]
+
+
+def raw_of(value: Any) -> str:
+    """The value as the frame carries it, in JSON."""
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def value_of(field: dict, frame: dict) -> Any:
     if "extract" in field:
         reader = EXTRACTORS.get(field["extract"])
@@ -277,6 +310,8 @@ def view(frame: Optional[dict]) -> list[dict]:
             "level": level(field, value),
             "number": number,
             "ratio": ratio,
+            "source": source_of(field),
+            "raw": raw_of(value),
         })
     return [{"id": group, "fields": fields} for group, fields in groups.items() if fields]
 

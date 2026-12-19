@@ -50,6 +50,27 @@ def test_the_view_groups_what_the_frame_carries_and_reads_repeated_fields():
     assert live.view(None) == []
 
 
+def test_each_value_says_where_in_the_frame_it_comes_from_and_what_the_game_sent():
+    frame = {
+        "vehicle": {"state": {
+            "shields": {"faces": [0.9]},
+            "annunciators": {"pwr": "ANNUNCIATOR_STATE_MINOR_FLASHING"},
+            "flight": {"instruments": {"speed": 10.25}},
+        }},
+    }
+
+    fields = {f["id"]: f for g in live.view(frame) for f in g["fields"]}
+
+    assert (fields["speed"]["source"], fields["speed"]["raw"]) == ("vehicle.state.flight.instruments.speed", "10.25")
+    assert fields["ann_pwr"]["raw"] == '"ANNUNCIATOR_STATE_MINOR_FLASHING"'
+    assert (fields["shield_front"]["source"], fields["shield_front"]["raw"]) == (
+        "vehicle.state.shields.faces[0]", "0.9")
+
+
+def test_every_extractor_names_what_it_reads():
+    assert set(live.SOURCES) == set(live.EXTRACTORS)
+
+
 def test_ambient_readings_are_grouped_with_the_environment_even_when_sent_as_vitals():
     frame = {"actor": {
         "vitals": {"heart_rate": 78, "gravity": 0.9, "pressure": 1.0},
