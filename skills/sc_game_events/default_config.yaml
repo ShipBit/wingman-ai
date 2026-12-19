@@ -8,6 +8,9 @@ requires_any:
   - sc_gamelog
   - sc_telemetry
 auto_activate: true
+# Every Wingman with this skill reacts by itself: the client warns about a switch that is on for two of them.
+event_switches:
+  master: speak_about_events
 tags:
   - Star Citizen
   - Game Integration

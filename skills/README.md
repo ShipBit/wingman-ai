@@ -1163,6 +1163,13 @@ custom_properties:
     group: combat
 ```
 
+A skill that reacts to events on every Wingman by itself, like Star Citizen Events, can add `event_switches` (optionally with `master:`, a boolean setting that silences all reactions). The client then warns when a switch in a toggled group is on for more than one Wingman of the config: each of them would react. Splitting events between Wingmen stays possible.
+
+```yaml
+event_switches:
+  master: speak_about_events
+```
+
 How it is shown:
 
 - Properties without a `group` come first, above all groups, sorted by type. Groups start collapsed and show how many settings they hold.

@@ -991,6 +991,24 @@ class CustomPropertyGroup(BaseModel):
     the client moves the group into a folded section that says what to switch on. None means none."""
 
 
+class EventSwitches(BaseModel):
+    """Marks a skill whose grouped boolean settings switch reactions on, on every Wingman by itself: two
+    Wingmen with the same switch on both react. The client then warns which switches are on twice."""
+
+    master: Optional[str] = None
+    """A boolean setting that switches all reactions of the Wingman off, like "Speak about events on its own"."""
+
+
+class SharedEventSwitch(BaseModel):
+    """A reaction switch that is on for more than one Wingman of a config: each of them reacts."""
+
+    property_id: str
+    name: str
+    group: Optional[str] = None
+    """The name of the switch's group, for the UI."""
+    wingmen: list[str]
+
+
 class LocalizedMetadata(BaseModel):
     en: str
     de: Optional[str] = None
@@ -1017,6 +1035,9 @@ class SkillConfig(CustomClassConfig):
     """Core services that must be switched on in the settings, like the HUD or
     the Star Citizen log reader. The client greys the skill out until they are.
     None means the skill needs none."""
+    event_switches: Optional[EventSwitches] = None
+    """Set when every Wingman with this skill reacts on its own to the switches in its property groups: the
+    client warns about a switch that is on for two Wingmen. None for every other skill."""
     requires_any: Optional[list[SkillRequirement]] = None
     """Core services of which at least one must be switched on, like the Star
     Citizen log reader or its telemetry for a skill that reads both. The client
