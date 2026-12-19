@@ -82,7 +82,7 @@
     {
       "id": "powerplant_online",
       "group": "ship",
-      "text": "The ship's powerplant is back online.",
+      "text": "The ship's powerplant is online.",
       "cooldown_s": 30
     },
     {

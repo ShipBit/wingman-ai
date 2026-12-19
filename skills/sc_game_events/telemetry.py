@@ -79,7 +79,7 @@ REPORTS: dict[str, str] = {
     # what it is, and what it is not where a swap was seen. It names "the user": a report to "you" made the
     # speaker take it as itself ("My left arm ...", "Laura, your Drake Clipper ...").
     "powerplant_offline": "The user's ship: the powerplant just went offline.",
-    "powerplant_online": "The user's ship: the powerplant is back online.",
+    "powerplant_online": "The user's ship: the powerplant is online.",
     "engines_damaged": "The user's ship: the engines are damaged.",
     "engines_offline": "The user's ship: the engines are switched off or offline.",
     "location_changed": "The user is now at {place}.",
