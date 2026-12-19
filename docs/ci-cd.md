@@ -27,16 +27,23 @@ Wingman AI uses a two-stage build pipeline: **Core** is built first (Python via 
 
 ## Channels
 
-Every build is for one update channel, `unstable` or `production`, chosen when it is started (`channel` in Dev Build). Before PyInstaller runs, `scripts/set_build_channel.py` writes it into `services/build_channel.py`; a source checkout says `unstable`. `services/features.py` decides by it which features the build offers, so the same commit can ship a feature on unstable and leave it out of production. Where a feature is not released, its code ships but does not run, and the client shows nothing of it.
+Every build is for one update channel, chosen when it is started (`channel` in Dev Build):
+
+- `internal`: a few chosen testers, before anyone else. Not on the builds page.
+- `unstable`: the public test channel.
+- `production`: everyone.
+
+Before PyInstaller runs, `scripts/set_build_channel.py` writes it into `services/build_channel.py`; a source checkout says `internal`, so a developer sees everything that is built. `services/features.py` decides by it which features the build offers, so the same commit can ship a feature on unstable and leave it out of production. Where a feature is not released, its code ships but does not run, and the client shows nothing of it. internal has everything unstable has: a feature in `RELEASED_ON` with `("unstable",)` runs on internal too.
 
 The usual ways to release:
 
+- **A feature for the chosen few first:** build its branch for `internal`, with `RELEASED_ON` saying `("internal",)`. Then `("unstable",)` and build for unstable, then remove it there for production.
 - **A test version:** build develop for `unstable`.
 - **That version for everyone:** build the same tag for `production`. Same commit, same version; only the features differ.
 - **With last fixes:** bump the version, then build it for `production` (and for `unstable` too, so testers get the fixes).
 - **A feature stays on unstable longer:** it stays in `RELEASED_ON` with `("unstable",)` only. Remove it there to release it.
 
-The two channels never touch each other's files, so their builds run in any order or at the same time.
+No channel touches another's staging files, so their builds run in any order or at the same time. An internal build never moves unstable or production. The one link goes the other way: a client release on unstable or production also moves internal testers along when internal is behind (the client's `release-all.yaml`).
 
 ## Staging Artifacts
 

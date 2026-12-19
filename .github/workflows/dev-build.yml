@@ -23,11 +23,12 @@ on:
           - blacksmith
         default: github
       channel:
-        description: "Update channel: unstable or production. The same commit can be built for both."
+        description: "Update channel: internal, unstable or production. The same commit can be built for each."
         required: true
         type: choice
         options:
           - unstable
+          - internal
           - production
         default: unstable
       version_label:
