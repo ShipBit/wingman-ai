@@ -41,6 +41,9 @@ class Subscriber:
         self.queue.put_nowait(event)
 
     async def _run(self) -> None:
+        from services.action_origin import clear_authority
+
+        clear_authority()
         name = getattr(self.callback, "__qualname__", repr(self.callback))
         while True:
             event = await self.queue.get()

@@ -1,9 +1,11 @@
 """One telemetry frame (protobuf JSON dict, field names as in the schema) -> a plain, complete state dict.
 
 Missing fields read as their defaults (false, 0), because the stream leaves out default values. Values the game never
-fills (doors, presets, quantum fuel, manufacturer) are not reported as if they worked. Rules: the field-test report.
+fills in older builds (doors, presets) are not reported as if they worked. Rules: the field-test report.
 """
 from __future__ import annotations
+
+from services.sc_gamelog.item_names import vehicle_name
 
 NO_PLANET_ALTITUDE = 1e30
 """Altitude above this (the game sends 3.4028235e38) means: not inside a planet's frame."""
@@ -58,6 +60,10 @@ def _player(actor: dict | None) -> dict | None:
         gauges[f"{key}_fraction"] = _fraction(current, maximum)
     return {
         "locomotion": _enum(state.get("locomotion"), "ACTOR_LOCOMOTION_STATE_"),
+        "location": state.get("location"),
+        "crime_stat": state.get("crime_stat", 0),
+        "operator_mode": _enum(state.get("operator_mode"), "ACTOR_OPERATOR_MODE_"),
+        "player_name": state.get("player_name", ""),
         "seat": state.get("seat_name", ""),
         "crew_role": _enum(state.get("crew_role"), "ACTOR_CREW_ROLE_"),
         "uec_balance": int(state.get("uec_balance", 0)),
@@ -96,7 +102,12 @@ def _vehicle(vehicle: dict | None) -> dict | None:
         "name": name,
         "instance_id": _instance(name)[1],
         "class_name": class_name,
-        "manufacturer": MANUFACTURERS.get(class_name.split("_", 1)[0], ""),
+        "display_name": name if name and name != class_name and not _instance(name)[1] else vehicle_name(class_name),
+        "health": state.get("health"),
+        "shields": {"level": 0.0, "faces": [], **state["shields"]} if "shields" in state else None,
+        "master_mode": state.get("master_mode"),
+        "quantum_travel": state.get("quantum_travel"),
+        "manufacturer": state.get("manufacturer") or MANUFACTURERS.get(class_name.split("_", 1)[0], ""),
         "type": _enum(state.get("type"), "VEHICLE_TYPE_"),
         "lights_on": bool(state.get("lights_enabled", False)),
         "landed": bool(flight_state.get("is_landed", False)),
@@ -111,16 +122,19 @@ def _vehicle(vehicle: dict | None) -> dict | None:
             "atmospheric_density": float(instruments.get("atmospheric_density", 0.0)),
             "g": g_current,
             "g_max": g_max,
+            "quantum_fuel": instruments.get("quantum_fuel"),
             "hydrogen_fuel": float(instruments.get("hydrogen_fuel", 0.0)),
             "boost_engaged": bool(boost.get("engaged", False)),
             "boost_output": float(boost.get("output", 0.0)),
             "boost_reserves": float(boost.get("reserves", 0.0)),
             "boost_critical": bool(boost.get("critical", False)),
+            "radar_altitude_sent": "radar_altitude" in instruments,
             "altitude_sent": "altitude" in instruments,
         },
         "settings": {key: {"enabled": bool(settings.get(key, {}).get("enabled", False)),
                            "active": bool(settings.get(key, {}).get("active", False))} for key in SETTINGS}
         | {key: bool(settings.get(key, False)) for key in FLAG_SETTINGS},
+        "power_sent": "power" in state,
         "power": {flag: bool(state.get("power", {}).get(flag, False)) for flag in POWER_FLAGS},
         "lights": {light: _enum(lights.get(light), "ANNUNCIATOR_STATE_") for light in LIGHTS},
     }
@@ -164,6 +178,7 @@ def normalize(frame: dict) -> dict:
     # without any altitude (e.g. a frozen Ironclad) is not trusted either.
     in_planet = bool(instruments.get("altitude_sent")) and altitude < NO_PLANET_ALTITUDE
     return {
+        "game": frame.get("game"),
         "player": _section(_player, frame.get("actor"), broken, "actor"),
         "vehicle": vehicle,
         "weapons": _section(_weapons, frame.get("weapons"), broken, "weapons"),
@@ -176,7 +191,9 @@ def normalize(frame: dict) -> dict:
         "derived": {
             "in_planet_frame": in_planet,
             "heading_valid": in_planet,
-            "radar_valid": bool(vehicle) and instruments.get("radar_altitude") != altitude,
+            # radar_altitude has no presence: 0.0 is also what a frame without it reads. Landed, 0 m is the reading.
+            "radar_valid": in_planet and (instruments["radar_altitude_sent"] or bool(vehicle and vehicle["landed"]))
+            and instruments["radar_altitude"] != altitude,
             "in_quantum_mode": bool(vehicle) and vehicle["lights"]["qdrv"] == "nominal",
         },
     }

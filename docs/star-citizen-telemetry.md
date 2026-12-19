@@ -1,28 +1,23 @@
 # Star Citizen telemetry
 
-Star Citizen (4.10.2 and later) has a local, read-only gRPC server for its own telemetry. Core reads it
+Star Citizen 5.0 has a local, authenticated gRPC server for its own telemetry. Core reads it
 (`services/sc_telemetry`) and hands the ship's and the pilot's state to skills through `self.wingman.sc_telemetry`.
 Star Citizen Events reacts to it, next to the game log, and its `star_citizen_status` tool answers about the ship
 and the pilot.
 
-The schema, the rules for the quirks of the stream and the field test come from Mallachi's Star Citizen Telemetry
+The original 4.10.2 schema, the rules for the quirks of the stream and the field test come from Mallachi's Star Citizen Telemetry
 skill. His full report (every field, the warning lights, the quirks, what the API lacks):
 https://github.com/Diftic/wingman-skills/blob/feat/sc-telemetry/sc_telemetry/TELEMETRY_REPORT.md
 
-## How the game exposes it
+## Connecting to Star Citizen 5.0
 
-| | |
-|---|---|
-| Server | `127.0.0.1:2942`, gRPC over HTTP/2, insecure, no token. Core connects to loopback only and sends nothing but the empty request. |
-| Service | `sc.game.telemetry.v1.GameTelemetryService`, server-streaming RPC `TelemetryStream` (`services/sc_telemetry/sc_telemetry.proto`) |
-| Rate | about 17 frames a second, after the player has spawned. None in menus or while loading. |
-| Switch | `GRPC_CLIENT_SERVER_ENABLED=true` in the environment of `StarCitizen.exe` (undocumented, CIG's own) |
-| Proof | `Game.log` gets `Service 'sc.game.telemetry.v1.GameTelemetryService' registered` |
+Enable Game Telemetry in the game options. Core uses the secret `sc_telemetry_passphrase` and connects only to
+`127.0.0.1` on the configured port (default 2942). The game and Core must use the same port and passphrase.
+The passphrase goes in gRPC bearer metadata over an unencrypted local connection. Keep the port local.
 
-On Windows the game inherits the variable from the RSI Launcher, which reads the user environment when it starts.
-The setting (Settings > Star Citizen > Star Citizen telemetry) sets the user variable when it is on and removes it
-when it is off, but only if Wingman set it: a variable set by hand stays. Either way the launcher must be quit
-completely (tray icon too) and started again.
+Core authenticates with `ListTriggerableActions` before opening `TelemetryStream`. Menus may send no frames.
+After spawning, expect around 20 frames per second. See [SDK sources and licence](../services/sc_telemetry/proto/README.md).
+The Windows environment switch from earlier builds is removed only if Wingman recorded that it set it.
 
 ## What Core does with it
 
@@ -38,14 +33,61 @@ completely (tray icon too) and started again.
 | `windows_env.py` | The Windows user variable (the only OS code) |
 
 The status the client shows: `off`, `waiting` (nothing answers), `game_without_telemetry` (the game runs, its log has
-no telemetry line: restart the launcher), `connected` (menus, loading), `live`, `incompatible` (the game answers in
+no telemetry line, check the in-game setting), `connected` (menus, loading), `live`, `incompatible` (the game answers in
 a shape Wingman does not know: a game patch changed it) and `unavailable` (this build cannot read gRPC).
+
+## Passphrases, files and providers
+
+`passphrase_missing` means the Wingman secret is empty. `passphrase_pending` means the game is listening
+but the probe is unavailable. For `passphrase_wrong`, check the passphrase and save or retry.
+An authentication lockout backs off without replacing a stored secret.
+
+Manual setup never edits the game folder. Optional file setup backs up each selected environment's `user.cfg` once,
+as `user.cfg.before-wingman.bak` (the file as it was before Wingman first changed it; later setups keep it), and
+generates one random passphrase for all selected environments.
+It writes that passphrase in plain text to each selected file and stores it in Wingman's local secrets file.
+Keep backups private. The separate Actions checkbox enables native input. Leaving it unchecked preserves an
+existing Actions setting. Restart the game to test the result. Precedence over existing profile settings still
+needs verification in LIVE and PTU.
+
+The reader and instrument history run locally. A skill can pass reports, mission text or names to the configured
+language and speech providers. Review those providers and the [SDK terms](../services/sc_telemetry/proto/LICENSE)
+before using external services. Treat in-game text as untrusted data.
+
+## Actions and data updates
+
+Choose an action in the command editor. The list is the one the game gave last, so commands can be set up while the
+game is not running. Hold times are milliseconds, up to 10000. A rejected or rate-limited input stops the sequence,
+and the Wingman says why in its own words and language, never as a status code.
+
+A step can have an action and a key or a mouse input. That input is then the fallback, never used as well: it runs only when the
+game cannot be asked (game actions off, no connection, a refused passphrase, an action gone in a patch). When the game
+says no on purpose (too fast, a menu, on foot) or does not answer in time, nothing is pressed or clicked: on foot `I` would open
+the inventory instead of switching the thrusters. Steps one after another combine actions and keys, as in the
+Computer's launch and landing sequences. The shipped Computer's power, gear, VTOL, decoupled and light switches have
+both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
+
+Events cannot trigger commands automatically. A Wingman can offer one pending question, asked in character and in
+its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be
+said (no voice, volume 0), only the Yes/No buttons in the chat answer it. A short yes or no counts in English,
+German, French and Spanish, also with the Wingman's name ("Computer, ja bitte"), and a bare yes goes to the Wingman
+that asked. Anything else drops the question and is handled as a new request. A yes just after the window closed is
+answered with "too late"; much later it is a new request. A changed seat, ship or stream invalidates the question.
+The model is told in a note what it asked and what happened.
+
+Core looks for new data every 30 minutes at [ShipBit's data repository](https://github.com/ShipBit/wingman-star-citizen-data).
+New telemetry revisions take effect on connection. The bundled descriptor continues to decode built-in events.
+The separate skill view can expose new fields after validation. Repeated decoding failures fall back to the
+downloaded revision before it, else to the bundled view, and the failing revision is never used again. The descriptor checksum detects corruption. It is not a signature.
+See the [skill API](../skills/README.md#selfwingmansc_telemetry--star-citizens-own-telemetry-live) for access.
 
 ## Testing without the game
 
 `scripts/sc_telemetry_fake.py` is a fake game on `127.0.0.1:2942`: it flies a short session (power on, take off,
-a lock, hits, shields down, a quantum jump, a reward, low fuel, landing, going down, a respawn) at 17 frames a
+a lock, hits, shields down, a quantum jump, a reward, low fuel, landing, going down, a respawn) at 20 frames a
 second. Say you play Star Citizen and switch telemetry on in Settings > Star Citizen, then:
+
+Set `SC_FAKE_PASSPHRASE` to a test value and use that same value in Wingman.
 
 ```bash
 python scripts/sc_telemetry_fake.py                # telemetry alone
@@ -59,11 +101,20 @@ settings. `scripts/sc_gamelog_fake.py` plays the game log alone.
 
 ## Linux
 
-Everything but the Windows variable is plain Python. Under Wine or Proton the game's sockets are the host's, so the
-stream on `127.0.0.1:2942` should reach a native Wingman unchanged. **Not verified on Linux yet.**
+Wine and Proton should share the host loopback interface. This has not been verified with 5.0.
 
-1. Start the game with the variable: Lutris > Configure > System options > Environment variables
-   `GRPC_CLIENT_SERVER_ENABLED` = `true`, or Steam launch options `GRPC_CLIENT_SERVER_ENABLED=true %command%`.
-2. Check `Game.log` for the "registered" line, then `ss -ltn | grep 2942` on the host.
-3. If the port is open, Settings > Star Citizen shows the telemetry as live once you have spawned.
-4. If the port is only open inside the Wine prefix: run Wingman in the same prefix, or forward the port.
+## Field checks
+
+The terminal inspector connects directly to the game and asks for its passphrase without echoing it.
+It never sends actions. It logs selected gauges and event IDs. Use a new file for each recording.
+
+```sh
+python scripts/sc_telemetry_inspect.py --port 2942
+python scripts/sc_telemetry_inspect.py --record local-flight.jsonl.gz
+python scripts/sc_telemetry_inspect.py --replay local-flight.jsonl.gz --events services/sc_telemetry/events.json
+```
+
+Recordings contain raw telemetry, including handles, balances and contract details. Keep them private.
+Compare LIVE and PTU against the official viewer at the main menu, during a seat change, after regenerating a
+passphrase, while tracking a new contract, and before and after a quantum jump. Check actions separately in
+the game with a deliberate input. Verify optional fuel and altitude at zero and when absent.

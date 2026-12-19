@@ -1,0 +1,22 @@
+Star Citizen SDK
+Copyright Cloud Imperium Games
+
+This product includes software developed by Cloud Imperium Games.
+The Star Citizen Developer Terms and Licence in LICENSE covers this product.
+Files under /assets are not covered by that licence.
+See assets/LICENSE.md.
+
+The Telemetry Viewer executable contains third-party software,
+including:
+
+- Tauri (https://tauri.app), licensed under Apache-2.0 or MIT.
+- uPlot (https://github.com/leeoniya/uPlot), licensed under MIT.
+- Tailwind CSS (https://tailwindcss.com), licensed under MIT.
+- Saira Condensed font by Omnibus-Type, distributed through
+  @fontsource/saira-condensed, licensed under the SIL Open Font
+  License 1.1.
+- tonic and tokio (Rust crates), licensed under MIT.
+- prost (Rust crate), licensed under Apache-2.0.
+
+THIRD_PARTY_LICENSES.md lists every bundled dependency and its license.
+THIRD_PARTY_NOTICES.txt contains their full license and notice texts.

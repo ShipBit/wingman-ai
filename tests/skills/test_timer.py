@@ -10,6 +10,7 @@ def _timer_skill():
     skill = object.__new__(Timer)
     skill.timers = {}
     skill.wingman = SimpleNamespace(
+        player_initiated=lambda: True,
         tools=SimpleNamespace(has=lambda name: name == "remind_me"),
         commands=SimpleNamespace(get=lambda name: None),
     )

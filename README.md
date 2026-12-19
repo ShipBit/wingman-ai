@@ -64,6 +64,12 @@ Things you can say:
 
 A transparent overlay on top of your game, on Windows, macOS and Linux. It is part of Core, no skill or MCP server needed. Your Wingmen show their replies there, pin info panels like your current trade run, and add progress bars and timers. HUD profiles lay it out per game, and you place them by dragging them on screen. Details in [docs/hud.md](docs/hud.md). Community member JayMatthew created it.
 
+### Star Citizen telemetry (unstable)
+
+In Star Citizen 5.0, enable Game Telemetry under Comms and copy the passphrase to Wingman's Star Citizen settings.
+The live stream adds shields, quantum travel, ship health and pilot data to the information from Game.log.
+For player-requested commands, enable Game Telemetry Actions separately. See the [setup and data flow](docs/star-citizen-telemetry.md).
+
 ### Star Citizen log reader
 
 Star Citizen writes a log file while you play. The log reader is part of Core: it follows that file and passes on missions, armistice zones, CrimeStat, injuries, your hangar and trades, so your Wingman knows what happens without you saying a word. It only reads the log file: no mods, nothing in the game's memory. Community member Mallachi created it, together with the Star Citizen Events and Accountant skills.

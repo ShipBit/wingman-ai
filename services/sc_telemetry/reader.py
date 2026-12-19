@@ -5,21 +5,30 @@ No interpretation here. Every message goes to `on_message(message)` and every ch
 telemetry), `connected` (the stream is open, no frames yet: menus or loading), `live`, `incompatible` (the game
 answers, but not in the shape the schema knows: a game patch changed it), `stopped`.
 
-Read-only and loopback only: the request is empty and nothing else is ever sent to the game.
+Authenticate on loopback before opening the potentially silent stream.
 """
 from __future__ import annotations
 
+import random
 import threading
+import time
 from collections.abc import Callable
 
 import grpc
 
-from services.sc_telemetry.schema import STREAM_METHOD, message_classes
+from services.sc_telemetry.schema import SERVICE, STREAM_METHOD, message_class, message_classes
 
 ADDRESS = "127.0.0.1:2942"
 CONNECT_TIMEOUT_S = 2.0
-RETRY_S = (1.0, 2.0, 3.0, 5.0)
-"""Waits between attempts. Loopback connects are cheap, and the user asks about the ship right after spawning."""
+RETRY_S = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
+"""Waits between attempts on a game that answers but fails the call (backoff.rs). Reset after a session of a second."""
+NOTHING_LISTENS_S = 2.0
+"""Wait while nothing listens on the port. A loopback connect is cheap, and the player expects Wingman to notice the
+game within seconds of switching Game Telemetry on, however long Core has been waiting."""
+LAUNCH_WINDOW_S = 15.0
+"""Right after the reader starts, a failing game is retried at least every 2 s (stream.rs's launch window)."""
+ANSWERED = "answered"
+"""Detail of WAITING when the game answered but the call failed (lockout, a quitting game): it runs."""
 JOIN_TIMEOUT_S = 5.0
 
 WAITING = "waiting"
@@ -45,6 +54,7 @@ class TelemetryReader:
         on_message: Callable[[object], None],
         on_state: Callable[[str, str | None], None],
         on_error: Callable[[Exception], None],
+        passphrase: str,
         address: str = ADDRESS,
     ) -> None:
         host, _, port = address.rpartition(":")
@@ -52,6 +62,8 @@ class TelemetryReader:
             raise ValueError("telemetry is read from loopback only")
         self._on_message, self._on_state, self._on_error = on_message, on_state, on_error
         self._address = address
+        self._passphrase = passphrase.strip() if isinstance(passphrase, str) else ""
+        self.actions = ()
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._channel: grpc.Channel | None = None
@@ -82,42 +94,118 @@ class TelemetryReader:
         return not self._thread.is_alive()
 
     def _to(self, state: str, detail: str | None = None) -> None:
-        if state != self._state or state == INCOMPATIBLE:
+        if state != self._state or state == INCOMPATIBLE or detail != getattr(self, "_detail", None):
             self._state = state
+            self._detail = detail
             self._on_state(state, detail)
 
     def _run(self) -> None:
+        if not self._passphrase:
+            self._to("passphrase_missing")
+            return
+        if len(self._passphrase) > 128 or not all(" " <= c <= "~" for c in self._passphrase):
+            self._to("passphrase_wrong")
+            return
         request_cls, response_cls = message_classes()
+        rejected = False
+        launch_until = time.monotonic() + LAUNCH_WINDOW_S
         attempt = 0
         while not self._stop.is_set():
-            channel = grpc.insecure_channel(self._address)
+            started = None
+            probing = False
+            channel = grpc.insecure_channel(self._address, options=(("grpc.max_receive_message_length", 1 << 20), ("grpc.enable_retries", 0)))
             with self._lock:
                 self._channel = channel
             try:
                 if self._stop.is_set():
                     break
-                if self._connect(channel):
-                    attempt = 0
+                if not self._connect(channel):
+                    rejected = False
+                    attempt = -1  # nothing listens: no backoff, the next game starts fresh
+                elif not rejected:
+                    probing = True
+                    probe = channel.unary_unary(
+                        f"/{SERVICE}/ListTriggerableActions",
+                        request_serializer=lambda request: request.SerializeToString(),
+                        response_deserializer=message_class("ListTriggerableActionsResponse").FromString,
+                    )
+                    result = probe(message_class("ListTriggerableActionsRequest")(), timeout=5, metadata=self._metadata())
+                    probing = False
+                    with self._lock:
+                        self.actions = tuple(result.actions)
+                    started = time.monotonic()
                     self._stream(channel, request_cls, response_cls)
             except grpc.RpcError as error:
                 if self._stop.is_set():
                     break
                 code = error.code()
-                if code in INCOMPATIBLE_CODES:
-                    self._to(INCOMPATIBLE, f"{code.name}: {error.details()}")
+                if code == grpc.StatusCode.UNAUTHENTICATED:
+                    rejected = True
+                    self._to("passphrase_wrong")
+                elif probing and code == grpc.StatusCode.UNAVAILABLE:
+                    self._to("passphrase_pending")
+                elif code in INCOMPATIBLE_CODES:
+                    self._to(INCOMPATIBLE, code.name)
                 else:
-                    self._to(WAITING)
+                    self._to(WAITING, ANSWERED)
             except Exception as error:  # noqa: BLE001 - the reader outlives anything and reconnects
                 if self._stop.is_set():
                     break
-                self._to(INCOMPATIBLE, f"{type(error).__name__}: {error}")
+                self._to(INCOMPATIBLE, type(error).__name__)
             finally:
                 with self._lock:
                     self._channel = None
+                    self.actions = ()
                 channel.close()
-            self._stop.wait(RETRY_S[min(attempt, len(RETRY_S) - 1)])
+            if started is not None and time.monotonic() - started >= 1:
+                attempt = 0
+            if attempt < 0:
+                wait = NOTHING_LISTENS_S
+            else:
+                delay = RETRY_S[min(attempt, len(RETRY_S) - 1)]
+                cap = 2 if time.monotonic() < launch_until else 30
+                wait = 1.0 if rejected else min(cap, delay * random.uniform(0.8, 1.2))
+            self._stop.wait(wait)
             attempt += 1
         self._to(STOPPED)
+
+    def trigger(self, name: str, hold_ms: int | None = None) -> str:
+        """One attempt on the authenticated session. Never replay a gameplay input."""
+        from services.action_origin import player_initiated
+
+        if not player_initiated():
+            return "PLAYER_REQUIRED"
+        with self._lock:
+            channel, actions = self._channel, self.actions
+        if channel is None or self._stop.is_set():
+            return "DISCONNECTED"
+        action = next((a for a in actions if a.action_name == name), None)
+        if action is None:
+            return "UNKNOWN_ACTION"
+        if hold_ms is not None and (type(hold_ms) is not int or not 0 <= hold_ms <= 10000):
+            return "INVALID_HOLD"
+        if hold_ms and not action.holdable:
+            return "HOLD_NOT_ALLOWED"
+        request = message_class("TriggerGameActionRequest")(action_name=name)
+        if hold_ms:
+            # 0 is no hold, a plain press: older editors stored it, the game must not get it as one.
+            request.hold_ms = hold_ms
+        try:
+            call = channel.unary_unary(
+                f"/{SERVICE}/TriggerGameAction",
+                request_serializer=lambda req: req.SerializeToString(),
+                response_deserializer=message_class("TriggerGameActionResponse").FromString,
+            )
+            response = call(request, metadata=self._metadata(), timeout=5)
+        except grpc.RpcError as error:
+            return error.code().name
+        except ValueError:  # The connection closed during dispatch.
+            return "DISCONNECTED"
+        status = response.DESCRIPTOR.fields_by_name["status"].enum_type.values_by_number.get(response.status)
+        return status.name.removeprefix("TRIGGER_GAME_ACTION_STATUS_") if status else "UNKNOWN_STATUS"
+
+    def _metadata(self):
+        return (("authorization", f"Bearer {self._passphrase}"),)
 
     def _connect(self, channel: grpc.Channel) -> bool:
         """A call is lazy: only a ready channel proves the game listens."""
@@ -135,7 +223,7 @@ class TelemetryReader:
             request_serializer=lambda request: request.SerializeToString(),
             response_deserializer=response_cls.FromString,
         )
-        call = stream(request_cls(), wait_for_ready=False)
+        call = stream(request_cls(), wait_for_ready=False, metadata=self._metadata())
         if self._stop.is_set():  # stop() may have run before the channel had the call
             call.cancel()
             return

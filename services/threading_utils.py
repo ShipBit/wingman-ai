@@ -1,6 +1,7 @@
 """Threading helpers used across wingmen and skills."""
 
 import asyncio
+import contextvars
 import threading
 import traceback
 
@@ -29,7 +30,7 @@ def threaded_execution(function, *args) -> threading.Thread | None:
             else:
                 function(*args)
 
-        thread = threading.Thread(target=start_thread, args=(function, *args))
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(start_thread, function, *args))
         thread.name = function.__name__
         thread.daemon = True
         thread.start()

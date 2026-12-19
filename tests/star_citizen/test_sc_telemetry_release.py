@@ -76,8 +76,8 @@ def test_star_citizen_events_describes_itself_without_telemetry_where_it_is_unre
         assert "telemetr" not in text.lower()
 
 
-def test_star_citizen_events_names_telemetry_where_it_is_released(released):
+def test_star_citizen_events_names_ship_events_where_telemetry_is_released(released):
     offered = drop_unreleased_features(_sc_events())
 
     assert "unreleased" not in offered
-    assert "telemetry" in offered["description"]["en"].lower()
+    assert "shields" in offered["description"]["en"].lower()

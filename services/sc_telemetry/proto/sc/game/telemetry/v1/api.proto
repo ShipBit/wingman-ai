@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package sc.game.telemetry.v1;
+
+import "sc/game/telemetry/v1/types.proto";
+
+message TelemetryStreamRequest {}
+
+// Telemetry frame streamed at ~20Hz (one frame every 50 ms by default) to connected clients
+message TelemetryStreamResponse {
+    reserved 2;
+    // Sequence number and game time of this frame
+    sc.game.telemetry.v1.FrameHeader header = 1;
+    // Vehicle state, flight instruments, and settings — present when controlling a vehicle
+    sc.game.telemetry.v1.VehicleFrame vehicle = 3;
+    // Weapon system state and settings — present when weapon controls are available
+    sc.game.telemetry.v1.WeaponsFrame weapons = 4;
+    // Discrete game events that occurred since the last frame
+    sc.game.telemetry.v1.EventsFrame events = 5;
+    // Player character vitals, locomotion, and economy — present while a local player exists
+    sc.game.telemetry.v1.ActorFrame actor = 6;
+    // Force feedback and haptic data for input devices
+    sc.game.telemetry.v1.ForceFeedbackFrame force_feedback = 7;
+    // Turret-specific state — present when operating a manned turret
+    sc.game.telemetry.v1.TurretFrame turret = 8;
+    // Game state, game mode and frame performance — always present
+    sc.game.telemetry.v1.GameFrame game = 9;
+}
+
+message TriggerGameActionRequest {
+    // Stable engine action id
+    string action_name = 1;
+    // Press now and release after this many real-time milliseconds (clamped to 10s), e.g. a charged v_invoke_ping.
+    // Only valid for actions listed as holdable; omit or 0 for a normal tap.
+    // The hold is dropped without a release if the action becomes unavailable (e.g. the player leaves the seat).
+    optional uint32 hold_ms = 2;
+}
+
+enum TriggerGameActionStatus {
+    TRIGGER_GAME_ACTION_STATUS_UNSPECIFIED    = 0;
+    TRIGGER_GAME_ACTION_STATUS_OK             = 1;
+    TRIGGER_GAME_ACTION_STATUS_UNKNOWN_ACTION = 2;
+    TRIGGER_GAME_ACTION_STATUS_MAP_INACTIVE   = 3;
+    // Triggered too recently, or a hold of this action is still pending
+    TRIGGER_GAME_ACTION_STATUS_RATE_LIMITED   = 4;
+    TRIGGER_GAME_ACTION_STATUS_FAILED         = 5;
+    // hold_ms was set for an action that is not holdable
+    TRIGGER_GAME_ACTION_STATUS_HOLD_NOT_ALLOWED = 6;
+    // The game is currently blocking this action (e.g. cutscene, menu, pilot incapacitated)
+    TRIGGER_GAME_ACTION_STATUS_FILTERED = 7;
+}
+
+message TriggerGameActionResponse {
+    TriggerGameActionStatus status = 1;
+    string message = 2;
+}
+
+message ListTriggerableActionsRequest {}
+
+message TriggerableAction {
+    string action_name = 1;
+    string category = 2;
+    // Whether TriggerGameActionRequest.hold_ms may be used with this action
+    bool holdable = 3;
+}
+
+message ListTriggerableActionsResponse {
+    repeated TriggerableAction actions = 1;
+}
+
+// Streams real-time game telemetry data from the client.
+// Every call must send the metadata "authorization: Bearer <passphrase>" ("Bearer " is case-sensitive), with the
+// passphrase shown in the game's Comms settings. A missing or wrong passphrase fails with UNAUTHENTICATED.
+// After a burst of wrong passphrases, every call fails with RESOURCE_EXHAUSTED for up to one second, even with the
+// right one. Until the game has a passphrase, calls fail with UNAVAILABLE.
+// Open streams close with UNAUTHENTICATED when the player makes a new passphrase.
+service GameTelemetryService {
+    rpc TelemetryStream(TelemetryStreamRequest) returns (stream TelemetryStreamResponse) {}
+    rpc TriggerGameAction(TriggerGameActionRequest) returns (TriggerGameActionResponse) {}
+    rpc ListTriggerableActions(ListTriggerableActionsRequest) returns (ListTriggerableActionsResponse) {}
+}

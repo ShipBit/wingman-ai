@@ -53,6 +53,8 @@ class TypingAssistant(Skill):
                 server_only=True,
             )
 
+        if not self.wingman.player_initiated():
+            return "This action requires a player request."
         if keyboard is None:
             return "Error: Keyboard control is not available on this system, so nothing was typed."
 

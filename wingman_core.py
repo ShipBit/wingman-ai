@@ -36,7 +36,9 @@ from api.enums import (
 )
 from api.interface import (
     ScGameLogStatus,
+    ScTelemetryLive,
     ScTelemetryStatus,
+    StarCitizenActionInfo,
     SettingsConfig,
     StarCitizenGameFolder,
     StarCitizenSetup,
@@ -106,6 +108,7 @@ from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen.game_folder import inspect_game_folder
 from services.star_citizen.setup import StarCitizenSetupService, log_reader_on, telemetry_on
+from services.star_citizen.setup import summary as star_citizen_summary
 from services import avatar_studio
 from services.stt_provider_manager import SttProviderManager
 from services.stt_service import SttService
@@ -245,6 +248,14 @@ class WingmanCore(WebSocketUser):
             response_model=ScTelemetryStatus,
             tags=tags,
         )
+        self.router.add_api_route("/sc-telemetry/actions", self.get_sc_actions, methods=["GET"],
+                                  response_model=list[StarCitizenActionInfo], tags=tags)
+        self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/action-confirmation", self.answer_action, methods=["POST"], tags=tags)
+        self._sc_setup_lock = asyncio.Lock()
         # The Star Citizen step of the first-start setup. Its switches are
         # the normal skill and MCP toggles.
         self.router.add_api_route(
@@ -975,6 +986,7 @@ class WingmanCore(WebSocketUser):
         self.settings_service.settings_events.subscribe(
             "sc_telemetry_settings_changed", self._apply_sc_telemetry_settings
         )
+        self.secret_keeper.secret_events.subscribe("secrets_saved", self._telemetry_secret_saved)
         ScTelemetryService().status_callback = self._broadcast_sc_telemetry_status
 
         self.parakeet = Parakeet(
@@ -1158,6 +1170,14 @@ class WingmanCore(WebSocketUser):
         # 7. Star Citizen log reader and telemetry
         await self._apply_sc_gamelog_settings(self.settings_service.settings)
         await self._apply_sc_telemetry_settings(self.settings_service.settings)
+        # For support: "my command is not sent" is often a switch that is off.
+        self.printr.print(
+            star_citizen_summary(
+                self.settings_service.settings,
+                bool(self.secret_keeper.secrets.get("sc_telemetry_passphrase")),
+            ),
+            server_only=True,
+        )
 
     async def _apply_sc_gamelog_settings(self, settings: SettingsConfig):
         enabled = log_reader_on(settings)
@@ -1184,9 +1204,17 @@ class WingmanCore(WebSocketUser):
     async def get_sc_gamelog_status(self) -> ScGameLogStatus:
         return ScGameLogService().status()
 
+    async def _telemetry_secret_saved(self, secrets: dict):
+        if ScTelemetryService().running:
+            await self._apply_sc_telemetry_settings(self.settings_service.settings)
+
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
         await ScTelemetryService().apply_settings(
-            telemetry_on(settings), settings.star_citizen.game_path
+            telemetry_on(settings), settings.star_citizen.game_path,
+            port=settings.sc_telemetry.port,
+            update_data=True,
+            passphrase=self.secret_keeper.secrets.get("sc_telemetry_passphrase", ""),
+            actions=settings.sc_telemetry.actions,
         )
 
     async def _broadcast_sc_telemetry_status(self, status: ScTelemetryStatus):
@@ -1198,6 +1226,91 @@ class WingmanCore(WebSocketUser):
     # GET /sc-telemetry/status
     async def get_sc_telemetry_status(self) -> ScTelemetryStatus:
         return ScTelemetryService().status()
+
+    # GET /sc-telemetry/live
+    def get_sc_telemetry_live(self, raw: bool = False) -> ScTelemetryLive:
+        """The live telemetry view: every value the game sends now, named and formatted. The client asks while
+        the view is open; nothing is computed otherwise."""
+        from services.sc_telemetry.live import view
+
+        service = ScTelemetryService()
+        frame = service.frame()
+        status = service.status()
+        return ScTelemetryLive(
+            live=frame is not None,
+            vehicle=status.vehicle,
+            frames=service.frames,
+            age_seconds=service.last_frame_age,
+            groups=view(frame),
+            frame=frame if raw else None,
+        )
+
+    def get_sc_actions(self):
+        return ScTelemetryService().actions()
+
+    async def retry_sc_telemetry(self):
+        await ScTelemetryService().stop()
+        await self._apply_sc_telemetry_settings(self.settings_service.settings)
+
+    async def setup_sc_telemetry(
+        self, environments: Optional[list[str]] = Body(None, embed=True), actions: Optional[bool] = Body(None, embed=True)
+    ) -> list[str]:
+        """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
+        game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
+        has, so a game set up before goes on working; `actions` defaults to the setting."""
+        from services.sc_telemetry.setup import Setup
+        from services.star_citizen.game_folder import inspect_game_folder
+
+        settings = self.settings_service.settings
+        if not telemetry_on(settings):
+            raise HTTPException(409, "Enable telemetry first")
+        game_path = settings.star_citizen.game_path
+        if environments is None:
+            environments = inspect_game_folder(game_path).environments
+        if actions is None:
+            actions = settings.sc_telemetry.actions
+        async with self._sc_setup_lock:
+            key = "sc_telemetry_passphrase"
+            previous = self.secret_keeper.secrets.get(key)
+            setup = None
+            try:
+                setup = Setup(game_path, environments, actions, previous or "")
+                await asyncio.to_thread(setup.write)
+                self.secret_keeper.secrets[key] = setup.secret
+                if not await self.secret_keeper.save():
+                    raise OSError("Cannot save passphrase")
+            except (OSError, ValueError) as error:
+                if previous is None:
+                    self.secret_keeper.secrets.pop(key, None)
+                else:
+                    self.secret_keeper.secrets[key] = previous
+                if setup:
+                    await asyncio.to_thread(setup.rollback)
+                raise HTTPException(400, "Check the selected folders and write permissions") from error
+        return list(dict.fromkeys(environments))
+
+    async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:
+        """The Yes or No button under a Wingman's question. The proposal is claimed here, under its lock, so the
+        button and a spoken answer can never both run it. Running it happens on a thread of its own, like a spoken
+        turn: a command waits and holds keys with blocking sleeps that must not stop Core's loop."""
+        wingman = self._loaded_wingman(wingman_name)
+        claimed = wingman.claim_answer(answer=approved, button=proposal_id) if wingman else None
+        if not claimed:
+            return False
+        _proposal, outcome = claimed
+        if outcome not in (True, False):
+            return False
+
+        def run():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(wingman.finish_answer(claimed))
+            finally:
+                loop.close()
+
+        threading.Thread(target=run, name="wingman-answer").start()
+        return True
 
     # GET /star-citizen/game-folder
     def check_star_citizen_game_folder(self, path: str) -> StarCitizenGameFolder:
@@ -2054,10 +2167,11 @@ class WingmanCore(WebSocketUser):
         the one whose key was held; None means voice activation, the text picks.
         `during_playback` says a wingman was speaking when this was said."""
         user_activity.heard()
+        heard_at = time.monotonic() - utterance.duration_s
         self.transcription_worker.submit_utterance(
             utterance,
             on_text=lambda text, benchmark: self._on_transcript(
-                text, benchmark, wingman, during_playback
+                text, benchmark, wingman, during_playback, heard_at
             ),
         )
 
@@ -2066,9 +2180,10 @@ class WingmanCore(WebSocketUser):
         client. `wingman` is the one it is meant for; None lets the text pick."""
         if not self.tower:
             return
+        heard_at = time.monotonic()
         self.transcription_worker.submit_file(
             wav_path,
-            on_text=lambda text, benchmark: self._on_transcript(text, benchmark, wingman, False),
+            on_text=lambda text, benchmark: self._on_transcript(text, benchmark, wingman, False, heard_at),
         )
 
     def _on_transcript(
@@ -2077,6 +2192,7 @@ class WingmanCore(WebSocketUser):
         benchmark: BenchmarkResult,
         wingman: Wingman | None,
         during_playback: bool,
+        heard_at: float | None = None,
     ) -> None:
         """On the transcription thread. Three outcomes:
 
@@ -2159,7 +2275,7 @@ class WingmanCore(WebSocketUser):
             asyncio.set_event_loop(loop)
             try:
                 loop.run_until_complete(
-                    target.process(transcript=text, transcription_benchmark=benchmark)
+                    target.process(transcript=text, transcription_benchmark=benchmark, heard_at=heard_at)
                 )
             finally:
                 loop.close()
@@ -2171,7 +2287,7 @@ class WingmanCore(WebSocketUser):
         first words, else the one with the star, else the one the decision
         model thinks most likely when it is on. If that call fails, the wingman who
         answered last. Otherwise nobody: there is no one to guess from."""
-        target = tower.get_addressed_wingman(text) or tower.get_default_wingman()
+        target = tower.get_addressed_wingman(text) or tower.get_asking_wingman() or tower.get_default_wingman()
         if target:
             return target
         if len(tower.wingmen) == 1:

@@ -182,3 +182,40 @@ def test_no_proximity_warning_with_the_gear_down():
     for i in range(10):
         fired += ids(handler.update(_ship("retracted", "major_on"), 10.0 + i * 0.2))
     assert "proximity_warning" in fired
+
+
+def test_radar_requires_both_readings_in_a_planet_frame():
+    for instruments, valid in [
+        ({"altitude": 900}, False),
+        ({"radar_altitude": 100}, False),
+        ({"altitude": 3.4028235e38, "radar_altitude": 100}, False),
+        ({"altitude": 900, "radar_altitude": 100}, True),
+    ]:
+        state = normalize({"vehicle": {"state": {"flight": {"instruments": instruments}}}})
+        assert state["derived"]["radar_valid"] is valid
+
+
+def test_missing_samples_cancel_pending_transitions_without_losing_confirmed_state():
+    from services.sc_telemetry.schema import to_dict
+    from tests.star_citizen.telemetry import to_message
+
+    handler = Handler()
+    down = {"power": {"powerplants": True, "engines": True},
+            "annunciators": {"shld": "ANNUNCIATOR_STATE_MAJOR_ON"}}
+    restored = {"power": {}, "annunciators": {"shld": "ANNUNCIATOR_STATE_NOMINAL"}}
+    for t, sample, expected in [
+        (0, {}, []),
+        (1, down, []),  # first known readings set the baseline silently
+        (3, down, []),
+        (4, restored, []),
+        (4.5, {}, []),
+        (8, {}, []),
+        (9, restored, []),
+        (10.1, restored, ["powerplant_offline"]),
+        (11, {"annunciators": {"shld": 99}}, []),
+        (12.2, restored, []),
+        (15.3, restored, ["shields_restored"]),
+        (20, restored, []),
+    ]:
+        message = to_message({"vehicle": {"state": {"name": "Cutter", **sample}}})
+        assert ids(handler.update(to_dict(message), t)) == expected, t

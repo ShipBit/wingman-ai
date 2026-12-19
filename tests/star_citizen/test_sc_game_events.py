@@ -587,7 +587,7 @@ def test_the_other_source_speaks_while_the_picked_one_is_off(monkeypatch):
 
 
 def test_the_log_speaks_while_the_game_runs_without_telemetry(monkeypatch):
-    """Telemetry switched on, but the launcher was not restarted: the log says
+    """Telemetry enabled in Wingman but disabled in the game: the log says
     what the telemetry would have said, instead of both staying silent."""
     _clocked(monkeypatch)
     wingman = FakeWingman()
@@ -681,7 +681,7 @@ def test_the_tool_answers_about_the_ship_and_the_pilot():
     assert len(ship) < 800 and len(pilot) < 800
 
     _sources(wingman, state=None, status="game_without_telemetry")
-    assert "RSI Launcher" in asyncio.run(skill.star_citizen_status("ship"))
+    assert "Game Telemetry" in asyncio.run(skill.star_citizen_status("ship"))
     _sources(wingman, telemetry=False)
     assert "switched off" in asyncio.run(skill.star_citizen_status("pilot"))
     # Where telemetry is not released, there is no setting to point to.

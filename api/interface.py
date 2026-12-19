@@ -808,7 +808,23 @@ class CommandSkillActionConfig(BaseModel):
     """Static parameter values for the function, keyed by parameter name."""
 
 
+class StarCitizenAction(BaseModel):
+    action_name: str = Field(min_length=1, max_length=256)
+    hold_ms: Optional[int] = Field(default=None, ge=0, le=10000)
+
+
+class StarCitizenActionInfo(BaseModel):
+    action_name: str
+    category: str
+    holdable: bool
+
+
 class CommandActionConfig(BaseModel):
+    sc_action: Optional[StarCitizenAction] = None
+    """A Star Citizen action the game does through its telemetry API, selected by the player. With `keyboard` in
+    the same step (or `mouse`), that input is the fallback: used only when the game cannot be asked (game actions
+    off, no connection, the action gone in a patch), never as well. Steps one after another combine both."""
+
     keyboard: Optional[CommandKeyboardConfig] = None
     """The keyboard configuration for this action. Optional."""
 
@@ -970,6 +986,27 @@ class CustomPropertyGroup(BaseModel):
     """A line below the heading."""
     toggle: Optional[str] = None
     """The id of a boolean property that turns the whole group on or off. The UI shows it as the switch in the heading."""
+    requires: Optional[list[SkillRequirement]] = None
+    """Core services the group's settings need switched on, like the Star Citizen log reader. While one is off,
+    the client moves the group into a folded section that says what to switch on. None means none."""
+
+
+class EventSwitches(BaseModel):
+    """Marks a skill whose grouped boolean settings switch reactions on, on every Wingman by itself: two
+    Wingmen with the same switch on both react. The client then warns which switches are on twice."""
+
+    master: Optional[str] = None
+    """A boolean setting that switches all reactions of the Wingman off, like "Speak about events on its own"."""
+
+
+class SharedEventSwitch(BaseModel):
+    """A reaction switch that is on for more than one Wingman of a config: each of them reacts."""
+
+    property_id: str
+    name: str
+    group: Optional[str] = None
+    """The name of the switch's group, for the UI."""
+    wingmen: list[str]
 
 
 class LocalizedMetadata(BaseModel):
@@ -998,6 +1035,13 @@ class SkillConfig(CustomClassConfig):
     """Core services that must be switched on in the settings, like the HUD or
     the Star Citizen log reader. The client greys the skill out until they are.
     None means the skill needs none."""
+    event_switches: Optional[EventSwitches] = None
+    """Set when every Wingman with this skill reacts on its own to the switches in its property groups: the
+    client warns about a switch that is on for two Wingmen. None for every other skill."""
+    requires_any: Optional[list[SkillRequirement]] = None
+    """Core services of which at least one must be switched on, like the Star
+    Citizen log reader or its telemetry for a skill that reads both. The client
+    greys the skill out until one is. None means no such choice."""
     auto_activate: Optional[bool] = False
     """If True, this skill's tools are always available without LLM activation.
     Use for event-driven skills or skills that should always be active when enabled.
@@ -1056,6 +1100,13 @@ class SkillConfig(CustomClassConfig):
                     "name": name,
                     "hint": hint if isinstance(hint, str) else None,
                     "toggle": toggle if isinstance(toggle, str) and toggle else None,
+                    # Only services Core knows: an unknown one would fold the group away for good.
+                    "requires": [
+                        getattr(r, "value", r)
+                        for r in group.get("requires") or []
+                        if getattr(r, "value", r) in {e.value for e in SkillRequirement}
+                    ]
+                    or None,
                 }
             )
         return usable or None
@@ -1807,6 +1858,9 @@ class StarCitizenFeature(BaseModel):
     """Switched on when the user says they play Star Citizen."""
     requires: list[SkillRequirement]
     """Settings the feature needs switched on, e.g. the log reader."""
+    requires_any: list[SkillRequirement]
+    """Settings of which the feature needs at least one switched on, e.g. the
+    log reader or the telemetry."""
     star_citizen: bool = True
     """False for a feature that works without the game, like the HUD. The
     answer to "Do you play Star Citizen?" leaves it as it is."""
@@ -1872,14 +1926,51 @@ class ScGameLogStatus(BaseModel):
 
 
 class ScTelemetrySettings(BaseModel):
-    """Core reads Star Citizen's own telemetry stream (ship and pilot, about 17
-    times a second) and hands it to skills (services/sc_telemetry,
-    `self.wingman.sc_telemetry`). Runs only while `star_citizen.plays` is true."""
+    """Star Citizen telemetry over authenticated loopback gRPC at about 20 Hz."""
 
     enabled: bool
-    """On Windows, on also sets the user variable GRPC_CLIENT_SERVER_ENABLED
-    that switches telemetry on in the game, and off removes it again if Core
-    set it. Elsewhere the user sets it in their launcher."""
+    port: int = Field(ge=1, le=65535)
+    confirmation_seconds: int = Field(ge=5, le=60)
+    actions: bool
+    """Let the player's own commands trigger the game's actions (lights, scanner, ...)
+    through the telemetry API: writes `server.game.telemetry.trigger.actions.enabled`
+    into the game's user.cfg. Every action still needs the player's own order or yes."""
+
+
+class ScTelemetryLiveField(BaseModel):
+    """One value of the live telemetry view, named and formatted by CIG's field catalog."""
+
+    id: str
+    label: str
+    value: str
+    level: Optional[str] = None
+    """warning, danger or critical when the catalog's default threshold trips."""
+    number: Optional[float] = None
+    """The value in the units shown, for dials and tapes; None for words."""
+    ratio: Optional[float] = None
+    """0 to 1 for a ratio or a gauge (current of max), for bars."""
+
+
+class ScTelemetryLiveGroup(BaseModel):
+    """Flight, ship, quantum, power, warnings, flight_settings, weapons, pilot, situation or environment."""
+
+    id: str
+    fields: list[ScTelemetryLiveField]
+
+
+class ScTelemetryLive(BaseModel):
+    """What the game sends right now, for the live telemetry view."""
+
+    live: bool
+    """Frames are coming; the groups are empty otherwise."""
+    vehicle: Optional[str] = None
+    frames: int
+    """Frames read since Core started: when it grows, new data came."""
+    age_seconds: Optional[float] = None
+    """Seconds since the last frame; None before the first."""
+    groups: list[ScTelemetryLiveGroup]
+    frame: Optional[dict] = None
+    """The raw frame as the game sent it, only when asked for (raw=true)."""
 
 
 class ScTelemetryStatus(BaseModel):
@@ -1889,14 +1980,13 @@ class ScTelemetryStatus(BaseModel):
     released: bool
     """False on a channel the feature has not reached yet (services/features.py):
     the client shows nothing of it then."""
-    variable_managed: bool
-    """Core can switch telemetry in the game itself (Windows)."""
-    variable_set: Optional[bool] = None
-    """Whether the game's switch is set; None where Core cannot see it."""
     vehicle: Optional[str] = None
     """The ship the pilot sits in, while live."""
     detail: Optional[str] = None
     """Why the stream is incompatible or unavailable, for a bug report."""
+    set_up_in: list[str]
+    """The game versions whose user.cfg already switches telemetry on with Wingman's passphrase: the settings
+    need not ask for a passphrase or offer to set it up there."""
 
 
 class SettingsConfig(BaseModel):

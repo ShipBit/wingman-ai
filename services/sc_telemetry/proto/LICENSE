@@ -1,0 +1,81 @@
+Star Citizen Developer Terms and Licence
+
+You may use, adapt and share these tools for free, non-commercial Star Citizen projects. Sections 4–5 apply only to developers connecting tools to the game. Only contributors need to sign the separate Contributor Agreement on the last page.
+
+1. Software and documentation
+
+“RSI” means Roberts Space Industries LLC for US residents and Roberts Space Industries International Limited for everyone else. For organisations, use the principal place of business. You must have authority to act for any organisation you represent.
+
+This source-available licence covers designated code, examples, documentation and builds of the Star Citizen SDK, Telemetry Viewer, Reference Docs and StarDeck. You accept the applicable sections 1–8 by selecting “I agree” or exercising these rights after notice. Browsing alone does not count.
+
+RSI grants you a worldwide, non-exclusive, royalty-free, non-transferable copyright and database licence to install, run, copy, study, test, adapt, translate, compile and distribute these materials in source or compiled form, with or without changes. You may incorporate them in your own tools and work offline. Use the materials and adaptations only for Star Citizen. Use in another title, including Squadron 42, or in a general-purpose product needs RSI’s prior written permission.
+
+Include this licence and required notices with every copy. Identify changes. Recipients take their licence directly from RSI. Do not sublicense RSI materials or impose conflicting restrictions. You own your additions and may keep their source private. RSI and its licensors reserve other rights. No express patent licence is granted. Third-party terms, statutory rights and hosting rights remain unaffected.
+
+2. Free access and donations
+
+Keep the tools, documentation, applications and all features free. No fees, advertising, sponsorship, paywalls, paid bundles or tied purchases. Compatibility with a separately purchased game, device or platform is allowed. Any commercial use needs RSI’s prior written agreement.
+
+You may accept voluntary donations outside RSI services to develop or maintain tools, code and documentation, including offline. Name the recipient. Explain that RSI neither collects nor endorses donations. Give donors no benefits, including early access or priority support. This exception to RSI’s fandom guidance covers only these projects.
+
+3. Branding and artwork
+
+Use your own name and branding. Describe compatibility in plain text. Mark public forks as unofficial. Make clear on community releases that your project is independent and neither endorsed nor supported by RSI or Cloud Imperium Games.
+
+No game artwork or logos are licensed except as expressly stated here. In an official StarDeck build distributed by RSI, you may install, cache and display only the icons listed as “StarDeck action icon” in its manifest, solely on each assigned control and its configuration preview for the documented Star Citizen action. Proportionate scaling is allowed.
+
+Do not extract for reuse, modify, redistribute or use icons to raise funds. Keep them out of repositories, forks, community builds and hardware bundles. Any other asset or use needs RSI’s written permission. For legal or security reasons RSI may withdraw icons by notice, allowing reasonable replacement time where practicable.
+
+Connecting to Star Citizen
+
+These two sections apply when you develop, test, distribute or operate a tool that connects to Star Citizen, even if you distribute it without connecting yourself. Players using a finished tool do not need to register as developers.
+
+4. Approved interfaces and player control
+
+You must be at least 18 and of legal age where you live. Accept these terms before integrating. Where an account is needed, use your own valid RSI account in good standing. Never collect players’ passwords or share credentials.
+
+RSI gives you limited, worldwide, non-exclusive, non-transferable, royalty-free permission to build, test, distribute and operate free Star Citizen integrations through interfaces RSI expressly designates for third-party use. Follow the published limits, fields, purposes and commands for each version. RSI authorises players to use compliant tools through those interfaces. Players still need their own right to access the game.
+
+The player controls each action. Display only permitted data to the player it concerns. Send only documented commands that the player deliberately initiates, including through a physical button or accessible input. A display may update automatically in response to telemetry. That update must never trigger a gameplay action.
+
+Do not automate gameplay, use bots or prohibited macros, change game files or game state directly, bypass security, intercept communications, scrape services, connect to unofficial servers or access hidden data or other players’ information. Do not overload services, distribute malware, interfere with players or enable gambling, betting, lotteries or raffles.
+
+Before installation, explain what the tool does, its limitations and how it uses data. Give a support and privacy contact. Check third-party rights, comply with applicable law and follow RSI’s Rules of Conduct.
+
+If you send RSI a build for review, RSI and its group may copy, run and assess it free of charge for that review only. Sending a test build gives RSI no right to publish it. Do not post confidential information in a public repository or issue tracker.
+
+5. Player data and security
+
+Process only what the player needs for their chosen function. Keep telemetry on the player’s device and connected local peripherals unless the documentation expressly permits a specific transfer and the player enables it. Do not sell player data, pool telemetry across players, track, profile or re-identify players, or use their data for advertising.
+
+Each party is responsible for its own processing. Explain purposes, recipients, retention and deletion. Establish a lawful basis, obtain required consent and respect individual rights. Put any necessary data processing, joint control and transfer arrangements in place first. See the RSI Privacy Policy for our practices.
+
+Secure stored and transmitted data, restrict access, keep secrets out of public code and client builds, replace compromised keys and fix vulnerabilities promptly. Use multi-factor authentication on administrative accounts where available.
+
+Report incidents privately through RSI Support without undue delay and within 24 hours of becoming aware of an actual or reasonably suspected compromise that puts players, RSI or the game at risk. Contain it, preserve evidence and share known impacts and actions without live credentials. Cooperate with reasonable checks and meet your own reporting duties.
+
+General terms
+
+6. Changes and ending permissions
+
+RSI may change or retire interfaces, fields or commands. We will give advance notice of material changes where practicable. Stop using retired functionality. We may suspend access as reasonably necessary to protect players, security or fair play, investigate breaches or comply with law. Where practicable and lawful, we will explain why, consider your response and restore access once the grounds end.
+
+You may stop at any time. RSI may end affected permissions for material breach uncorrected 30 days after written notice, or immediately on notice for deliberate misuse, unauthorised public distribution of artwork, serious irremediable breach or repeated material breaches. We may close the programme on reasonable advance notice where practicable.
+
+When permission ends, stop the affected use and distribution, remove affected materials you control and revoke relevant credentials. Notify affected users of lost functionality. Loss of interface access alone does not end the software licence. Compliant recipients keep their own rights. Earlier claims, ownership, confidentiality, data, liability and dispute provisions survive as needed.
+
+Protect confidential information received from RSI. Use it only as authorised and share it only on a need-to-know basis under equivalent duties. Lawful disclosures remain protected. Delete it and personal data when no longer needed, subject to lawful retention.
+
+7. Responsibility for loss
+
+RSI gives no assurance of updates, availability, accuracy or compatibility. Consumers retain statutory remedies, including for device damage, and may recover foreseeable losses as required by law. Nothing limits liability for death or personal injury caused by negligence, fraud, fraudulent misrepresentation, wilful misconduct, gross negligence or any non-excludable liability.
+
+Business users only. Subject to these protections, RSI excludes lost profits and indirect or consequential loss. Only for claims under sections 4–5, RSI also excludes lost revenue and business interruption and limits aggregate liability to £1,000 or local equivalent. Where German law applies, these exclusions and cap do not apply. For ordinary negligence, business liability there is limited to foreseeable, typical loss from breach of essential duties, subject to guarantees and mandatory rights.
+
+If you integrate a tool in the course of business, reimburse RSI and its group for reasonable defence costs, final awards and approved settlements on third-party claims to the extent caused by your infringement of intellectual property or unlawful processing of player data. This excludes loss caused by RSI or authorised use of RSI materials. RSI must notify you promptly and let you defend. Neither party may bind the other to a settlement without consent.
+
+8. Which terms apply
+
+These terms prevail only for expressly permitted uses. RSI’s Terms of Service and EULA otherwise govern accounts, purchases and play. California law governs US agreements. The law of England and Wales governs all others. Businesses submit to the exclusive jurisdiction of the courts of Los Angeles County or England and Wales respectively. Mandatory local protections and consumers’ rights to use local courts remain unaffected. Player dispute procedures do not extend to claims solely under these terms.
+
+We will give reasonable advance notice of material changes where practicable. Changes apply on acceptance to future use. Earlier copies retain their licence. Send notices through RSI Support. RSI may use your account or contact details for individual notices.

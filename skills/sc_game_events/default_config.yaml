@@ -3,21 +3,29 @@ name: ScGameEvents
 api_version: 3
 display_name: Star Citizen Events
 author: Mallachi
-requires:
+# The log or the telemetry: it reacts to whichever runs (see main.py).
+requires_any:
   - sc_gamelog
+  - sc_telemetry
 auto_activate: true
+# Every Wingman with this skill reacts by itself: the client warns about a switch that is on for two of them.
+event_switches:
+  master: speak_about_events
 tags:
   - Star Citizen
   - Game Integration
 description:
-  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship. Needs the Star Citizen log in the settings, and Star Citizen telemetry for the ship and the pilot.
-  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht. Braucht das Star Citizen Log in den Einstellungen und für Schiff und Pilot die Star Citizen Telemetrie.
+  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship.
+  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht.
 # A production build does not offer telemetry yet (services/features.py).
 unreleased:
   sc_telemetry:
+    requires:
+      - sc_gamelog
+    requires_any: null
     description:
-      en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades and quantum travel, and knows where you are and your missions. Needs the Star Citizen log in the settings.
-      de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel und Quantenreisen, und weiß, wo du bist und welche Missionen du hast. Braucht das Star Citizen Log in den Einstellungen.
+      en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades and quantum travel, and knows where you are and your missions.
+      de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel und Quantenreisen, und weiß, wo du bist und welche Missionen du hast.
 discovery_keywords:
   - star citizen
   - game events
@@ -29,58 +37,83 @@ discovery_keywords:
   - health
 property_groups:
   - id: missions
+    requires:
+      - sc_gamelog
     name: Missions
     toggle: react_mission
   - id: safety
+    requires:
+      - sc_gamelog
     name: Zones and safety
     toggle: react_safety
   - id: health
+    requires:
+      - sc_gamelog
     name: Health
     toggle: react_health
   - id: ship
+    requires:
+      - sc_gamelog
     name: Ship and hangar
     toggle: react_ship
   - id: money
+    requires:
+      - sc_gamelog
     name: Trade and rewards
     toggle: react_money
   - id: location
+    requires:
+      - sc_gamelog
     hint: These come often.
     name: Location and quantum travel
     toggle: react_location
   - id: session
+    requires:
+      - sc_gamelog
     name: Session and social
     toggle: react_session
   - id: combat
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Combat
     toggle: react_telemetry_combat
   - id: ship_alerts
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Ship alerts
     toggle: react_telemetry_ship_alerts
   - id: flight
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings. These come on every flight.
+    hint: These come on every flight.
     name: Flight and travel
     toggle: react_telemetry_flight
   - id: survival
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Survival
     toggle: react_telemetry_survival
   - id: body
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings.
     name: Body needs
     toggle: react_telemetry_body
   - id: wallet
+    requires:
+      - sc_telemetry
     feature: sc_telemetry
-    hint: Needs Star Citizen telemetry in the settings. Only speaks when purchases, sales and rewards come from the telemetry (see Game log or telemetry).
+    hint: Only speaks when purchases, sales and rewards come from the telemetry (see Game log or telemetry).
     name: Wallet
     toggle: react_telemetry_wallet
   - id: sources
+    requires:
+      - sc_gamelog
+      - sc_telemetry
     feature: sc_telemetry
     name: Game log or telemetry
     hint: Both see these events. Pick which one speaks. If the one you pick is off, the other one speaks.
@@ -465,7 +498,7 @@ custom_properties:
     value: true
   - id: react_tm_shields
     group: combat
-    name: Shields down and back up
+    name: Shields low, down and back up
     property_type: boolean
     required: false
     value: true
@@ -662,6 +695,74 @@ custom_properties:
       - label: Game log (the game's warning)
         value: log
       - label: Telemetry (hydrogen in percent)
+        value: telemetry
+  - id: react_tm_location
+    group: flight
+    name: Location changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_location
+    group: sources
+    name: Location from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_jurisdiction
+    group: flight
+    name: Jurisdiction changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_jurisdiction
+    group: sources
+    name: Jurisdiction from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_crime_stat
+    group: flight
+    name: CrimeStat changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_crime_stat
+    group: sources
+    name: CrimeStat from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
+        value: telemetry
+  - id: react_tm_objective
+    group: flight
+    name: Tracked objective changes
+    property_type: boolean
+    required: false
+    value: true
+  - id: source_objective
+    group: sources
+    name: Tracked objective from
+    property_type: single_select
+    required: false
+    value: log
+    options:
+      - label: Game log
+        value: log
+      - label: Telemetry
         value: telemetry
   - id: source_quantum_arrival
     group: sources
