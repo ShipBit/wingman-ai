@@ -1014,6 +1014,10 @@ class SkillConfig(CustomClassConfig):
     """Core services that must be switched on in the settings, like the HUD or
     the Star Citizen log reader. The client greys the skill out until they are.
     None means the skill needs none."""
+    requires_any: Optional[list[SkillRequirement]] = None
+    """Core services of which at least one must be switched on, like the Star
+    Citizen log reader or its telemetry for a skill that reads both. The client
+    greys the skill out until one is. None means no such choice."""
     auto_activate: Optional[bool] = False
     """If True, this skill's tools are always available without LLM activation.
     Use for event-driven skills or skills that should always be active when enabled.
@@ -1823,6 +1827,9 @@ class StarCitizenFeature(BaseModel):
     """Switched on when the user says they play Star Citizen."""
     requires: list[SkillRequirement]
     """Settings the feature needs switched on, e.g. the log reader."""
+    requires_any: list[SkillRequirement]
+    """Settings of which the feature needs at least one switched on, e.g. the
+    log reader or the telemetry."""
     star_citizen: bool = True
     """False for a feature that works without the game, like the HUD. The
     answer to "Do you play Star Citizen?" leaves it as it is."""

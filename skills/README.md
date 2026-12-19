@@ -760,6 +760,11 @@ discoverable_by_default: true
 # Leave it out when your skill needs neither.
 requires:
   - sc_gamelog
+# At least one of these must be on, for a skill that works with either source,
+# like the Star Citizen events with the log or the telemetry. Combines with `requires`.
+# requires_any:
+#   - sc_gamelog
+#   - sc_telemetry
 
 # CRITICAL: This is how the AI finds your skill!
 description:
@@ -1971,7 +1976,8 @@ pilot's vitals. Core reads it in one background reader for all Wingmen
 the pilot sits down in a new ship, no heading outside a planet's frame or in a
 jump) and turns it into events. The log knows missions, places and trades; the
 telemetry knows the ship and the body. A skill that needs it declares
-`requires: [sc_telemetry]`.
+`requires: [sc_telemetry]`; one that works with the log or the telemetry declares
+`requires_any: [sc_gamelog, sc_telemetry]`.
 
 | Member | Description |
 | --- | --- |

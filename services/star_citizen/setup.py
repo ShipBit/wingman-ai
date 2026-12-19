@@ -126,6 +126,17 @@ def summary(settings, passphrase_set: bool) -> str:
     return "Star Citizen: the user plays it; " + "; ".join(parts) + "."
 
 
+def services_on(requires, requires_any, log_reader: bool, telemetry: bool) -> bool:
+    """Whether the Star Citizen services a feature needs are on: every one in `requires`, at least one in
+    `requires_any`. Others, like the HUD, are not switched by the answer and count as on here."""
+    on = {"sc_gamelog": log_reader, "sc_telemetry": telemetry}
+
+    def is_on(requirement) -> bool:
+        return on.get(getattr(requirement, "value", requirement), True)
+
+    return all(is_on(r) for r in requires) and (not requires_any or any(is_on(r) for r in requires_any))
+
+
 def on_by_default(feature: _Feature, wingman_name: str) -> bool:
     return feature.on_for is None or wingman_name in feature.on_for
 
@@ -179,9 +190,12 @@ class StarCitizenSetupService:
                 settings.star_citizen.game_path = folder.path
                 log_reader = True
         settings.sc_gamelog.enabled = log_reader
-        # Telemetry needs no folder, and its switch in the game is harmless:
-        # only Star Citizen reads it. The setup step shows the switch.
-        settings.sc_telemetry.enabled = plays
+        # Telemetry only ever goes on with the player's consent, which the
+        # client asks for and records: "I play" leaves it as it is, "I don't"
+        # switches it off.
+        if not plays:
+            settings.sc_telemetry.enabled = False
+        telemetry = telemetry_on(settings)
         await self.settings_service.save_settings(settings)
 
         if plays:
@@ -191,7 +205,7 @@ class StarCitizenSetupService:
         for config_dir, wingman_file in self._shipped_wingmen():
             try:
                 changed |= self._switch_features(
-                    config_dir, wingman_file, available, plays, log_reader
+                    config_dir, wingman_file, available, plays, log_reader, telemetry
                 )
             except Exception as error:
                 self.printr.print(
@@ -229,6 +243,7 @@ class StarCitizenSetupService:
         available: dict,
         plays: bool,
         log_reader: bool,
+        telemetry: bool = False,
     ) -> bool:
         """Write the new skill and MCP lists of one Wingman straight to its
         file. True if anything changed."""
@@ -244,8 +259,8 @@ class StarCitizenSetupService:
                 continue
             if plays and not on_by_default(feature, wingman_file.name):
                 continue
-            _, requires = available[(feature.kind, feature.name)]
-            if plays and not log_reader and "sc_gamelog" in requires:
+            _, requires, requires_any = available[(feature.kind, feature.name)]
+            if plays and not services_on(requires, requires_any, log_reader, telemetry):
                 continue
             names = skills if feature.kind == StarCitizenFeatureKind.SKILL else mcps
             if plays and feature.name not in names:
@@ -344,11 +359,13 @@ class StarCitizenSetupService:
                 available[(feature.kind, feature.name)] = (
                     skill.config.display_name,
                     list(skill.config.requires or []),
+                    list(getattr(skill.config, "requires_any", None) or []),
                 )
             elif feature.name in servers:
                 server = servers[feature.name]
                 available[(feature.kind, feature.name)] = (
                     server.display_name or server.name,
+                    [],
                     [],
                 )
         return available
@@ -369,7 +386,7 @@ class StarCitizenSetupService:
             found = available.get((feature.kind, feature.name))
             if not found:
                 continue
-            display_name, requires = found
+            display_name, requires, requires_any = found
             enabled = feature.name in (
                 skills if feature.kind == StarCitizenFeatureKind.SKILL else mcps
             )
@@ -381,6 +398,7 @@ class StarCitizenSetupService:
                     enabled=enabled,
                     on_by_default=on_by_default(feature, wingman_file.name),
                     requires=requires,
+                    requires_any=requires_any,
                     star_citizen=feature.star_citizen,
                 )
             )

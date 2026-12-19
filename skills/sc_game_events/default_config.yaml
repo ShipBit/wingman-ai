@@ -3,18 +3,23 @@ name: ScGameEvents
 api_version: 3
 display_name: Star Citizen Events
 author: Mallachi
-requires:
+# The log or the telemetry: it reacts to whichever runs (see main.py).
+requires_any:
   - sc_gamelog
+  - sc_telemetry
 auto_activate: true
 tags:
   - Star Citizen
   - Game Integration
 description:
-  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship. Needs the Star Citizen log in the settings, and Star Citizen telemetry for the ship and the pilot.
-  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht. Braucht das Star Citizen Log in den Einstellungen und für Schiff und Pilot die Star Citizen Telemetrie.
+  en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades, shields, hits and quantum jumps, and knows where you are, your missions and the state of your ship. Needs the Log Reader or Telemetry in the Star Citizen settings. The log knows missions, places and trades, the telemetry the ship and the pilot.
+  de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel, Schilde, Treffer und Quantensprünge, und weiß, wo du bist, welche Missionen du hast und wie es deinem Schiff geht. Braucht den Log Reader oder die Telemetrie in den Star-Citizen-Einstellungen. Das Log kennt Missionen, Orte und Handel, die Telemetrie Schiff und Pilot.
 # A production build does not offer telemetry yet (services/features.py).
 unreleased:
   sc_telemetry:
+    requires:
+      - sc_gamelog
+    requires_any: null
     description:
       en: Your Wingman reacts in character to what happens in Star Citizen, like missions, zones, trades and quantum travel, and knows where you are and your missions. Needs the Star Citizen log in the settings.
       de: Dein Wingman reagiert in seiner Rolle auf das, was in Star Citizen passiert, etwa Missionen, Zonen, Handel und Quantenreisen, und weiß, wo du bist und welche Missionen du hast. Braucht das Star Citizen Log in den Einstellungen.
