@@ -18,7 +18,8 @@ on:
 jobs:
   build-linux:
     name: Build Linux Executable
-    runs-on: ${{ inputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
+    # Pinned: ubuntu-latest is 26.04 since 2026-10-26, where setup-python has no 3.11.7.
+    runs-on: ${{ inputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
