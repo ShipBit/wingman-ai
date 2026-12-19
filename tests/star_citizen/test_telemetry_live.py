@@ -50,6 +50,18 @@ def test_the_view_groups_what_the_frame_carries_and_reads_repeated_fields():
     assert live.view(None) == []
 
 
+def test_ambient_readings_are_grouped_with_the_environment_even_when_sent_as_vitals():
+    frame = {"actor": {
+        "vitals": {"heart_rate": 78, "gravity": 0.9, "pressure": 1.0},
+        "environment": {"external_temperature": 24.0},
+    }}
+
+    groups = {g["id"]: {f["id"] for f in g["fields"]} for g in live.view(frame)}
+
+    assert groups["pilot"] == {"heart_rate"}
+    assert groups["environment"] == {"gravity", "pressure", "ext_temp"}
+
+
 def test_every_catalog_field_lands_in_a_group_or_is_left_out_on_purpose():
     grouped = {f["id"] for f in live.catalog()}
     assert grouped  # the catalog loads

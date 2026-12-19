@@ -20,7 +20,7 @@ CATALOG = Path(__file__).with_name("proto") / "fields.toml"
 NO_DATA = "—"
 
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    # (group id, the catalog paths and extractors that belong to it, first match wins)
+    # (group id, the catalog paths and extractors that belong to it, longest prefix wins)
     ("flight", ("vehicle.state.flight.instruments", "vehicle.state.flight.state")),
     ("ship", ("vehicle.state.hull", "vehicle.state.shields", "ShieldFace", "vehicle.state.master_mode",
               "vehicle.state.name", "vehicle.state.class_name", "vehicle.state.type", "vehicle.state.manufacturer",
@@ -32,7 +32,9 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("weapons", ("weapons", "CountermeasureAmount", "ReadyWeaponCount", "TotalWeaponCount", "ActivePresetName")),
     ("pilot", ("actor.vitals",)),
     ("situation", ("actor.state", "LocationLocal", "LocationSystem", "LocationJurisdiction")),
-    ("environment", ("actor.environment",)),
+    # The wire format puts these two ambient readings in vitals. The catalog
+    # displays them alongside temperature and radiation in the environment.
+    ("environment", ("actor.environment", "actor.vitals.gravity", "actor.vitals.pressure")),
 )
 """The groups of the view in their order. Force feedback and the game's debug statistics are left out:
 they mean nothing to a player and stay in the raw frame."""
