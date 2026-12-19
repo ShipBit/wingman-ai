@@ -325,7 +325,7 @@ def set_user(user_id: Optional[str]):
 
 
 def set_channel(channel: str):
-    """The update channel (stable, unstable) the client was installed from.
+    """The update channel (production, unstable, internal) the client was installed from.
     Core cannot tell by itself, so the client sends it. Stored, so a crash on
     the next start, before the client connects, carries it too."""
     global _channel
