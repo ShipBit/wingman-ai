@@ -248,3 +248,33 @@ def test_the_log_reader_and_telemetry_run_only_for_players(enabled, plays, runs,
     )
     assert sc_setup.log_reader_on(settings) is runs
     assert sc_setup.telemetry_on(settings) is runs
+
+
+def _summary_settings(tmp_path, plays=True, telemetry=True, actions=False, folder=True):
+    if folder:
+        (tmp_path / "LIVE").mkdir(exist_ok=True)
+    return SimpleNamespace(
+        star_citizen=SimpleNamespace(plays=plays, game_path=str(tmp_path) if folder else ""),
+        sc_gamelog=SimpleNamespace(enabled=True),
+        sc_telemetry=SimpleNamespace(enabled=telemetry, port=2942, actions=actions),
+    )
+
+
+def test_the_start_line_says_what_support_needs_to_know(tmp_path, monkeypatch):
+    from services.star_citizen.setup import summary
+
+    monkeypatch.setattr(build_channel, "CHANNEL", "unstable")
+    line = summary(_summary_settings(tmp_path, actions=True), passphrase_set=True)
+    assert f"game folder {tmp_path} (LIVE)" in line
+    assert "log reader on" in line
+    assert "telemetry on (port 2942, passphrase set)" in line
+    assert "game actions allowed" in line
+
+    line = summary(_summary_settings(tmp_path, actions=False), passphrase_set=False)
+    assert "passphrase missing" in line and "game actions not allowed" in line
+    assert "telemetry off" in summary(_summary_settings(tmp_path, telemetry=False), True)
+    assert "game folder not set (no game in it)" in summary(_summary_settings(tmp_path, folder=False), True)
+    assert "does not play" in summary(_summary_settings(tmp_path, plays=False), True)
+
+    monkeypatch.setattr(build_channel, "CHANNEL", "production")
+    assert "telemetry not in this build" in summary(_summary_settings(tmp_path), True)

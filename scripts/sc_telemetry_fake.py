@@ -54,38 +54,83 @@ class Pilot:
     hydrogen: float = 0.8
     health: float = 100.0
     balance: int = 25_000
+    place: str = "Orison"
 
-    def frame(self) -> dict:
+    def location(self) -> dict:
+        """Where the pilot is, as the game names it: outermost first, the jurisdiction apart."""
+        places = {
+            "Orison": (["Stanton", "Crusader", "Orison"], "Crusader Industries", True),
+            "New Babbage": (["Stanton", "microTech", "New Babbage"], "microTech", True),
+        }
+        hierarchy, jurisdiction, armistice = places.get(self.place, places["Orison"])
+        return {
+            "hierarchy": [{"id": name.lower().replace(" ", "_"), "display_name": name} for name in hierarchy],
+            "jurisdiction": {"id": jurisdiction.lower().replace(" ", "_"), "display_name": jurisdiction},
+            "armistice_zone": armistice and self.landed,
+        }
+
+    def frame(self, t: float | None = None) -> dict:
+        """`t`: seconds of play, for values that drift the way they do in flight (heading, speed, heart rate),
+        so a live view moves. None (the tests) keeps every value still."""
+        import math
+
+        wobble = (lambda period, size: size * math.sin((t or 0.0) / period)) if t is not None else (lambda *_: 0.0)
         actor = {
             "state": {
                 "locomotion": "ACTOR_LOCOMOTION_STATE_SEATED" if self.seated else "ACTOR_LOCOMOTION_STATE_ON_FOOT",
                 "crew_role": "ACTOR_CREW_ROLE_PILOT" if self.seated else "ACTOR_CREW_ROLE_UNSPECIFIED",
                 "seat_name": "DRAK_Cutter_SCItem_Seat_Pilot_907038284576" if self.seated else "",
                 "uec_balance": str(self.balance),
+                "operator_mode": "ACTOR_OPERATOR_MODE_FLIGHT" if self.seated else "ACTOR_OPERATOR_MODE_INACTIVE",
+                "player_name": "MacPilot",
+                "crime_stat": 0,
+                "location": self.location(),
             },
             "vitals": {
                 "health": {"current": self.health, "max": 100.0},
-                "oxygen": {"current": 100.0, "max": 100.0},
+                "oxygen": {"current": 1.0, "max": 1.0},
                 "hunger": {"current": 80.0, "max": 100.0},
                 "thirst": {"current": 75.0, "max": 100.0},
-                "heart_rate": 72.0,
-                "gravity": 1.0,
+                "heart_rate": (72.0 if self.hit == "OFF" else 118.0) + wobble(3.0, 3.0),
+                "gravity": self.g,
+                "body_temperature": {"current": 36.8, "max": 42.0},
+                "pressure": 1.0,
+                "intoxication_level": 0,
             },
-            "environment": {"external_temperature": 21.0, "breathable_atmosphere": True},
+            "environment": {"external_temperature": 21.0, "breathable_atmosphere": True,
+                            "ambient_radiation_rate": 0.02},
         }
         if not self.seated:
             return {"actor": actor}
         planet = self.altitude < NO_PLANET
+        jumping = self.g == 0.0
+        shield = 0.0 if self.shields == "MAJOR_ON" else (0.86 if self.power else 0.0)
         light = "ANNUNCIATOR_STATE_"
         vehicle = {
             "state": {
                 "name": "DRAK_Cutter_907038284543",
                 "class_name": "DRAK_Cutter",
                 "type": "VEHICLE_TYPE_SPACESHIP",
+                "manufacturer": "Drake Interplanetary",
+                "health": 0.97 if self.hit == "OFF" else 0.81,
+                "shields": {"level": shield, "faces": [shield, max(0.0, shield - 0.1)]},
+                "master_mode": {"mode": "VEHICLE_MASTER_MODE_SCM" if self.radar != "NOMINAL" else
+                                "VEHICLE_MASTER_MODE_NAVIGATION", "spooled": self.power},
+                "lights_enabled": self.power,
+                "doors": {"open_state": "DOOR_OPEN_STATE_CLOSED", "lock_state": "DOOR_LOCK_STATE_LOCKED"},
+                "quantum_travel": {
+                    "state": "QUANTUM_TRAVEL_STATE_TRAVELING" if jumping else
+                    "QUANTUM_TRAVEL_STATE_IDLE" if self.power else "QUANTUM_TRAVEL_STATE_OFF",
+                    "spool_ratio": 1.0 if jumping else 0.0,
+                    "calibration_ratio": 1.0 if jumping else 0.0,
+                    "destination": {"id": "new_babbage", "display_name": "New Babbage"},
+                    "eta_seconds": 42.0 if jumping else 0.0,
+                    "remaining_distance_m": 18_400_000_000.0 if jumping else 0.0,
+                },
                 "power": {
                     flag: self.power
                     for flag in ("powerplants", "engines", "weapons", "coolers", "life_support", "sensors",
-                                 "shield_generators", "shield_emitters")
+                                 "shield_generators", "shield_emitters", "gravity_generators")
                 },
                 "annunciators": {
                     "pwr": light + ("NOMINAL" if self.power else "OFF"),
@@ -93,24 +138,49 @@ class Pilot:
                     "hit": light + self.hit,
                     "radr": light + self.radar,
                     "thr": light + self.thrusters,
+                    "wpn": light + ("NOMINAL" if self.power else "OFF"),
+                    "cool": light + ("NOMINAL" if self.power else "OFF"),
+                    "qdrv": light + ("NOMINAL" if jumping else "OFF"),
+                    "prox": light + "NOMINAL",
+                    "misl": light + ("MAJOR_FLASHING" if self.radar == "MAJOR_ON" else "NOMINAL"),
                 },
                 "flight": {
-                    "state": {"is_landed": self.landed, "gear": f"VEHICLE_COMPONENT_DEPLOYMENT_STATE_{self.gear}"},
+                    "state": {"is_landed": self.landed, "gear": f"VEHICLE_COMPONENT_DEPLOYMENT_STATE_{self.gear}",
+                              "vtol": "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED",
+                              "transformation": "VEHICLE_COMPONENT_DEPLOYMENT_STATE_UNSPECIFIED"},
+                    "settings": {
+                        **{name: {"enabled": True, "active": active} for name, active in (
+                            ("ifcs_coupled", True), ("ifcs_esp", True), ("ifcs_gravity_compensation", True),
+                            ("ifcs_g_safe", True), ("ifcs_cruise_mode", False), ("ifcs_speed_limiter", True),
+                            ("ifcs_proximity_assist", False), ("ifcs_proximity_assist_landing", self.landed),
+                            ("ifcs_stability", True), ("ifcs_core", True), ("ifcs_wind_compensation", True),
+                            ("ifcs_command_behaviour", True))},
+                        "ifcs_spacebreak_enables_boost": True, "advanced_hud_enabled_scm": True,
+                        "advanced_hud_enabled_nav": True, "advanced_hud_labels": True, "course_prediction": True,
+                        "ifcs_g_safe_disabled_by_boost": False, "flight_light_amplification": False,
+                    },
                     "instruments": {
-                        "speed": self.speed,
+                        "speed": self.speed + (wobble(2.0, 1.5) if self.speed else 0.0),
                         "altitude": self.altitude,
                         "radar_altitude": self.altitude - 40.0 if planet else self.altitude,
-                        "heading": 90.0,
+                        "heading": (90.0 + (wobble(9.0, 25.0) if not self.landed else 0.0)) % 360,
+                        "vertical_speed_indicator": 0.0 if self.landed else 2.5,
+                        "atmospheric_density": 1.18 if planet else 0.0,
                         "g_meter": {"current": self.g, "max": 5.0},
                         "hydrogen_fuel": self.hydrogen,
-                        "boost": {"reserves": 1.0},
+                        "quantum_fuel": 0.62 if self.place == "New Babbage" else 0.94,
+                        "boost": {"reserves": 1.0, "output": 0.0, "engaged": False, "critical": False},
                     },
                 },
             }
         }
         weapons = {
+            "settings": {"gimbals_locked": False, "staggered_fire": True, "precision_lines": True,
+                         "use_single_pips": False, "use_lag_pips": True, "use_fading_pips": True, "magnified_ui": False},
+            "preset_name": "All guns",
             "weapons": [
                 {"name": "KLWE_LaserRepeater_S2_907038284578", "is_powered": self.power, "ready_to_fire": self.power},
+                {"name": "KLWE_LaserRepeater_S2_907038284579", "is_powered": self.power, "ready_to_fire": self.power},
             ],
             "countermeasures": [
                 {"type": "COUNTERMEASURE_TYPE_DECOY", "amount": 24},
@@ -129,7 +199,7 @@ STEPS: tuple[tuple[str, dict, str | None], ...] = (
     ("Taking hits, shields down", {"hit": "MAJOR_FLASHING", "shields": "MAJOR_ON"}, None),
     ("Shields back up", {"hit": "OFF", "shields": "NOMINAL", "radar": "NOMINAL"}, None),
     ("Quantum jump", {"thrusters": "MAJOR_ON", "g": 0.0, "altitude": NO_PLANET, "speed": 0.0}, None),
-    ("Arrived", {"thrusters": "NOMINAL", "g": 1.0, "altitude": 2000.0, "speed": 80.0}, None),
+    ("Arrived", {"thrusters": "NOMINAL", "g": 1.0, "altitude": 2000.0, "speed": 80.0, "place": "New Babbage"}, None),
     ("Reward of 12500 aUEC", {"balance": 37_500}, "Awarded 12500 aUEC:"),
     ("Hydrogen low", {"hydrogen": 0.1}, "Low Fuel"),
     ("Landing, gear down", {"landed": True, "gear": "DEPLOYED", "speed": 0.0}, None),
@@ -327,7 +397,11 @@ def main() -> None:
             print(f"  {label}" + (f"  (Game.log: {notification})" if log and notification else ""))
             if log and notification:
                 _write_notice(log, notification)
-            time.sleep(args.delay)
+            # The values drift in between, a few times a second, as they do in flight.
+            until = time.monotonic() + args.delay
+            while time.monotonic() < until:
+                time.sleep(0.25)
+                game.frame = pilot.frame(time.monotonic())
         print("Done. Run it again for another flight.")
     except KeyboardInterrupt:
         pass

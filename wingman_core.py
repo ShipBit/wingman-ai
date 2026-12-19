@@ -36,6 +36,7 @@ from api.enums import (
 )
 from api.interface import (
     ScGameLogStatus,
+    ScTelemetryLive,
     ScTelemetryStatus,
     StarCitizenActionInfo,
     SettingsConfig,
@@ -107,6 +108,7 @@ from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen.game_folder import inspect_game_folder
 from services.star_citizen.setup import StarCitizenSetupService, log_reader_on, telemetry_on
+from services.star_citizen.setup import summary as star_citizen_summary
 from services import avatar_studio
 from services.stt_provider_manager import SttProviderManager
 from services.stt_service import SttService
@@ -249,6 +251,8 @@ class WingmanCore(WebSocketUser):
         self.router.add_api_route("/sc-telemetry/actions", self.get_sc_actions, methods=["GET"],
                                   response_model=list[StarCitizenActionInfo], tags=tags)
         self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
         self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
         self.router.add_api_route("/action-confirmation", self.answer_action, methods=["POST"], tags=tags)
         self._sc_setup_lock = asyncio.Lock()
@@ -1166,6 +1170,14 @@ class WingmanCore(WebSocketUser):
         # 7. Star Citizen log reader and telemetry
         await self._apply_sc_gamelog_settings(self.settings_service.settings)
         await self._apply_sc_telemetry_settings(self.settings_service.settings)
+        # For support: "my command is not sent" is often a switch that is off.
+        self.printr.print(
+            star_citizen_summary(
+                self.settings_service.settings,
+                bool(self.secret_keeper.secrets.get("sc_telemetry_passphrase")),
+            ),
+            server_only=True,
+        )
 
     async def _apply_sc_gamelog_settings(self, settings: SettingsConfig):
         enabled = log_reader_on(settings)
@@ -1202,6 +1214,7 @@ class WingmanCore(WebSocketUser):
             port=settings.sc_telemetry.port,
             update_data=True,
             passphrase=self.secret_keeper.secrets.get("sc_telemetry_passphrase", ""),
+            actions=settings.sc_telemetry.actions,
         )
 
     async def _broadcast_sc_telemetry_status(self, status: ScTelemetryStatus):
@@ -1214,6 +1227,24 @@ class WingmanCore(WebSocketUser):
     async def get_sc_telemetry_status(self) -> ScTelemetryStatus:
         return ScTelemetryService().status()
 
+    # GET /sc-telemetry/live
+    def get_sc_telemetry_live(self, raw: bool = False) -> ScTelemetryLive:
+        """The live telemetry view: every value the game sends now, named and formatted. The client asks while
+        the view is open; nothing is computed otherwise."""
+        from services.sc_telemetry.live import view
+
+        service = ScTelemetryService()
+        frame = service.frame()
+        status = service.status()
+        return ScTelemetryLive(
+            live=frame is not None,
+            vehicle=status.vehicle,
+            frames=service.frames,
+            age_seconds=service.last_frame_age,
+            groups=view(frame),
+            frame=frame if raw else None,
+        )
+
     def get_sc_actions(self):
         return ScTelemetryService().actions()
 
@@ -1221,18 +1252,29 @@ class WingmanCore(WebSocketUser):
         await ScTelemetryService().stop()
         await self._apply_sc_telemetry_settings(self.settings_service.settings)
 
-    async def setup_sc_telemetry(self, environments: list[str] = Body(), actions: bool = Body(False)):
+    async def setup_sc_telemetry(
+        self, environments: Optional[list[str]] = Body(None, embed=True), actions: Optional[bool] = Body(None, embed=True)
+    ) -> list[str]:
+        """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
+        game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
+        has, so a game set up before goes on working; `actions` defaults to the setting."""
         from services.sc_telemetry.setup import Setup
+        from services.star_citizen.game_folder import inspect_game_folder
 
         settings = self.settings_service.settings
         if not telemetry_on(settings):
             raise HTTPException(409, "Enable telemetry first")
+        game_path = settings.star_citizen.game_path
+        if environments is None:
+            environments = inspect_game_folder(game_path).environments
+        if actions is None:
+            actions = settings.sc_telemetry.actions
         async with self._sc_setup_lock:
             key = "sc_telemetry_passphrase"
             previous = self.secret_keeper.secrets.get(key)
             setup = None
             try:
-                setup = Setup(settings.star_citizen.game_path, environments, actions)
+                setup = Setup(game_path, environments, actions, previous or "")
                 await asyncio.to_thread(setup.write)
                 self.secret_keeper.secrets[key] = setup.secret
                 if not await self.secret_keeper.save():
@@ -1245,6 +1287,7 @@ class WingmanCore(WebSocketUser):
                 if setup:
                     await asyncio.to_thread(setup.rollback)
                 raise HTTPException(400, "Check the selected folders and write permissions") from error
+        return list(dict.fromkeys(environments))
 
     async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:
         """The Yes or No button under a Wingman's question. The proposal is claimed here, under its lock, so the

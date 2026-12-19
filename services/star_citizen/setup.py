@@ -100,6 +100,32 @@ def telemetry_on(settings) -> bool:
     )
 
 
+def summary(settings, passphrase_set: bool) -> str:
+    """One line for the log at every start, so support sees at a glance why the game stays silent or a command
+    is not sent: whether the user plays, the folder and what is in it, the log reader, the telemetry and
+    whether game actions are allowed."""
+    star_citizen = settings.star_citizen
+    if star_citizen.plays is not True:
+        return "Star Citizen: the user does not play it (or has not said), so nothing of it runs."
+    folder = star_citizen.game_path or "not set"
+    found = inspect_game_folder(star_citizen.game_path).environments if star_citizen.game_path else []
+    parts = [
+        f"game folder {folder} ({', '.join(found) if found else 'no game in it'})",
+        f"log reader {'on' if log_reader_on(settings) else 'off'}",
+    ]
+    if not released(SC_TELEMETRY):
+        parts.append("telemetry not in this build")
+    elif not telemetry_on(settings):
+        parts.append("telemetry off")
+    else:
+        telemetry = settings.sc_telemetry
+        parts.append(
+            f"telemetry on (port {telemetry.port}, passphrase {'set' if passphrase_set else 'missing'})"
+        )
+        parts.append("game actions allowed" if telemetry.actions else "game actions not allowed")
+    return "Star Citizen: the user plays it; " + "; ".join(parts) + "."
+
+
 def on_by_default(feature: _Feature, wingman_name: str) -> bool:
     return feature.on_for is None or wingman_name in feature.on_for
 

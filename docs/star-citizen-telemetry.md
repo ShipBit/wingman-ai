@@ -60,6 +60,13 @@ Choose an action in the command editor. The list is the one the game gave last, 
 game is not running. Hold times are milliseconds, up to 10000. A rejected or rate-limited input stops the sequence,
 and the Wingman says why in its own words and language, never as a status code.
 
+A step can have an action and a key or a mouse input. That input is then the fallback, never used as well: it runs only when the
+game cannot be asked (game actions off, no connection, a refused passphrase, an action gone in a patch). When the game
+says no on purpose (too fast, a menu, on foot) or does not answer in time, nothing is pressed or clicked: on foot `I` would open
+the inventory instead of switching the thrusters. Steps one after another combine actions and keys, as in the
+Computer's launch and landing sequences. The shipped Computer's power, gear, VTOL, decoupled and light switches have
+both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
+
 Events cannot trigger commands automatically. A Wingman can offer one pending question, asked in character and in
 its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be
 said (no voice, volume 0), only the Yes/No buttons in the chat answer it. A short yes or no counts in English,

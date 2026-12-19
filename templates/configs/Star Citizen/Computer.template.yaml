@@ -209,7 +209,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_ifcs_vector_decoupling_toggle
+        keyboard:
           hotkey: c
   - name: Toggle Landing System
     description: The landing gear alone. Lower it or raise it. Nothing else happens, the ship is not landed and no autopilot is engaged.
@@ -217,7 +219,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_toggle_landing_system
+        keyboard:
           hotkey: n
   - name: Toggle VToL
     description: Swivel the thrusters for vertical take-off and landing.
@@ -225,7 +229,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_vtol_toggle
+        keyboard:
           hotkey: k
   - name: Cycle Configuration
     description: Step to the next saved flight configuration.
@@ -484,7 +490,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle
+        keyboard:
           hotkey: u
   - name: Toggle Thrusters
     description: Power to the thrusters, on or off. One of four separate power switches, and the one about moving.
@@ -492,7 +500,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle_thrusters
+        keyboard:
           hotkey: i
   - name: Toggle Shields
     description: Power to the shields, on or off.
@@ -500,7 +510,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle_shields
+        keyboard:
           hotkey: o
   - name: Toggle Weapons
     description: Power to the weapons, on or off. Arming the guns, not firing them and not changing how they aim.
@@ -508,7 +520,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle_weapons
+        keyboard:
           hotkey: p
   - name: Toggle Headlights
     description: The ship's exterior lights, on or off.
@@ -516,7 +530,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_lights
+        keyboard:
           hotkey: l
   - name: Open Inner Thought Menu
     description: Open the interaction wheel for whatever the player is looking at.
@@ -621,18 +637,26 @@ commands:
     actions:
       - keyboard:
           hotkey: alt+n
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle
+        keyboard:
           hotkey: u
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle_thrusters
+        keyboard:
           hotkey: i
       - wait: 4.0
       - keyboard:
           hotkey: space
           hold: 0.75
       - wait: 2.0
-      - keyboard:
+      - sc_action:
+          action_name: v_toggle_landing_system
+        keyboard:
           hotkey: n
-      - keyboard:
+      - sc_action:
+          action_name: v_vtol_toggle
+        keyboard:
           hotkey: k
   - name: Landing Sequence
     description: 'The whole automated arrival in one go: gear, approach and touchdown together. Only for a speaker who names the sequence itself or asks for everything to be done for them at once.'
@@ -642,18 +666,26 @@ commands:
       - Landing Sequence
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_vtol_toggle
+        keyboard:
           hotkey: k
-      - keyboard:
+      - sc_action:
+          action_name: v_toggle_landing_system
+        keyboard:
           hotkey: n
       - wait: 7.0
       - keyboard:
           hotkey: n
           hold: 5.0
       - wait: 7.0
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle_thrusters
+        keyboard:
           hotkey: i
-      - keyboard:
+      - sc_action:
+          action_name: v_power_toggle
+        keyboard:
           hotkey: u
   - name: View 2
     description: Jump to saved camera view number two.

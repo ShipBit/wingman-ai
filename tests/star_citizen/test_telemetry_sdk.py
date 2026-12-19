@@ -14,7 +14,7 @@ from tests.star_citizen.gamelog import until
 
 def test_sdk_presence_contract_cache_and_action_rejections(telemetry, game):
     async def run():
-        await telemetry.apply_settings(True, "", passphrase="test")
+        await telemetry.apply_settings(True, "", passphrase="test", actions=True)
         try:
             await until(lambda: game.calls == 1)
             for i, contract in enumerate(
@@ -52,10 +52,20 @@ def test_sdk_presence_contract_cache_and_action_rejections(telemetry, game):
                 else:
                     assert telemetry.tracked_contract() is None
             assert await telemetry.trigger("lights") == "PLAYER_REQUIRED"
+            # Not allowed in the settings: nothing reaches the game, whoever asks.
+            await telemetry.apply_settings(True, "", passphrase="test", actions=False)
+            with player_action():
+                assert await telemetry.trigger("lights") == "NOT_ALLOWED"
+            await telemetry.apply_settings(True, "", passphrase="test", actions=True)
             with player_action():
                 assert await telemetry.trigger("lights", 150) == "HOLD_NOT_ALLOWED"
                 assert await telemetry.trigger("lights") == "RATE_LIMITED"
             assert game.triggered == ["lights"]
+            # A hold of 0, stored by older editors, is a plain press: the game gets no hold at all.
+            with player_action():
+                await asyncio.sleep(0.25)
+                await telemetry.trigger("lights", 0)
+            assert game.holds == [None, None]
         finally:
             await telemetry.stop()
         # Without the game, the list it gave last stays, for setting up commands.
@@ -91,12 +101,28 @@ def test_setup_preserves_unknown_lines_and_can_rollback(tmp_path):
     result = path.read_bytes()
     assert result.startswith(original.split(b" Server")[0])
     assert result.lower().count(b"telemetry.enabled") == 1
-    assert b"actions" not in result and setup.secret.encode() in result
+    assert b"trigger.actions.enabled = 0" in result and setup.secret.encode() in result
     assert next(path.parent.glob("*.bak")).read_bytes() == original
     setup.rollback()
     assert path.read_bytes() == original
     with pytest.raises(ValueError):
         Setup(str(tmp_path), ["../LIVE"], True)
+
+
+def test_setup_keeps_the_passphrase_wingman_has_and_switches_actions_both_ways(tmp_path):
+    (tmp_path / "LIVE").mkdir()
+    path = tmp_path / "LIVE/user.cfg"
+    Setup(str(tmp_path), ["LIVE"], True, "typed by the player").write()
+    assert b"passphrase = typed by the player" in path.read_bytes()
+    assert b"trigger.actions.enabled = 1" in path.read_bytes()
+
+    Setup(str(tmp_path), ["LIVE"], False, "typed by the player").write()
+    result = path.read_bytes()
+    assert b"trigger.actions.enabled = 0" in result and b"enabled = 1" in result
+    assert result.count(b"trigger.actions") == 1
+    # Nothing usable kept: a new one, never an empty or broken passphrase in the game.
+    for kept in ("", "x" * 129, "tab\there"):
+        assert len(Setup(str(tmp_path), ["LIVE"], False, kept).secret) == 64
 
 
 def test_confirmation_identity_expiry_and_target(monkeypatch):
@@ -238,7 +264,7 @@ def test_subscriber_and_its_thread_never_inherit_player_authority(telemetry, gam
             await asyncio.to_thread(thread.join, 1)
             seen.append(await telemetry.trigger("lights"))
 
-        await telemetry.apply_settings(True, "", passphrase="test")
+        await telemetry.apply_settings(True, "", passphrase="test", actions=True)
         try:
             with player_action():
                 off = telemetry.subscribe_state(receive, interval=0.2, raw=True)
@@ -272,3 +298,19 @@ def test_auth_lockout_retries_without_marking_the_secret_wrong(telemetry, game):
             await telemetry.stop()
 
     asyncio.run(run())
+
+
+def test_set_up_in_names_the_versions_that_will_answer_with_this_passphrase(tmp_path):
+    from services.sc_telemetry.setup import set_up_in
+
+    for env in ("LIVE", "PTU", "EPTU"):
+        (tmp_path / env).mkdir()
+    Setup(str(tmp_path), ["LIVE"], False, "ours").write()
+    (tmp_path / "PTU/user.cfg").write_bytes(
+        b"\xef\xbb\xbfServer.Game.Telemetry.Enabled = 1\r\nserver.game.telemetry.passphrase = other\r\n"
+    )
+    (tmp_path / "EPTU/user.cfg").write_bytes(b"server.game.telemetry.passphrase = ours\n")
+
+    assert set_up_in(str(tmp_path), "ours") == ["LIVE"]
+    assert set_up_in(str(tmp_path), "other") == ["PTU"]
+    assert set_up_in(str(tmp_path), "") == [] and set_up_in("", "ours") == []

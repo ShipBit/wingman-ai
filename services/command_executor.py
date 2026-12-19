@@ -20,6 +20,13 @@ from services.printr import Printr
 printr = Printr()
 
 
+INPUT_FALLBACK = frozenset({"NOT_ALLOWED", "DISCONNECTED", "UNKNOWN_ACTION", "UNAVAILABLE", "UNAUTHENTICATED"})
+"""Results of a Star Citizen action after which the key or mouse input of the same step runs instead: the game could
+not be asked at all (game actions off, no connection, the passphrase refused, gone in a patch). Not after the game said no
+on purpose (too fast, a menu, on foot, the player must start it) or did not answer in time (it may have acted): a
+key or click would then act twice or do something else, like open the inventory on foot."""
+
+
 def _command_has_effective_actions(command: CommandConfig) -> bool:
     """True if the command has at least one action the LLM can meaningfully trigger."""
     if command.is_system_command:
@@ -369,12 +376,25 @@ class CommandExecutor:
             return any(token.startswith("num ") for token in tokens)
 
         for action in command.actions:
+            use_inputs = True
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
                 result = await ScTelemetryService().trigger(action.sc_action.action_name, action.sc_action.hold_ms)
-                if result != "OK":
+                if result == "OK":
+                    # A key or mouse input in the same step is the fallback for when the game cannot be asked;
+                    # it would act twice.
+                    use_inputs = False
+                elif (action.keyboard or action.mouse) and result in INPUT_FALLBACK:
+                    printr.print(
+                        f"Command '{command.name}': {action.sc_action.action_name} not sent through the game ({result}), "
+                        "using its fallback input instead.",
+                        server_only=True,
+                    )
+                else:
                     raise ActionRejected(f"Star Citizen refused {action.sc_action.action_name}: {result}", result)
-            if action.keyboard and _plays_by_strokes(action.keyboard):
+            if not use_inputs:
+                pass
+            elif action.keyboard and _plays_by_strokes(action.keyboard):
                 _play_strokes(action.keyboard)
             elif action.keyboard:
                 if action.keyboard.hotkey_codes and not contains_numpad_key(
@@ -422,7 +442,7 @@ class CommandExecutor:
                             action.keyboard.release,
                         )
 
-            if action.mouse:
+            if action.mouse and use_inputs:
                 # On Linux the mouse library needs root: it raises
                 # ImportError on first use. A setup problem, told to the
                 # user outside the except so it is not reported as a bug.

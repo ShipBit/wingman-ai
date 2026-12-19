@@ -36,6 +36,7 @@ REASONS = {
     "INVALID_HOLD": "the hold time is not valid",
     "DISCONNECTED": "the game is not connected",
     "PLAYER_REQUIRED": "only the player can start it",
+    "NOT_ALLOWED": "game actions are switched off in Wingman's Star Citizen settings",
     "UNAUTHENTICATED": "the game refused the telemetry passphrase",
     "UNAVAILABLE": "the game did not answer",
     "DEADLINE_EXCEEDED": "the game did not answer in time",

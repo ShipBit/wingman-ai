@@ -187,7 +187,8 @@ class TelemetryReader:
         if hold_ms and not action.holdable:
             return "HOLD_NOT_ALLOWED"
         request = message_class("TriggerGameActionRequest")(action_name=name)
-        if hold_ms is not None:
+        if hold_ms:
+            # 0 is no hold, a plain press: older editors stored it, the game must not get it as one.
             request.hold_ms = hold_ms
         try:
             call = channel.unary_unary(

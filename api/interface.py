@@ -821,7 +821,9 @@ class StarCitizenActionInfo(BaseModel):
 
 class CommandActionConfig(BaseModel):
     sc_action: Optional[StarCitizenAction] = None
-    """A documented Star Citizen action selected by the player."""
+    """A Star Citizen action the game does through its telemetry API, selected by the player. With `keyboard` in
+    the same step (or `mouse`), that input is the fallback: used only when the game cannot be asked (game actions
+    off, no connection, the action gone in a patch), never as well. Steps one after another combine both."""
 
     keyboard: Optional[CommandKeyboardConfig] = None
     """The keyboard configuration for this action. Optional."""
@@ -1891,6 +1893,46 @@ class ScTelemetrySettings(BaseModel):
     enabled: bool
     port: int = Field(ge=1, le=65535)
     confirmation_seconds: int = Field(ge=5, le=60)
+    actions: bool
+    """Let the player's own commands trigger the game's actions (lights, scanner, ...)
+    through the telemetry API: writes `server.game.telemetry.trigger.actions.enabled`
+    into the game's user.cfg. Every action still needs the player's own order or yes."""
+
+
+class ScTelemetryLiveField(BaseModel):
+    """One value of the live telemetry view, named and formatted by CIG's field catalog."""
+
+    id: str
+    label: str
+    value: str
+    level: Optional[str] = None
+    """warning, danger or critical when the catalog's default threshold trips."""
+    number: Optional[float] = None
+    """The value in the units shown, for dials and tapes; None for words."""
+    ratio: Optional[float] = None
+    """0 to 1 for a ratio or a gauge (current of max), for bars."""
+
+
+class ScTelemetryLiveGroup(BaseModel):
+    """Flight, ship, quantum, power, warnings, flight_settings, weapons, pilot, situation or environment."""
+
+    id: str
+    fields: list[ScTelemetryLiveField]
+
+
+class ScTelemetryLive(BaseModel):
+    """What the game sends right now, for the live telemetry view."""
+
+    live: bool
+    """Frames are coming; the groups are empty otherwise."""
+    vehicle: Optional[str] = None
+    frames: int
+    """Frames read since Core started: when it grows, new data came."""
+    age_seconds: Optional[float] = None
+    """Seconds since the last frame; None before the first."""
+    groups: list[ScTelemetryLiveGroup]
+    frame: Optional[dict] = None
+    """The raw frame as the game sent it, only when asked for (raw=true)."""
 
 
 class ScTelemetryStatus(BaseModel):
@@ -1904,6 +1946,9 @@ class ScTelemetryStatus(BaseModel):
     """The ship the pilot sits in, while live."""
     detail: Optional[str] = None
     """Why the stream is incompatible or unavailable, for a bug report."""
+    set_up_in: list[str]
+    """The game versions whose user.cfg already switches telemetry on with Wingman's passphrase: the settings
+    need not ask for a passphrase or offer to set it up there."""
 
 
 class SettingsConfig(BaseModel):

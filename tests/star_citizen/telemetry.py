@@ -65,6 +65,8 @@ class FakeGame:
         self._closed = False
         self.calls = 0
         self.triggered = []
+        self.holds = []
+        """Per trigger, the hold the game was asked for; None when the request had none."""
         self.probes = 0
         self.probe_error = None
         self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
@@ -121,7 +123,9 @@ class FakeGame:
     def _trigger(self, request, context):
         from services.sc_telemetry.schema import message_class
         self._authorize(context)
-        self.triggered.append(message_class("TriggerGameActionRequest").FromString(request).action_name)
+        triggered = message_class("TriggerGameActionRequest").FromString(request)
+        self.triggered.append(triggered.action_name)
+        self.holds.append(triggered.hold_ms if triggered.HasField("hold_ms") else None)
         return message_class("TriggerGameActionResponse")(status=4).SerializeToString()
 
     def _stream(self, request, context):

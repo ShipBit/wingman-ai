@@ -32,6 +32,7 @@ from services.sc_telemetry import windows_env
 from services.sc_telemetry.events import TelemetryEvent
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.health import GameLogCheck
+from services.sc_telemetry.setup import set_up_in
 from services.star_citizen.game_folder import ENVIRONMENTS
 
 FRAME_STALE_S = 3.0
@@ -119,6 +120,8 @@ class ScTelemetryService:
         self._updates = None
         self._reader = None
         self._connection = (None, "")
+        self.actions_allowed = False
+        """Game actions only after the player allowed them in the settings (apply_settings)."""
         self._generation = 0
         """Raised on every start and stop. Callbacks of an older reader thread are dropped."""
         self._history = deque(maxlen=300)
@@ -154,8 +157,10 @@ class ScTelemetryService:
     def running(self) -> bool:
         return self._reader is not None
 
-    async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "", update_data: bool = False) -> None:
-        """Reconnect only when the game endpoint or credentials change."""
+    async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "", update_data: bool = False, actions: bool = False) -> None:
+        """Reconnect only when the game endpoint or credentials change. `actions`: whether the player allowed game
+        actions through the telemetry API (settings.sc_telemetry.actions, consent on record)."""
+        self.actions_allowed = actions
         async with self._switching:
             self._game_path = game_path
             await asyncio.to_thread(self._clean_legacy_variable)
@@ -371,6 +376,8 @@ class ScTelemetryService:
     async def trigger(self, name: str, hold_ms: int | None = None) -> str:
         from services.action_origin import player_initiated
 
+        if not self.actions_allowed:
+            return "NOT_ALLOWED"
         if not player_initiated():
             return "PLAYER_REQUIRED"
         reader = self._reader
@@ -434,6 +441,7 @@ class ScTelemetryService:
             detail=self._unavailable or self._detail or (
                 f"{self.schema['sdk_release']} ({self.schema['source']})" if self.answering else None
             ),
+            set_up_in=set_up_in(self._game_path, self._connection[1]) if self.running else [],
         )
 
     def _current_state(self) -> ScTelemetryState:

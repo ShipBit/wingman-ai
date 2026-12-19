@@ -235,7 +235,11 @@ star_citizen:
 sc_gamelog:
   enabled: true
 # Enable Game Telemetry in Star Citizen. Use the same loopback port here.
+# Off until the player agrees in the client that game data may go to their
+# cloud models and speech services.
 sc_telemetry:
-  enabled: true
+  enabled: false
   port: 2942
   confirmation_seconds: 15
+  # Game actions through the telemetry API, always only on the player's own order.
+  actions: false

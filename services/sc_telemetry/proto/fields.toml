@@ -1,0 +1,1501 @@
+# fields.toml — the sole field registry for StarDeck, the Star Citizen Stream Deck plugin.
+#
+# Every value the plugin can display or mirror is one `[[field]]` entry here. `build.rs` in
+# `crates/sc-field-catalog` codegens this into a `&'static [FieldDef]`. Nothing else in the
+# repository may declare a telemetry field, a display rule, or a field->action binding.
+#
+# Rules this file obeys:
+#
+#   * `id` is REQUIRED and stable. It is never derived from `path`. Toggle bindings cite the id,
+#     never a proto path, so renaming a path is a one-place edit.
+#   * EXACTLY ONE of `path` or `extract` per entry. `path` is a plain `a.b.c` accessor rooted at
+#     `TelemetryStreamResponse`; `extract` names a hand-written extractor for anything a plain
+#     accessor cannot reach (repeated fields, aggregates, context resolution). There is no path
+#     DSL and there will not be one.
+#   * `access` is `Toggle` only for a field that a game action mirrors — not merely because an
+#     action exists. Every other field is `ReadOnly`, which is a first-class state:
+#     ReadOnly fields are available to gauge and annunciator keys and are filtered out of the
+#     state-toggle picker by the Property Inspector.
+#   * `label` must fit a 72 px key: 8 characters maximum. `long_label` carries the full name.
+#   * Formatting rules are transcribed from TelemetryViewer, which is their origin. Each is cited
+#     to its source line. Do not "improve" one without changing the viewer too.
+#
+# Formatter evaluation order:
+#   sentinel -> transform -> deadband -> summarize -> precision -> unit
+#
+# `kind` is a closed set: Scalar | Ratio01 | Gauge | Enum | Bool | Count.
+# Three value shapes share `kind = "Enum"` because the set admits no narrower member; codegen
+# recovers the real shape from the resolved path type:
+#   - proto enums (gear, crew_role, annunciators, ...)
+#   - proto strings (veh_name, veh_class, ...) — symbolic text, no precision
+#   - `Availability { enabled, active }` tri-states (the 12 IFCS settings) — these render as
+#     three states: enabled=false is "not installed" and swallows presses, else off/on.
+# Unknown enum ordinals render as the unknown state, NEVER as the zero member's meaning.
+#
+# `zero_sentinel` exists because proto3 cannot distinguish "absent" from "zero". It is set
+# on every field where a zero/empty value means "we do not know", not "the value is zero".
+#
+# `summarize` takes either a table `{ threshold, divisor, suffix, precision }` (at or above the
+# threshold, divide and append the suffix) or one of two named rules, which print their own unit:
+#   - "duration": seconds, rounded up, negative as zero, as `m:ss`, or `h:mm:ss` from an hour.
+#   - "distance": metres, negative as zero, in the in-game HUD's units: `n m` below 1 km, then
+#     `n.n km`, `n.nn Mm`, `n.nn Gm`, the unit picked on the unrounded value; JavaScript `toFixed`
+#     rounding (an exact tie rounds up). A key drops the space: `12.35Gm`.
+#
+# Text rules, for values that read better as words:
+#   - `words = { on = "...", off = "..." }` replaces a Bool's ON/OFF; on an Enum the keys are
+#     its proto state names (`words = { UNSPECIFIED = "SMP" }`).
+#   - `levels = ["...", ...]` renders a Count or Scalar as the word at its integer index,
+#     clamped to the list. Text only: gauges, ranges and thresholds still read the number.
+#   - `short = { WORD = "..." }` is a rendered word's form on a key (Surface::Key) only; titles and
+#     the touch strip keep the full word. Any word from `words` or `levels` wider than 8
+#     characters must have one, and no short form may exceed 8.
+#
+# `low` and `high` are a gauge's default thresholds, in the units shown (after `transform`):
+# `{ warning, danger, critical }`, each optional. `low` trips at or below, `high` at or above.
+# A key's own thresholds replace them.
+#
+# Deliberately NOT in this catalog:
+#   - `EventsFrame` — consumed only by StarDeck's profile switching; no key type renders it.
+#   - `WeaponsFrame.preset_index` and `.settings.fallback_convergence_distance` — out of scope for v1.
+
+# =============================================================================
+# vehicle.state.flight.instruments — flight instruments
+# Formatting origin: widgets/altitude-tape.ts, modules/flight-instruments.ts,
+#                    modules/fuel-pips.ts, modules/vehicle-boost.ts, modules/g-meter-hybrid.ts
+# =============================================================================
+
+# Unset in space; older builds sent FLT_MAX, which the SPACE_ALT sentinel still catches.
+# altitude-tape.ts:7,29,115-121 — SPACE_ALT = 1_000_000; in-space or non-finite renders "—",
+# >= 10000 renders (v/1000).toFixed(1)+"k", else toFixed(0).
+[[field]]
+id         = "alt"
+path       = "vehicle.state.flight.instruments.altitude"
+label      = "ALT"
+long_label = "Altitude"
+unit       = "m"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+sentinel   = { abs_ge = 1_000_000, also_non_finite = true, render = "—" }
+summarize  = { threshold = 10_000, divisor = 1000, suffix = "k", precision = 1 }
+compact    = { precision = 0, summarize_precision = 0 }   # 72px key: "170k", not "170.0k"
+
+# altitude-tape.ts:160-162 — same space sentinel, then toFixed(1). No summarize.
+[[field]]
+id         = "radar_alt"
+path       = "vehicle.state.flight.instruments.radar_altitude"
+label      = "R-ALT"
+long_label = "Radar Altitude"
+unit       = "m"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+sentinel   = { abs_ge = 1_000_000, also_non_finite = true, render = "—" }
+compact    = { precision = 0 }
+
+# altitude-tape.ts:163 — non-finite renders "—"; |v| < 0.05 snaps to 0; then toFixed(1).
+# Note there is NO magnitude sentinel here, only the non-finite one.
+[[field]]
+id         = "vsi"
+path       = "vehicle.state.flight.instruments.vertical_speed_indicator"
+label      = "VSI"
+long_label = "Vertical Speed"
+unit       = "m/s"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+deadband   = 0.05
+sentinel   = { also_non_finite = true, render = "—" }
+
+# flight-instruments.ts:38. The proto carries m/s; Star Citizen's own HUD reads km/h, and a deck
+# that disagrees with the cockpit by a factor of 3.6 reads as broken (775 km/h in game showed 216).
+[[field]]
+id         = "speed"
+path       = "vehicle.state.flight.instruments.speed"
+label      = "SPEED"
+long_label = "Speed"
+unit       = "km/h"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+transform  = { multiply = 3.6 }
+# StarDeck, not the viewer: quantum travel reads in the hundreds of millions of km/h, which
+# fills a key digit by digit. "1.25M" instead; 216 still reads "216".
+compact    = { style = "SiSuffix" }
+
+# flight-instruments.ts:39
+[[field]]
+id         = "atmo_density"
+path       = "vehicle.state.flight.instruments.atmospheric_density"
+label      = "ATMO"
+long_label = "Atmospheric Density"
+unit       = "kg/m³"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 3
+
+# widgets/heading-indicator.ts:136 — toFixed(1) + "°"
+[[field]]
+id         = "heading"
+path       = "vehicle.state.flight.instruments.heading"
+label      = "HDG"
+long_label = "Heading"
+unit       = "°"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+compact    = { precision = 0 }
+
+# fuel-pips.ts:48 — (clamp01(v) * 100).toFixed(0). Viewer zones (fuel-pips.ts:20-24):
+# > 0.5 nominal, > 0.2 caution, else warning — candidate warn/crit once direction is defined.
+[[field]]
+id         = "h2_fuel"
+path       = "vehicle.state.flight.instruments.hydrogen_fuel"
+label      = "H2 FUEL"
+long_label = "Hydrogen Fuel"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+low        = { warning = 50, danger = 20 }
+
+# fuel-pips.ts:48 — same rule as hydrogen.
+[[field]]
+id         = "qt_fuel"
+path       = "vehicle.state.flight.instruments.quantum_fuel"
+label      = "Q FUEL"
+long_label = "Quantum Fuel"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+low        = { warning = 50, danger = 20 }
+
+# vehicle-boost.ts:47 -> widgets/seg-gauge.ts:70 — raw 0..1 at toFixed(2), NOT a percentage.
+# The viewer is internally inconsistent here (fuel is scaled, boost is not); transcribed as-is.
+[[field]]
+id         = "boost_reserves"
+path       = "vehicle.state.flight.instruments.boost.reserves"
+label      = "BOOST"
+long_label = "Boost Reserves"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+# vehicle-boost.ts:46 -> widgets/seg-gauge.ts:70
+[[field]]
+id         = "boost_output"
+path       = "vehicle.state.flight.instruments.boost.output"
+label      = "BST OUT"
+long_label = "Boost Output"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+# vehicle-boost.ts:50-56 — "ENGAGED" or "OFF".
+[[field]]
+id         = "boost_engaged"
+path       = "vehicle.state.flight.instruments.boost.engaged"
+label      = "BST ON"
+long_label = "Boost Engaged"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "ENGAGED", off = "OFF" }
+
+# vehicle-boost.ts:59-65 — "CRITICAL" or "NO".
+[[field]]
+id         = "boost_critical"
+path       = "vehicle.state.flight.instruments.boost.critical"
+label      = "BST CRIT"
+long_label = "Boost Reserves Critical"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "CRITICAL", off = "NO" }
+
+# g-meter-hybrid.ts:170 — toFixed(1)
+[[field]]
+id         = "g_current"
+path       = "vehicle.state.flight.instruments.g_meter.current"
+label      = "G"
+long_label = "G-Force"
+unit       = "G"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+# g-meter-hybrid.ts:100 — rendered as "PEAK n.n"
+[[field]]
+id         = "g_max"
+path       = "vehicle.state.flight.instruments.g_meter.max"
+label      = "G MAX"
+long_label = "Peak G-Force"
+unit       = "G"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+# =============================================================================
+# vehicle.state.flight.state — mechanical flight state
+# Deployment enums have FIVE states including UNSPECIFIED. UNSPECIFIED renders as
+# "unknown" (same art as "not installed") and swallows presses — never as RETRACTED.
+# =============================================================================
+
+# modules/vehicle-info-mfd.ts:149-150 — "LND" or "AIR".
+[[field]]
+id         = "is_landed"
+path       = "vehicle.state.flight.state.is_landed"
+label      = "LANDED"
+long_label = "Landed"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "LND", off = "AIR" }
+
+[[field]]
+id         = "gear"
+path       = "vehicle.state.flight.state.gear"
+label      = "GEAR"
+long_label = "Landing Gear"
+kind       = "Enum"
+access     = { Toggle = "v_toggle_landing_system" }
+
+[[field]]
+id         = "vtol"
+path       = "vehicle.state.flight.state.vtol"
+label      = "VTOL"
+long_label = "VTOL Thrusters"
+kind       = "Enum"
+access     = { Toggle = "v_vtol_toggle" }
+
+[[field]]
+id         = "transformation"
+path       = "vehicle.state.flight.state.transformation"
+label      = "XFORM"
+long_label = "Transformation"
+kind       = "Enum"
+access     = { Cycle = { forward = "v_transform_deploy", back = "v_transform_retract" } }
+
+# =============================================================================
+# vehicle.state.flight.settings — Availability tri-states
+# `ifcs_prox_assist_landing` is the only ReadOnly one.
+# =============================================================================
+
+# INVERTED: the action toggles vector DEcoupling, so firing it makes ifcs_coupled inactive.
+# `invert` is an explicit flag, never implied by the name.
+[[field]]
+id         = "ifcs_coupled"
+path       = "vehicle.state.flight.settings.ifcs_coupled"
+label      = "DECOUPLE"
+long_label = "Decoupled Flight Mode"
+kind       = "Enum"
+access     = { Toggle = { action = "v_ifcs_vector_decoupling_toggle", invert = true } }
+
+[[field]]
+id         = "ifcs_esp"
+path       = "vehicle.state.flight.settings.ifcs_esp"
+label      = "ESP"
+long_label = "Enhanced Stick Precision"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_toggle_esp" }
+
+[[field]]
+id         = "ifcs_gravity_comp"
+path       = "vehicle.state.flight.settings.ifcs_gravity_compensation"
+label      = "GRAVCOMP"
+long_label = "Gravity Compensation"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_gravity_compensation_toggle" }
+
+[[field]]
+id         = "ifcs_g_safe"
+path       = "vehicle.state.flight.settings.ifcs_g_safe"
+label      = "G-SAFE"
+long_label = "G-Safe"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_toggle_gforce_safety" }
+
+[[field]]
+id         = "ifcs_cruise"
+path       = "vehicle.state.flight.settings.ifcs_cruise_mode"
+label      = "CRUISE"
+long_label = "Cruise Control"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_throttle_swap_mode" }
+
+[[field]]
+id         = "ifcs_speed_limiter"
+path       = "vehicle.state.flight.settings.ifcs_speed_limiter"
+label      = "SPD LIM"
+long_label = "Speed Limiter"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_speed_limiter_toggle" }
+
+[[field]]
+id         = "ifcs_prox_assist"
+path       = "vehicle.state.flight.settings.ifcs_proximity_assist"
+label      = "PROX"
+long_label = "Proximity Assist"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_proximity_assist_toggle" }
+
+[[field]]
+id         = "ifcs_prox_assist_landing"
+path       = "vehicle.state.flight.settings.ifcs_proximity_assist_landing"
+label      = "PROX LND"
+long_label = "Proximity Assist (Landing)"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ifcs_stability"
+path       = "vehicle.state.flight.settings.ifcs_stability"
+label      = "STAB"
+long_label = "Stability Assist"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_stability_toggle" }
+
+[[field]]
+id         = "ifcs_core"
+path       = "vehicle.state.flight.settings.ifcs_core"
+label      = "CORE"
+long_label = "IFCS Core"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_core_toggle" }
+
+[[field]]
+id         = "ifcs_wind_comp"
+path       = "vehicle.state.flight.settings.ifcs_wind_compensation"
+label      = "WINDCOMP"
+long_label = "Wind Compensation"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_wind_compensation_toggle" }
+
+[[field]]
+id         = "ifcs_command_behaviour"
+path       = "vehicle.state.flight.settings.ifcs_command_behaviour"
+label      = "SURFACES"
+long_label = "Command Behaviour"
+kind       = "Enum"
+access     = { Toggle = "v_ifcs_command_toggle" }
+
+# =============================================================================
+# vehicle.state.flight.settings — 7 plain bools
+# All ReadOnly: four have no action; advanced_hud_enabled_scm/_nav
+# are ReadOnly gauges because `v_flight_advanced_hud_toggle` is deliberately unmirrored (one
+# action, two fields, master mode not exposed); flight_light_amplification is ReadOnly
+# here because its action is served by the derived `light_amp` entry below.
+# =============================================================================
+
+[[field]]
+id         = "ifcs_spacebrake_boost"
+path       = "vehicle.state.flight.settings.ifcs_spacebreak_enables_boost"
+label      = "BRK BST"
+long_label = "Spacebrake Engages Boost"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "hud_adv_scm"
+path       = "vehicle.state.flight.settings.advanced_hud_enabled_scm"
+label      = "HUD SCM"
+long_label = "Advanced HUD (SCM)"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "hud_adv_nav"
+path       = "vehicle.state.flight.settings.advanced_hud_enabled_nav"
+label      = "HUD NAV"
+long_label = "Advanced HUD (NAV)"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "hud_labels"
+path       = "vehicle.state.flight.settings.advanced_hud_labels"
+label      = "HUD LBL"
+long_label = "Advanced HUD Labels"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "course_prediction"
+path       = "vehicle.state.flight.settings.course_prediction"
+label      = "CRS PRED"
+long_label = "Course Prediction"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ifcs_g_safe_boost_off"
+path       = "vehicle.state.flight.settings.ifcs_g_safe_disabled_by_boost"
+label      = "GSF BST"
+long_label = "G-Safe Disabled By Boost"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# First candidate of the derived `light_amp` entry; ReadOnly in its own right.
+[[field]]
+id         = "flight_light_amp"
+path       = "vehicle.state.flight.settings.flight_light_amplification"
+label      = "FLT LAMP"
+long_label = "Cockpit Light Amplification"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# =============================================================================
+# vehicle.state — hull, shields, master mode (proto fields 10–12)
+# Not in the viewer. Ratios are shown as percentages, like the fuel.
+# =============================================================================
+
+[[field]]
+id         = "hull"
+path       = "vehicle.state.health"
+label      = "HULL"
+long_label = "Hull Health"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+[[field]]
+id         = "shields"
+path       = "vehicle.state.shields.level"
+label      = "SHIELDS"
+long_label = "Shield Level"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+# `shields.faces[]` is repeated, in Front, Back, Left, Right order, with 1, 2 or 4 entries by
+# shield layout. Each face is its own extractor; a face the ship does not have reads as no data.
+[[field]]
+id         = "shield_front"
+extract    = "ShieldFace(FRONT)"
+label      = "SHLD F"
+long_label = "Front Shield"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+[[field]]
+id         = "shield_back"
+extract    = "ShieldFace(BACK)"
+label      = "SHLD B"
+long_label = "Back Shield"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+[[field]]
+id         = "shield_left"
+extract    = "ShieldFace(LEFT)"
+label      = "SHLD L"
+long_label = "Left Shield"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+[[field]]
+id         = "shield_right"
+extract    = "ShieldFace(RIGHT)"
+label      = "SHLD R"
+long_label = "Right Shield"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+# SC sends SMP mode as UNSPECIFIED in a present section; a ship without master modes sends no
+# section, which reads as no data. Keys use the short names of vehicle-quantum.ts:67-72
+# (MODE_SHORT); vehicle-shields.ts:21-26 (MODE_LABELS) has the full ones.
+[[field]]
+id         = "master_mode"
+path       = "vehicle.state.master_mode.mode"
+label      = "MODE"
+long_label = "Master Mode"
+kind       = "Enum"
+access     = "ReadOnly"
+words      = { UNSPECIFIED = "SMP" }
+short      = { NAVIGATION = "NAV" }
+
+# modules/vehicle-shields.ts:77-80 — "READY" or "SPOOLING".
+[[field]]
+id         = "master_spooled"
+path       = "vehicle.state.master_mode.spooled"
+label      = "SPOOLED"
+long_label = "Master Mode Spooled"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "READY", off = "SPOOLING" }
+
+# =============================================================================
+# vehicle.state.quantum_travel — present when the vehicle has a quantum drive
+# =============================================================================
+
+[[field]]
+id            = "qt_state"
+path          = "vehicle.state.quantum_travel.state"
+label         = "QT"
+long_label    = "Quantum Travel"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id         = "qt_spool"
+path       = "vehicle.state.quantum_travel.spool_ratio"
+label      = "QT SPOOL"
+long_label = "Quantum Spool"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+[[field]]
+id         = "qt_calib"
+path       = "vehicle.state.quantum_travel.calibration_ratio"
+label      = "QT CAL"
+long_label = "Quantum Calibration"
+unit       = "%"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+
+# Set only while aligning or travelling to a named location.
+[[field]]
+id            = "qt_dest"
+path          = "vehicle.state.quantum_travel.destination.display_name"
+label         = "QT DEST"
+long_label    = "Quantum Destination"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# Set only while travelling; both clear early if the travel ends early.
+# modules/vehicle-quantum.ts:42-49 formatEta — "0:42", "1:02:05"; absent "---" (:207).
+[[field]]
+id         = "qt_eta"
+path       = "vehicle.state.quantum_travel.eta_seconds"
+label      = "QT ETA"
+long_label = "Quantum Arrival In"
+unit       = "s"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+summarize  = "duration"
+
+# modules/vehicle-quantum.ts:51-58 formatDistance — km, then Mm and Gm like the HUD (:208-209).
+[[field]]
+id         = "qt_dist"
+path       = "vehicle.state.quantum_travel.remaining_distance_m"
+label      = "QT DIST"
+long_label = "Quantum Distance Left"
+unit       = "m"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+summarize  = "distance"
+
+# =============================================================================
+# vehicle.state.power — 9 system-group bools
+# Only shields, engines and weapons have actions. The other six are ReadOnly.
+# =============================================================================
+
+[[field]]
+id         = "pwr_plants"
+path       = "vehicle.state.power.powerplants"
+label      = "PWRPLNT"
+long_label = "Powerplants"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# NAME MISMATCH IS INTENTIONAL: the action says "thrusters", the proto field says "engines".
+[[field]]
+id         = "pwr_engines"
+path       = "vehicle.state.power.engines"
+label      = "ENG"
+long_label = "Engines"
+kind       = "Bool"
+access     = { Toggle = "v_power_toggle_thrusters" }
+
+[[field]]
+id         = "pwr_weapons"
+path       = "vehicle.state.power.weapons"
+label      = "WPN"
+long_label = "Weapons Power"
+kind       = "Bool"
+access     = { Toggle = "v_power_toggle_weapons" }
+
+[[field]]
+id         = "pwr_coolers"
+path       = "vehicle.state.power.coolers"
+label      = "COOLERS"
+long_label = "Coolers"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "pwr_life_support"
+path       = "vehicle.state.power.life_support"
+label      = "LIFE SUP"
+long_label = "Life Support"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "pwr_gravity_gen"
+path       = "vehicle.state.power.gravity_generators"
+label      = "GRAVGEN"
+long_label = "Gravity Generators"
+kind       = "Bool"
+access     = "ReadOnly"
+
+[[field]]
+id         = "pwr_sensors"
+path       = "vehicle.state.power.sensors"
+label      = "SENSORS"
+long_label = "Sensors"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# `shield_generators` is authoritative for shield power display; `shield_emitters` is a separate
+# field with no action of its own.
+[[field]]
+id         = "pwr_shields"
+path       = "vehicle.state.power.shield_generators"
+label      = "SHLD"
+long_label = "Shield Generators"
+kind       = "Bool"
+access     = { Toggle = "v_power_toggle_shields" }
+
+[[field]]
+id         = "pwr_shield_emitters"
+path       = "vehicle.state.power.shield_emitters"
+label      = "SHLD EMT"
+long_label = "Shield Emitters"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# =============================================================================
+# vehicle.state — identity, lights, doors
+# =============================================================================
+
+[[field]]
+id            = "veh_name"
+path          = "vehicle.state.name"
+label         = "SHIP"
+long_label    = "Vehicle Name"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id            = "veh_class"
+path          = "vehicle.state.class_name"
+label         = "CLASS"
+long_label    = "Vehicle Class"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id            = "veh_manufacturer"
+path          = "vehicle.state.manufacturer"
+label         = "MFR"
+long_label    = "Manufacturer"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id            = "veh_type"
+path          = "vehicle.state.type"
+label         = "TYPE"
+long_label    = "Vehicle Type"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id         = "lights"
+path       = "vehicle.state.lights_enabled"
+label      = "LIGHTS"
+long_label = "Exterior Lights"
+kind       = "Bool"
+access     = { Toggle = "v_lights" }
+
+# Three states: DOOR_OPEN_STATE_UNSPECIFIED is the third.
+[[field]]
+id         = "doors_open"
+path       = "vehicle.state.doors.open_state"
+label      = "DOORS"
+long_label = "Doors"
+kind       = "Enum"
+access     = { Toggle = "v_toggle_all_doors" }
+
+# Three states: DOOR_LOCK_STATE_UNSPECIFIED is the third.
+[[field]]
+id         = "doors_lock"
+path       = "vehicle.state.doors.lock_state"
+label      = "DOORLCK"
+long_label = "Door Locks"
+kind       = "Enum"
+access     = { Toggle = "v_toggle_all_doorlocks" }
+
+# =============================================================================
+# vehicle.state.annunciators — the ten warning-panel systems
+# Six states each. State mapping mirrors widgets/annunciator.ts:22-40:
+#   nominal -> nominal, minor_on -> caution, minor_flashing -> flash-minor,
+#   major_on -> warning, major_flashing -> flash-major, off/unspecified -> off.
+# Flashing phase is generated locally on the shared 75 ms tick; the stream carries state
+# only. All ReadOnly — an annunciator is a readout, never a control.
+# =============================================================================
+
+[[field]]
+id         = "ann_pwr"
+path       = "vehicle.state.annunciators.pwr"
+label      = "PWR"
+long_label = "Power Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_wpn"
+path       = "vehicle.state.annunciators.wpn"
+label      = "WPN"
+long_label = "Weapons Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_thr"
+path       = "vehicle.state.annunciators.thr"
+label      = "THR"
+long_label = "Thrusters Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_shld"
+path       = "vehicle.state.annunciators.shld"
+label      = "SHLD"
+long_label = "Shields Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_cool"
+path       = "vehicle.state.annunciators.cool"
+label      = "COOL"
+long_label = "Cooling Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_qdrv"
+path       = "vehicle.state.annunciators.qdrv"
+label      = "QDRV"
+long_label = "Quantum Drive Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_radr"
+path       = "vehicle.state.annunciators.radr"
+label      = "RADR"
+long_label = "Radar Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_prox"
+path       = "vehicle.state.annunciators.prox"
+label      = "PROX"
+long_label = "Proximity Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_hit"
+path       = "vehicle.state.annunciators.hit"
+label      = "HIT"
+long_label = "Hit Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+[[field]]
+id         = "ann_misl"
+path       = "vehicle.state.annunciators.misl"
+label      = "MISL"
+long_label = "Missile Annunciator"
+kind       = "Enum"
+access     = "ReadOnly"
+
+# =============================================================================
+# actor.vitals — player vital signs
+# The five Gauge-typed vitals resolve to the whole `Gauge { current, max }` message so a key can
+# draw a bar as well as a number. modules/actor-vitals.ts:263 formats current.toFixed(1) + unit.
+# =============================================================================
+
+[[field]]
+id         = "health"
+path       = "actor.vitals.health"
+label      = "HEALTH"
+long_label = "Health"
+kind       = "Gauge"
+access     = "ReadOnly"
+precision  = 1
+low        = { warning = 50, danger = 25, critical = 10 }
+
+[[field]]
+# StarDeck, not the viewer: the game sends blood oxygen as 0..1, which read "1.0" at full.
+# Shown as a percentage instead. The bar still fills from current / max, so it is unchanged.
+id         = "oxygen"
+path       = "actor.vitals.oxygen"
+label      = "OXYGEN"
+long_label = "Blood Oxygen"
+unit       = "%"
+kind       = "Gauge"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 100 }
+low        = { warning = 50, danger = 25, critical = 10 }
+
+[[field]]
+id         = "hunger"
+path       = "actor.vitals.hunger"
+label      = "HUNGER"
+long_label = "Hunger"
+kind       = "Gauge"
+access     = "ReadOnly"
+precision  = 1
+
+[[field]]
+id         = "thirst"
+path       = "actor.vitals.thirst"
+label      = "THIRST"
+long_label = "Thirst"
+kind       = "Gauge"
+access     = "ReadOnly"
+precision  = 1
+
+# actor-vitals.ts:30 — the viewer's unit for body temperature is a bare "°", not "°C"
+# (contrast ext_temp below, which the viewer renders with "°C"). Transcribed as the viewer has it.
+[[field]]
+id         = "body_temp"
+path       = "actor.vitals.body_temperature"
+label      = "BODYTMP"
+long_label = "Body Temperature"
+unit       = "°"
+kind       = "Gauge"
+access     = "ReadOnly"
+precision  = 1
+low        = { warning = 35.5, danger = 35, critical = 34 }
+high       = { warning = 38, danger = 39, critical = 40 }
+
+# actor-vitals.ts:300 — toFixed(0) + " BPM"
+[[field]]
+id         = "heart_rate"
+path       = "actor.vitals.heart_rate"
+label      = "HR"
+long_label = "Heart Rate"
+unit       = "BPM"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+
+# modules/environment.ts:73 — toFixed(2) + " G"
+[[field]]
+id         = "gravity"
+path       = "actor.vitals.gravity"
+label      = "GRAV"
+long_label = "Local Gravity"
+unit       = "G"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 2
+
+# modules/environment.ts:76-77 — the proto carries atmospheres; the viewer displays hectopascals.
+# hpa = pressure * 1013.25, then toFixed(0).
+[[field]]
+id         = "pressure"
+path       = "actor.vitals.pressure"
+label      = "PRESS"
+long_label = "Atmospheric Pressure"
+unit       = "hPa"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+transform  = { multiply = 1013.25 }
+
+# modules/actor-vitals.ts:188 — clamped to 0..3 and mapped to INTOX_LABELS (actor-vitals.ts:88).
+# The proto types this as a plain int32, so it is a Count; gauges still read the number.
+[[field]]
+id         = "intoxication"
+path       = "actor.vitals.intoxication_level"
+label      = "DRUG"
+long_label = "Intoxication Level"
+kind       = "Count"
+access     = "ReadOnly"
+precision  = 0
+levels     = ["SOBER", "MILD", "INTOXICATED", "OVERDOSED"]
+short      = { INTOXICATED = "INTOX", OVERDOSED = "OVERDOSE" }
+
+# =============================================================================
+# actor.state — situation and economy
+# =============================================================================
+
+# modules/actor-status.ts:31-34 — unspecified renders "---", else uppercased with underscores
+# replaced by spaces.
+[[field]]
+id            = "locomotion"
+path          = "actor.state.locomotion"
+label         = "LOCO"
+long_label    = "Locomotion State"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# modules/actor-status.ts:38-39 — unspecified renders "---", else uppercased.
+[[field]]
+id            = "crew_role"
+path          = "actor.state.crew_role"
+label         = "ROLE"
+long_label    = "Crew Role"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id            = "seat_name"
+path          = "actor.state.seat_name"
+label         = "SEAT"
+long_label    = "Seat Name"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# Set only while seated; a key cycles it with `v_operator_mode_cycle_forward` as its press action.
+[[field]]
+id            = "operator_mode"
+path          = "actor.state.operator_mode"
+label         = "OP MODE"
+long_label    = "Operator Mode"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# `location.hierarchy[]` runs outermost to innermost and stops at the first hidden location.
+[[field]]
+id            = "location"
+extract       = "LocationLocal"
+label         = "LOCATION"
+long_label    = "Location"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+[[field]]
+id            = "location_system"
+extract       = "LocationSystem"
+label         = "SYSTEM"
+long_label    = "Star System"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# Not set outside any jurisdiction.
+[[field]]
+id            = "jurisdiction"
+extract       = "LocationJurisdiction"
+label         = "LAW"
+long_label    = "Jurisdiction"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# modules/pilot-law.ts:77-80 — "ARMISTICE" or "OPEN".
+[[field]]
+id         = "armistice_zone"
+path       = "actor.state.location.armistice_zone"
+label      = "ARM ZONE"
+long_label = "Armistice Zone"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "ARMISTICE", off = "OPEN" }
+short      = { ARMISTICE = "ARMSTICE" }
+
+# modules/actor-status.ts:42-44 — a balance of exactly 0 means UNKNOWN, not "0 aUEC", because
+# proto3 cannot distinguish absent from zero. Never render "0 aUEC".
+[[field]]
+id            = "uec"
+path          = "actor.state.uec_balance"
+label         = "UEC"
+long_label    = "UEC Balance"
+unit          = "aUEC"
+kind          = "Count"
+access        = "ReadOnly"
+zero_sentinel = "---"
+compact       = { style = "SiSuffix" }         # 72px key: 1_234_567 -> "1.23M"
+
+# 0 is clean, not missing: no sentinel.
+[[field]]
+id            = "crime_stat"
+path          = "actor.state.crime_stat"
+label         = "CS"
+long_label    = "CrimeStat"
+kind          = "Count"
+access        = "ReadOnly"
+
+[[field]]
+id            = "player_name"
+path          = "actor.state.player_name"
+label         = "PILOT"
+long_label    = "Player Name"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# =============================================================================
+# actor.environment — conditions around the player
+# =============================================================================
+
+# modules/environment.ts:84 — toFixed(1) + " °C". Viewer colour bands: < -20 info, < 40 nominal,
+# else warning — candidate warn/crit, but they are two-sided so the direction must be defined.
+[[field]]
+id         = "ext_temp"
+path       = "actor.environment.external_temperature"
+label      = "EXT TMP"
+long_label = "External Temperature"
+unit       = "°C"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+low        = { warning = -20 }
+high       = { warning = 40 }
+
+# modules/environment.ts:89 — toFixed(3). Viewer bands: < 0.3 nominal, < 0.7 caution, else warning.
+[[field]]
+id         = "ambient_radiation"
+path       = "actor.environment.ambient_radiation_rate"
+label      = "RAD"
+long_label = "Ambient Radiation"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 3
+high       = { warning = 0.3, danger = 0.7, critical = 1.5 }
+
+# modules/environment.ts:98-112 — "BREATHABLE" or "HAZARDOUS".
+[[field]]
+id         = "breathable"
+path       = "actor.environment.breathable_atmosphere"
+label      = "BREATH"
+long_label = "Breathable Atmosphere"
+kind       = "Bool"
+access     = "ReadOnly"
+words      = { on = "BREATHABLE", off = "HAZARDOUS" }
+short      = { BREATHABLE = "AIR OK", HAZARDOUS = "HAZARD" }
+
+# =============================================================================
+# weapons — WeaponsFrame.settings bools
+# Each is a toggle; `wpn_gimbal` is INVERTED because the field reads
+# "locked" while the key shows gimbals free.
+# =============================================================================
+
+[[field]]
+id         = "wpn_gimbal"
+path       = "weapons.settings.gimbals_locked"
+label      = "GIMBAL"
+long_label = "Weapon Gimbals"
+kind       = "Bool"
+access     = { Toggle = { action = "v_weapon_gimbals_state_toggle", invert = true } }
+
+[[field]]
+id         = "wpn_stagger"
+path       = "weapons.settings.staggered_fire"
+label      = "STAGGER"
+long_label = "Staggered Fire"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_staggered_fire_toggle" }
+
+[[field]]
+id         = "wpn_prec_lines"
+path       = "weapons.settings.precision_lines"
+label      = "PREC LN"
+long_label = "Precision Aiming Lines"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_pip_prec_line_toggle" }
+
+[[field]]
+id         = "wpn_single_pip"
+path       = "weapons.settings.use_single_pips"
+label      = "PIP MODE"
+long_label = "Single Pip Mode"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_pip_combination_type_toggle" }
+
+[[field]]
+id         = "wpn_lag_pip"
+path       = "weapons.settings.use_lag_pips"
+label      = "LEAD/LAG"
+long_label = "Lag Pips"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_pip_toggle_lead_lag" }
+
+[[field]]
+id         = "wpn_pip_fade"
+path       = "weapons.settings.use_fading_pips"
+label      = "PIP FADE"
+long_label = "Fading Pips"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_pip_fade_toggle" }
+
+[[field]]
+id         = "wpn_magnified"
+path       = "weapons.settings.magnified_ui"
+label      = "MAGNIFY"
+long_label = "Magnified Weapon UI"
+kind       = "Bool"
+access     = { Toggle = "v_weapon_ui_scale_toggle" }
+
+# =============================================================================
+# weapons — derived entries
+# `WeaponsFrame.weapons[]` and `.countermeasures[]` are repeated fields, which an `a.b.c`
+# accessor cannot address. Rather than invent an indexing/aggregation DSL for a handful of cases,
+# each of these names a hand-written extractor in the catalog crate.
+# Everything else in WeaponsFrame is out of scope for v1.
+# =============================================================================
+
+[[field]]
+id         = "wpn_decoys"
+extract    = "CountermeasureAmount(DECOY)"
+label      = "DECOY"
+long_label = "Decoy Charges"
+kind       = "Count"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id         = "wpn_noise"
+extract    = "CountermeasureAmount(NOISE)"
+label      = "NOISE"
+long_label = "Noise Charges"
+kind       = "Count"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id         = "wpn_ready_count"
+extract    = "ReadyWeaponCount"
+label      = "RDY"
+long_label = "Weapons Ready To Fire"
+kind       = "Count"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id         = "wpn_total_count"
+extract    = "TotalWeaponCount"
+label      = "WPNS"
+long_label = "Weapons Installed"
+kind       = "Count"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id            = "wpn_preset_name"
+extract       = "ActivePresetName"
+label         = "PRESET"
+long_label    = "Active Weapon Preset"
+kind          = "Enum"
+access        = "ReadOnly"
+zero_sentinel = "---"
+
+# =============================================================================
+# Cross-frame derived entries
+# Both exist because the proto has no aggregate or context-resolved field where a key
+# needs one.
+# =============================================================================
+
+# `v_power_toggle` is a real action but VehiclePowerState has no aggregate field. Without a
+# display field a state-toggle on it would be an inert key.
+[[field]]
+id         = "pwr_all"
+extract    = "AllPowerOn"
+label      = "PWR ALL"
+long_label = "All Power Systems"
+kind       = "Bool"
+access     = { Toggle = "v_power_toggle" }
+
+# One action (`seat_general`, applies to the occupied seat) but two frames expose the state
+# depending on which seat that is — so this resolves the first present candidate rather than
+# naming a single path.
+[[field]]
+id         = "light_amp"
+extract    = "FirstPresent(turret.light_amplification, vehicle.state.flight.settings.flight_light_amplification)"
+label      = "LAMP"
+long_label = "Light Amplification"
+kind       = "Bool"
+access     = { Toggle = "v_light_amplification_toggle" }
+
+# =============================================================================
+# force_feedback — 14 scalars
+# ForceFeedbackFrame nests FeedbackAxes -> AxisFeedback, so this is fourteen floats, not two.
+# Each axis component gets its own id; there is no aggregate "angular" or "linear" field.
+# Axis meanings from the proto: angular x=pitch, y=roll, z=yaw; linear x=lateral,
+# y=longitudinal, z=vertical. Formatting: modules/force-feedback.ts:149 — toFixed(2).
+# All ReadOnly.
+# =============================================================================
+
+[[field]]
+id         = "ff_ang_x_res"
+path       = "force_feedback.angular.x.resistance"
+label      = "AX RES"
+long_label = "Pitch Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_ang_x_damp"
+path       = "force_feedback.angular.x.damping"
+label      = "AX DMP"
+long_label = "Pitch Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_ang_y_res"
+path       = "force_feedback.angular.y.resistance"
+label      = "AY RES"
+long_label = "Roll Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_ang_y_damp"
+path       = "force_feedback.angular.y.damping"
+label      = "AY DMP"
+long_label = "Roll Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_ang_z_res"
+path       = "force_feedback.angular.z.resistance"
+label      = "AZ RES"
+long_label = "Yaw Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_ang_z_damp"
+path       = "force_feedback.angular.z.damping"
+label      = "AZ DMP"
+long_label = "Yaw Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_x_res"
+path       = "force_feedback.linear.x.resistance"
+label      = "LX RES"
+long_label = "Lateral Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_x_damp"
+path       = "force_feedback.linear.x.damping"
+label      = "LX DMP"
+long_label = "Lateral Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_y_res"
+path       = "force_feedback.linear.y.resistance"
+label      = "LY RES"
+long_label = "Longitudinal Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_y_damp"
+path       = "force_feedback.linear.y.damping"
+label      = "LY DMP"
+long_label = "Longitudinal Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_z_res"
+path       = "force_feedback.linear.z.resistance"
+label      = "LZ RES"
+long_label = "Vertical Resistance"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_lin_z_damp"
+path       = "force_feedback.linear.z.damping"
+label      = "LZ DMP"
+long_label = "Vertical Damping"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_gunfire"
+path       = "force_feedback.gunfire"
+label      = "GUNFIRE"
+long_label = "Gunfire Recoil"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+[[field]]
+id         = "ff_stick_shaker"
+path       = "force_feedback.stick_shaker"
+label      = "SHAKER"
+long_label = "Stick Shaker"
+kind       = "Ratio01"
+access     = "ReadOnly"
+precision  = 2
+
+# =============================================================================
+# turret
+# The whole of TurretFrame is a single bool. It is the first candidate of the derived `light_amp`
+# entry above; this entry is the raw turret-only readout and is ReadOnly because
+# `light_amp` carries the action.
+# =============================================================================
+
+[[field]]
+id         = "turret_light_amp"
+path       = "turret.light_amplification"
+label      = "TUR LAMP"
+long_label = "Turret Light Amplification"
+kind       = "Bool"
+access     = "ReadOnly"
+
+# =============================================================================
+# game.debug — the game's debug statistics
+# Sent only while server.game.telemetry.debug.displayinfo is on, refreshed once a second. Absent
+# otherwise, so every field reads as missing, never as zero.
+# =============================================================================
+
+[[field]]
+id         = "fps"
+path       = "game.debug.fps"
+label      = "FPS"
+long_label = "Frame Rate"
+unit       = "fps"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id         = "frame_ms"
+path       = "game.debug.frame_time_ms"
+label      = "FRAME"
+long_label = "Frame Time"
+unit       = "ms"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+[[field]]
+id         = "main_ms"
+path       = "game.debug.main_thread_ms"
+label      = "MAIN"
+long_label = "Main Thread Time"
+unit       = "ms"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+[[field]]
+id         = "render_ms"
+path       = "game.debug.render_thread_ms"
+label      = "RENDER"
+long_label = "Render Thread Time"
+unit       = "ms"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+# Unset when the renderer reports no GPU time.
+[[field]]
+id         = "gpu_ms"
+path       = "game.debug.gpu_ms"
+label      = "GPU"
+long_label = "GPU Frame Time"
+unit       = "ms"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+[[field]]
+id         = "vram"
+path       = "game.debug.vram.used_mb"
+label      = "VRAM"
+long_label = "Video Memory Used"
+unit       = "MB"
+kind       = "Count"
+access     = "ReadOnly"
+
+# The network fields are unset while not connected to a game server.
+[[field]]
+id         = "ping"
+path       = "game.debug.network.ping_ms"
+label      = "PING"
+long_label = "Ping"
+unit       = "ms"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
+
+[[field]]
+id         = "packet_loss"
+path       = "game.debug.network.packet_loss_percent"
+label      = "LOSS"
+long_label = "Packet Loss"
+unit       = "%"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 1
+
+[[field]]
+id         = "server_fps"
+path       = "game.debug.server.fps"
+label      = "SRV FPS"
+long_label = "Server Frame Rate"
+unit       = "fps"
+kind       = "Scalar"
+access     = "ReadOnly"
+precision  = 0
