@@ -170,6 +170,7 @@ def test_a_failing_window_check_never_costs_the_input(monkeypatch, helper):
     ("channel", "setting", "enabled"),
     [
         ("unstable", None, True),
+        ("internal", None, True),
         ("production", None, False),
         ("production", True, True),
         ("unstable", False, False),

@@ -443,9 +443,9 @@ def _os_modules() -> dict:
 
 
 def enabled_by_default() -> bool:
-    """What `settings.elevated_input = None` means: on where testers run Core,
-    off on production until they have used it for a while."""
-    return build_channel.CHANNEL == "unstable"
+    """What `settings.elevated_input = None` means: on where testers run Core
+    (internal and unstable), off on production until they have used it for a while."""
+    return build_channel.CHANNEL != "production"
 
 
 def is_enabled(setting: bool | None) -> bool:

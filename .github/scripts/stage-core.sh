@@ -22,7 +22,7 @@ PLATFORM=$2
 SRC=$3
 
 case "$CHANNEL" in
-  unstable|production) ;;
+  internal|unstable|production) ;;
   *) echo "::error::Unknown channel '$CHANNEL'"; exit 1 ;;
 esac
 case "$PLATFORM" in

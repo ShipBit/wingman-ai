@@ -1,7 +1,9 @@
 """Features that are built but not yet released on every update channel.
 
 The channel comes from the build (services/build_channel.py), so the same
-commit can ship a feature on unstable and leave it out of production. Where a
+commit can ship a feature on unstable and leave it out of production. internal
+is the channel before unstable: a feature released on unstable is released on
+internal too, and a feature for a few chosen testers first is `("internal",)`. Where a
 feature is not released, its code ships but nothing of it runs, and the client
 shows nothing of it. Releasing it everywhere means removing it from
 RELEASED_ON; once that is done, its checks can go.
@@ -26,7 +28,10 @@ RELEASED_ON: dict[str, tuple[str, ...]] = {
 
 def released(feature: str) -> bool:
     channels = RELEASED_ON.get(feature)
-    return channels is None or build_channel.CHANNEL in channels
+    if channels is None or build_channel.CHANNEL in channels:
+        return True
+    # internal testers always have what unstable has, and more.
+    return build_channel.CHANNEL == "internal" and "unstable" in channels
 
 
 def drop_unreleased_features(skill_manifest: dict | None) -> dict | None:

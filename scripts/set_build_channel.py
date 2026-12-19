@@ -4,7 +4,7 @@
     python scripts/set_build_channel.py production
 
 Run by the Core build workflows right before PyInstaller, so the same commit
-can be built for unstable and for production. Only the working copy of the
+can be built for internal, unstable and production. Only the working copy of the
 runner changes; nothing is committed.
 """
 
@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-CHANNELS = ("unstable", "production")
+CHANNELS = ("internal", "unstable", "production")
 TARGET = Path(__file__).resolve().parent.parent / "services" / "build_channel.py"
 
 
