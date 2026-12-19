@@ -34,6 +34,11 @@ class Thresholds:
     shields_rearm: float = 0.4
 
 
+ENGINES_START_S = 5.0
+"""Engines that are off this soon after the powerplant came on are still starting, not offline: a Terrapin's came
+on 1.65 s after it (capture 2026-12-19)."""
+
+
 class _Hold:
     """A boolean that only counts as changed after it has held the new value for a while."""
 
@@ -117,6 +122,8 @@ class Handler:
         self._gear = self._vtol = None
         self._shields_starting = False
         """Switched off and not yet charged again: empty shields are then a start-up, not a loss."""
+        self._powered_since: float | None = None
+        """When the powerplant was first seen on; None while it is off."""
         self._cm: dict[str, dict] = {}
         self._uec: int | None = None
         self._uec_pending: tuple[int, float] | None = None
@@ -327,10 +334,17 @@ class Handler:
             if self._last_vehicle_name is not None and key != self._last_vehicle_name:
                 fired.append(self._event("vehicle_changed", t, vehicle=vehicle["display_name"]))
             self._vehicle_key = self._last_vehicle_name = key
+            self._powered_since = None
             self._baseline(vehicle)
             return fired
         lights, instr = vehicle["lights"], vehicle["instruments"]
         powered, engines_off, shields_down = _ship_readings(vehicle)
+        if not powered:
+            self._powered_since = None
+        elif self._powered_since is None:
+            self._powered_since = t
+        if engines_off and t - self._powered_since < ENGINES_START_S:
+            engines_off = None
         holds = self._holds
         shields = vehicle["shields"]
         if _shields_off(vehicle):

@@ -221,6 +221,38 @@ def test_missing_samples_cancel_pending_transitions_without_losing_confirmed_sta
         assert ids(handler.update(to_dict(message), t)) == expected, t
 
 
+def _powering(powerplants: bool, engines: bool) -> dict:
+    """A ship with the given power groups on. A false flag is left out, as the game does; `sensors` keeps the
+    power block in the frame."""
+    power = {"sensors": True} | ({"powerplants": True} if powerplants else {}) | ({"engines": True} if engines else {})
+    return {"vehicle": {"state": {"name": "ANVL_Terrapin_Medic_1", "class_name": "ANVL_Terrapin_Medic", "power": power}}}
+
+
+def _replayed(steps: list[tuple[float, dict]], step_s: float = 0.25) -> list[str]:
+    """The events of a run that holds each frame until the next one's time."""
+    handler, fired = Handler(), []
+    for (t, frame), (until, _) in itertools.pairwise(steps):
+        while t < until:
+            fired += ids(handler.update(frame, t))
+            t += step_s
+    return fired
+
+
+def test_engines_starting_after_the_powerplant_are_not_offline():
+    # Recorded start-up (2026-12-19): the engines came on 1.65 s after the powerplant.
+    fired = _replayed([(0.0, _powering(False, False)), (3.0, _powering(True, False)), (4.65, _powering(True, True)),
+                       (20.0, {})])
+    assert "engines_offline" not in fired and "powerplant_online" in fired
+
+
+def test_engines_that_stay_off_or_go_off_are_reported():
+    never_started = _replayed([(0.0, _powering(False, False)), (3.0, _powering(True, False)), (20.0, {})])
+    assert never_started.count("engines_offline") == 1
+    switched_off = _replayed([(0.0, _powering(True, True)), (10.0, _powering(True, False)), (12.0, _powering(True, True)),
+                              (14.0, {})])
+    assert switched_off.count("engines_offline") == 1
+
+
 def _shielded(level: float | None, generators: bool, light: str) -> dict:
     """A powered ship with the newer shield readout. A false flag and a level of 0 are left out, as the game does."""
     power = {"powerplants": True, "engines": True} | ({"shield_generators": True} if generators else {})
