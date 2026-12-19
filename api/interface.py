@@ -1956,10 +1956,27 @@ class ScTelemetryLiveField(BaseModel):
 
 
 class ScTelemetryLiveGroup(BaseModel):
-    """Flight, ship, quantum, power, warnings, flight_settings, weapons, pilot, situation or environment."""
+    """One thing a player looks at: flight, altitude, fuel, defense, systems, power, quantum, weapons, assists,
+    vehicle, vitals, environment, location or player (services/sc_telemetry/live.py GROUPS)."""
 
     id: str
     fields: list[ScTelemetryLiveField]
+
+
+class ScTelemetryPanelSlot(BaseModel):
+    group: str
+    size: str
+    """regular or compact: how the group shows when it is not the panel's main instrument."""
+
+
+class ScTelemetryPanel(BaseModel):
+    """The groups that matter for one view and focus, in the order they matter; the first the frame can fill is
+    the main instrument."""
+
+    view: str
+    focus: Optional[str]
+    """None: the view's own panel, without a focus."""
+    groups: list[ScTelemetryPanelSlot]
 
 
 class ScTelemetryLive(BaseModel):
@@ -1973,8 +1990,100 @@ class ScTelemetryLive(BaseModel):
     age_seconds: Optional[float] = None
     """Seconds since the last frame; None before the first."""
     groups: list[ScTelemetryLiveGroup]
+    view: Optional[str]
+    """The view that fits what the player does: on_foot or ship (services/sc_telemetry/situation.py); None before
+    the first frame."""
+    focus: Optional[str]
+    """What the moment is about within the view: eva, combat or downed on foot; combat, quantum or landing in a
+    ship; None for the view's own panel."""
     frame: Optional[dict] = None
     """The raw frame as the game sent it, only when asked for (raw=true)."""
+
+
+class ScSimulatorBeat(BaseModel):
+    """One step of a simulator scenario: what the player does, when and how long (seconds)."""
+
+    index: int
+    label: str
+    start: float
+    duration: float
+
+
+class ScSimulatorScenario(BaseModel):
+    """One situation of the game in the simulator's catalog (services/sc_telemetry/simulator.py CATALOG)."""
+
+    id: str
+    view: str
+    """on_foot or ship: the view of the live telemetry it brings on screen."""
+    focuses: list[str]
+    """The focuses it brings on screen within that view; an empty string is the view's own panel."""
+    recordings: list[str]
+    """The recordings of the live game it rests on (tests/star_citizen/sc_telemetry_fixtures)."""
+    video: bool
+    """Whether a video of a recorded session was handed over too."""
+    playable: bool
+    """Built, with recordings and a video: offered in the controller. Otherwise it is still to record."""
+    duration: float
+    beats: list[ScSimulatorBeat]
+
+
+class ScSimulatorControl(BaseModel):
+    """One value the simulator's editor offers (services/sc_telemetry/simulator_control.py CONTROLS)."""
+
+    group: str
+    """player, ship, flight, defense, quantum, fuel, vitals or environment."""
+    key: str
+    kind: str
+    """number, toggle or choice."""
+    min: Optional[float]
+    """For a number: its range and step; None for the other kinds."""
+    max: Optional[float]
+    step: Optional[float]
+    unit: str
+    choices: list[str]
+
+
+class ScSimulatorStatus(BaseModel):
+    """The dev-mode simulator: whether it stands in for the game, where its play head is, and its state."""
+
+    active: bool
+    scenario: str
+    playing: bool
+    loop: bool
+    speed: float
+    speeds: list[float]
+    live_only: bool
+    """Only the fields the live game was seen sending."""
+    time: float
+    duration: float
+    beat: int
+    progress: float
+    """How far into the current beat, 0 to 1."""
+    state: dict
+    """The simulated state the editor shows, by control key."""
+    overrides: dict
+    """The values pinned by hand, by control key; they hold whatever the timeline does."""
+    scenarios: list[ScSimulatorScenario]
+    controls: list[ScSimulatorControl]
+
+
+class ScSimulatorUpdate(BaseModel):
+    """A change to the simulator. Every field is optional: None leaves that part as it is."""
+
+    active: Optional[bool] = None
+    scenario: Optional[str] = None
+    playing: Optional[bool] = None
+    loop: Optional[bool] = None
+    speed: Optional[float] = None
+    live_only: Optional[bool] = None
+    beat: Optional[int] = None
+    """Jump to this beat and load its state at once."""
+    seek: Optional[float] = None
+    """Jump to this second of the scenario."""
+    pin: Optional[dict] = None
+    """Control keys and the values to hold them at."""
+    unpin: Optional[list[str]] = None
+    unpin_all: Optional[bool] = None
 
 
 class ScTelemetryStatus(BaseModel):

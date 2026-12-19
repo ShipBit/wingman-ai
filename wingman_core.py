@@ -37,6 +37,9 @@ from api.enums import (
 from api.interface import (
     ScGameLogStatus,
     ScTelemetryLive,
+    ScTelemetryPanel,
+    ScSimulatorStatus,
+    ScSimulatorUpdate,
     ScTelemetryStatus,
     StarCitizenActionInfo,
     SettingsConfig,
@@ -251,6 +254,12 @@ class WingmanCore(WebSocketUser):
         self.router.add_api_route("/sc-telemetry/actions", self.get_sc_actions, methods=["GET"],
                                   response_model=list[StarCitizenActionInfo], tags=tags)
         self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/sc-telemetry/panels", self.get_sc_telemetry_panels, methods=["GET"],
+                                  response_model=list[ScTelemetryPanel], tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator", self.get_sc_simulator, methods=["GET"],
+                                  response_model=ScSimulatorStatus, tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator", self.update_sc_simulator, methods=["POST"],
+                                  response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
         self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
@@ -1209,6 +1218,9 @@ class WingmanCore(WebSocketUser):
             await self._apply_sc_telemetry_settings(self.settings_service.settings)
 
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
+        from services.sc_telemetry.simulator_control import controller
+
+        await controller.follow_dev_mode(settings.debug_mode)
         await ScTelemetryService().apply_settings(
             telemetry_on(settings), settings.star_citizen.game_path,
             port=settings.sc_telemetry.port,
@@ -1236,14 +1248,57 @@ class WingmanCore(WebSocketUser):
         service = ScTelemetryService()
         frame = service.frame()
         status = service.status()
+        situation = service.situation()
+        contract = service.tracked_contract()
+        if frame is not None and contract and contract.get("details"):
+            # Its details come once per revision; the service keeps them between frames.
+            frame.setdefault("actor", {}).setdefault("state", {})["tracked_contract"] = {
+                "revision": contract["revision"], "details": contract["details"]}
         return ScTelemetryLive(
             live=frame is not None,
             vehicle=status.vehicle,
             frames=service.frames,
             age_seconds=service.last_frame_age,
             groups=view(frame),
+            view=situation.view,
+            focus=situation.focus,
             frame=frame if raw else None,
         )
+
+    # GET /sc-telemetry/panels
+    def get_sc_telemetry_panels(self) -> list[ScTelemetryPanel]:
+        """Every panel of the live view: for each view and focus, the groups that matter in their order."""
+        from services.sc_telemetry.situation import panels
+
+        return [ScTelemetryPanel(**panel) for panel in panels()]
+
+    def _sc_simulator(self):
+        """The dev-mode simulator; 403 outside dev mode (settings.debug_mode)."""
+        from services.sc_telemetry.simulator_control import controller
+
+        if not self.settings_service.settings.debug_mode:
+            raise HTTPException(403, "The simulator is only there in dev mode")
+        return controller
+
+    # GET /sc-telemetry/simulator
+    def get_sc_simulator(self) -> ScSimulatorStatus:
+        return ScSimulatorStatus(**self._sc_simulator().status())
+
+    # POST /sc-telemetry/simulator
+    async def update_sc_simulator(self, update: ScSimulatorUpdate) -> ScSimulatorStatus:
+        """Starts or stops the simulator in place of the game and moves its play head or pins state values."""
+        controller = self._sc_simulator()
+        try:
+            controller.simulator.update(
+                scenario=update.scenario, playing=update.playing, loop=update.loop, speed=update.speed,
+                live_only=update.live_only, beat=update.beat, seek=update.seek, pin=update.pin,
+                unpin=update.unpin, unpin_all=bool(update.unpin_all),
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if update.active is not None:
+            await controller.set_active(update.active)
+        return ScSimulatorStatus(**controller.status())
 
     def get_sc_actions(self):
         return ScTelemetryService().actions()

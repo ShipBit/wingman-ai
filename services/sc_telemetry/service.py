@@ -123,6 +123,9 @@ class ScTelemetryService:
         self._updates = None
         self._reader = None
         self._connection = (None, "")
+        self._enabled = False
+        self._simulation = None
+        """The dev-mode simulator (simulator_control.SimulatorController) while it stands in for the game."""
         self.actions_allowed = False
         """Game actions only after the player allowed them in the settings (apply_settings)."""
         self._generation = 0
@@ -174,16 +177,27 @@ class ScTelemetryService:
             self._game_path = game_path
             await asyncio.to_thread(self._clean_legacy_variable)
             connection = (port, passphrase if enabled else "")
-            if self.running and connection != self._connection:
+            self._enabled = enabled
+            # While the dev-mode simulator plays, it stays on whatever the settings say about the game.
+            if self.running and connection != self._connection and self._simulation is None:
                 await self._stop()
             self._connection = connection
-            if enabled and not self.running:
+            if (enabled or self._simulation is not None) and not self.running:
                 await self._start()
                 if self.running and update_data:
                     self._updates = asyncio.create_task(self._data.refresh())
-            elif not enabled:
+            elif not enabled and self._simulation is None:
                 await self._stop()
                 self._unavailable = None
+            await self._publish_status(force=True)
+
+    async def simulate(self, simulation) -> None:
+        """Dev mode: read from the simulator instead of the game (simulation), or back from the game (None)."""
+        async with self._switching:
+            self._simulation = simulation
+            await self._stop()
+            if simulation is not None or self._enabled:
+                await self._start()
             await self._publish_status(force=True)
 
     async def stop(self) -> None:
@@ -220,6 +234,16 @@ class ScTelemetryService:
             self._detail = None
         port, passphrase = self._connection
         address = reader.ADDRESS if port is None else f"127.0.0.1:{port}"
+        if self._simulation is not None:
+            self._reader = self._simulation.reader(
+                on_message=lambda message: self._on_message(generation, message),
+                on_state=lambda state, detail: self._on_reader_state(generation, state, detail),
+                on_error=lambda error: self._on_frame_error(generation, error),
+            )
+            self._reader.start()
+            self._monitor_task = self._loop.create_task(self._monitor())
+            _log("playing the dev-mode simulator instead of the game", LogType.INFO)
+            return
         self._reader = reader.TelemetryReader(
             passphrase=passphrase,
             on_message=lambda message: self._on_message(generation, message),
@@ -310,12 +334,25 @@ class ScTelemetryService:
         return {"source": "bundled", "sdk_release": "sc-5.0.4", "game_build": None, "revision": 1}
 
     def _reset_handler(self):
+        from services.sc_telemetry.situation import SituationTracker
+
         events = self._data.events if self._data else None
         self._handler = Handler(events)
+        self._situation = SituationTracker()
         self._history.clear()
         if events:
             for rule in events.rules:
                 rule.reset()
+
+    def situation(self):
+        """Which view fits what the player is doing (on_foot, ship) and its focus, or None while no frame has said
+        (services/sc_telemetry/situation.py)."""
+        from services.sc_telemetry.situation import Situation
+
+        with self._lock:
+            if self._state is None:
+                return Situation()
+            return Situation(self._situation.situation.view, self._situation.situation.focus)
 
     def snapshot(self) -> Optional[dict]:
         """One frame and all its views, even if a newer one arrives during conversion."""
@@ -543,6 +580,7 @@ class ScTelemetryService:
                 self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
+            self._situation.update(frame, time.monotonic())
             previous = self._state or {}
             current = self._handler.latest
             for section, key in (("vehicle", "name"), ("player", "seat")):

@@ -1,6 +1,10 @@
 """The Star Citizen tests run against a real log reader on a fake Game.log and a real telemetry reader on a fake
 game server."""
 
+import importlib.util
+import sys
+from pathlib import Path
+
 import pytest
 
 from services.sc_gamelog import reader as reader_module
@@ -11,6 +15,7 @@ from services.sc_gamelog.rules import RulesSource
 from services.sc_telemetry import reader as telemetry_reader_module
 from services.sc_telemetry import service as telemetry_module
 from tests.star_citizen.telemetry import FakeGame
+from tests.support import REPO_ROOT
 
 
 @pytest.fixture
@@ -54,3 +59,16 @@ def telemetry(tmp_path, monkeypatch):
     telemetry_module.ScTelemetryService._instance = None
     yield telemetry_module.ScTelemetryService()
     telemetry_module.ScTelemetryService._instance = None
+
+
+@pytest.fixture(scope="module")
+def fake_script():
+    """scripts/sc_telemetry_fake.py, the fake game for testing without Star Citizen, as a module."""
+    spec = importlib.util.spec_from_file_location("sc_telemetry_fake", Path(REPO_ROOT) / "scripts" / "sc_telemetry_fake.py")
+    script = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = script  # its dataclasses look the module up there
+    try:
+        spec.loader.exec_module(script)
+        yield script
+    finally:
+        sys.modules.pop(spec.name, None)
