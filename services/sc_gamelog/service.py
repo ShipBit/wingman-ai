@@ -79,6 +79,21 @@ class GameEvent:
     """True for events read from the log's history when the reader started."""
 
 
+def game_events(rows: list[dict], event, environment: str, catching_up: bool) -> list[GameEvent]:
+    """The events skills see for the state rows one log record produced."""
+    return [
+        GameEvent(
+            type=row["event_type"],
+            status=row["status"],
+            time=event.source_timestamp,
+            environment=environment,
+            data=MappingProxyType({**row["data"], **{k: row[k] for k in _ROW_EXTRAS if k in row}}),
+            catching_up=catching_up,
+        )
+        for row in rows
+    ]
+
+
 class ScGameLogService:
     """Process-wide singleton (house pattern, like Printr/SkillCatalog)."""
 
@@ -364,19 +379,7 @@ class ScGameLogService:
         except sqlite3.Error as error:
             _log(f"history write failed: {error!r}")
 
-        events = [
-            GameEvent(
-                type=row["event_type"],
-                status=row["status"],
-                time=event.source_timestamp,
-                environment=tail.environment,
-                data=MappingProxyType(
-                    {**row["data"], **{k: row[k] for k in _ROW_EXTRAS if k in row}}
-                ),
-                catching_up=history,
-            )
-            for row in rows
-        ]
+        events = game_events(rows, event, tail.environment, history)
         with self._lock:
             self._recent.extend(events)
         return events
