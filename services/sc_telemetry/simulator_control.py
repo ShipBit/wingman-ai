@@ -32,8 +32,12 @@ POWER_ACTIONS = {
     "v_power_toggle_thrusters": frozenset({"engines"}),
     "v_power_toggle_weapons": frozenset({"weapons"}),
 }
+SET_POWER = {"v_power_set_thrusters_on": ("engines", True), "v_power_set_thrusters_off": ("engines", False)}
+"""The sequences set a state rather than toggle it (PR 552): these switch one group on or off, whatever it was."""
+SET_ACTIONS = ("v_deploy_landing_system", "v_retract_landing_system", "v_vtol_on", "v_vtol_off",
+               "v_power_set_on", "v_power_set_off", *SET_POWER)
 ACTIONS = ("v_toggle_landing_system", "v_vtol_toggle", "v_lights", "v_ifcs_vector_decoupling_toggle",
-           "v_power_toggle", *POWER_ACTIONS)
+           "v_power_toggle", *POWER_ACTIONS, *SET_ACTIONS)
 """The game actions the default Wingmen send (templates/configs/Star Citizen), which the simulator carries out."""
 GEAR_SECONDS = 3.3
 """How long the gear takes to move, measured in a real round."""
@@ -133,11 +137,13 @@ class Simulator:
             state = self.state()
             if not state.get("linked", True) or not state.get("ship"):
                 return "FILTERED"  # No ship to act on, as the game refuses one in a menu.
-            if name == "v_toggle_landing_system":
+            if name in ("v_toggle_landing_system", "v_deploy_landing_system", "v_retract_landing_system"):
                 down = state["gear"] in ("DEPLOYED", "DEPLOYING")
-                self.overrides["gear"] = "RETRACTING" if down else "DEPLOYING"
-                self._settle = (self._clock() + GEAR_SECONDS, "gear", "RETRACTED" if down else "DEPLOYED")
-            elif name == "v_vtol_toggle":
+                lower = not down if name == "v_toggle_landing_system" else name == "v_deploy_landing_system"
+                if lower != down:
+                    self.overrides["gear"] = "DEPLOYING" if lower else "RETRACTING"
+                    self._settle = (self._clock() + GEAR_SECONDS, "gear", "DEPLOYED" if lower else "RETRACTED")
+            elif name in ("v_vtol_toggle", "v_vtol_on", "v_vtol_off"):
                 return "OK"  # VTOL follows the gear here (the recordings show it moving with it).
             elif name == "v_lights":
                 self.overrides["lights"] = not (state.get("lights") if state.get("lights") is not None else True)
@@ -145,6 +151,13 @@ class Simulator:
                 self.overrides["coupled"] = not state.get("coupled", True)
             elif name == "v_power_toggle":
                 self.overrides["power"] = not state.get("power")
+            elif name in ("v_power_set_on", "v_power_set_off"):
+                self.overrides["power"] = name == "v_power_set_on"
+            elif name in SET_POWER:
+                group, on = SET_POWER[name]
+                powered = set(POWER_ORDER if state.get("powered") is None else state["powered"])
+                powered = powered | {group} if on else powered - {group}
+                self.overrides["powered"] = None if powered >= set(POWER_ORDER) else frozenset(powered)
             elif name in POWER_ACTIONS:
                 powered = set(POWER_ORDER if state.get("powered") is None else state["powered"])
                 systems = POWER_ACTIONS[name]

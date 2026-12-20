@@ -188,3 +188,21 @@ def test_the_cockpit_preview_plays_the_simulator_without_feeding_the_game_s_tele
     assert first["frame"]["actor"]["state"]["player_name"] and first["mode"] in ("on_foot", "ship")
     assert second["frames"] == first["frames"] + 1
 
+
+
+def test_the_sequences_set_actions_set_a_state_whatever_it_was():
+    from services.sc_telemetry.simulator_control import GEAR_SECONDS, Simulator
+
+    clock = [0.0]
+    sim = Simulator("demo", clock=lambda: clock[0])
+    sim.update(beat=12, playing=False)  # flying, gear up, powered
+    gear = lambda: sim.frame()["vehicle"]["state"]["flight"]["state"]["gear"]
+    assert sim.act("v_retract_landing_system") == "OK" and gear().endswith("RETRACTED")
+    assert sim.act("v_deploy_landing_system") == "OK" and gear().endswith("DEPLOYING")
+    clock[0] += GEAR_SECONDS + 0.1
+    assert sim.act("v_deploy_landing_system") == "OK" and gear().endswith("DEPLOYED")
+    assert sim.act("v_power_set_thrusters_off") == "OK" and not sim.frame()["vehicle"]["state"]["power"]["engines"]
+    assert sim.act("v_power_set_thrusters_off") == "OK" and not sim.frame()["vehicle"]["state"]["power"]["engines"]
+    assert sim.act("v_power_set_thrusters_on") == "OK" and sim.frame()["vehicle"]["state"]["power"]["engines"]
+    assert sim.act("v_power_set_off") == "OK" and sim.act("v_power_set_off") == "OK"
+    assert not sim.frame()["vehicle"]["state"]["power"]["engines"]
