@@ -134,6 +134,8 @@ def report(event) -> str:
     data = {k: _literal(v) if isinstance(v, str) else v for k, v in event.data.items()}
     if event.type == "jump_started" and data.get("destination"):
         wording += " Destination: {destination}."
+    if event.type == "jump_finished" and data.get("aborted"):
+        wording = JUMP_CUT_SHORT
     return wording.format_map(_Unknown(data))
 
 
@@ -154,10 +156,9 @@ def ship_status(state: dict) -> str:
         motion = "in a quantum jump"
     else:
         motion = "landed" if vehicle.get("landed") else "flying"
-    off = [flag.replace("_", " ") for flag, on in (vehicle.get("power") or {}).items()
-           if not on and flag != "gravity_generators"]
+    off = _power_off(vehicle)
     power = "power all on" if not off else "power off: " + ", ".join(off)
-    warnings = _warnings(vehicle.get("lights") or {})
+    warnings = _warnings(vehicle.get("lights") or {}, vehicle.get("type", ""))
     return f"Ship now: {motion}, {power}, " + (", ".join(warnings) if warnings else "no warnings") + "."
 
 
@@ -225,9 +226,24 @@ SETTING_NAMES = {"ifcs_coupled": "coupled", "ifcs_esp": "ESP", "ifcs_g_safe": "G
                  "ifcs_gravity_compensation": "gravity compensation"}
 
 
-def _warnings(lights: dict) -> list[str]:
+JUMP_CUT_SHORT = ("The user's quantum jump was cut short before the destination: they dropped out on the way and "
+                  "have NOT arrived.")
+OPEN_VEHICLES = frozenset({"gravlev"})
+"""Vehicle types with no cabin and no shields: a hover bike sends neither, and that is not a system switched off."""
+NOT_ON_OPEN_VEHICLES = frozenset({"life_support", "shield_generators", "shield_emitters"})
+
+
+def _warnings(lights: dict, vehicle_type: str = "") -> list[str]:
     return [meaning for light, meanings in LIGHT_MEANINGS.items()
-            if (meaning := meanings.get(lights.get(light, "")))]
+            if (meaning := meanings.get(lights.get(light, "")))
+            and not (light == "shld" and vehicle_type in OPEN_VEHICLES)]
+
+
+def _power_off(vehicle: dict) -> list[str]:
+    """The power groups that are off, in words; without the ones this kind of vehicle does not have."""
+    missing = NOT_ON_OPEN_VEHICLES if vehicle.get("type") in OPEN_VEHICLES else frozenset()
+    return [flag.replace("_", " ") for flag, on in (vehicle.get("power") or {}).items()
+            if not on and flag != "gravity_generators" and flag not in missing]
 
 
 def ship_summary(state: dict, log_ship: str = "") -> str:
@@ -289,10 +305,9 @@ def ship_summary(state: dict, log_ship: str = "") -> str:
     lines.append("Active: " + (", ".join(on) if on else "none")
                  + (f"; gear {vehicle['gear']}" if vehicle["gear"] != "unspecified" else "")
                  + ("; lights on" if vehicle["lights_on"] else "") + ".")
-    off = [flag.replace("_", " ") for flag, value in vehicle["power"].items()
-           if not value and flag != "gravity_generators"]
+    off = _power_off(vehicle)
     lines.append("Power: " + ("all on" if not off else "off: " + ", ".join(off)) + ".")
-    warnings = _warnings(vehicle["lights"])
+    warnings = _warnings(vehicle["lights"], vehicle["type"])
     lines.append("Warnings: " + (", ".join(warnings) if warnings else "none") + ".")
     weapons = state.get("weapons")
     if weapons:
