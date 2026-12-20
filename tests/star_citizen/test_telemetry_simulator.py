@@ -39,29 +39,38 @@ def test_a_jump_loads_the_beats_state_at_once_and_plays_on_from_there():
     assert 1200.0 < simulator.state()["altitude"] < 2600.0
 
 
-def test_pinned_values_hold_whatever_the_timeline_does():
+def test_a_repeated_beat_plays_over_and_over_until_released():
     clock = Clock()
     simulator = Simulator("demo", clock=clock)
-    simulator.update(pin={"hull": 0.3, "misl": "MAJOR_FLASHING"})
+    beat = 5
+    simulator.update(repeat=beat)
+    assert simulator.status()["beat"] == beat and simulator.status()["repeat"] == beat
+    span = simulator._line.spans[beat][1]
+    for _ in range(4):
+        clock.now += span * 0.6
+        assert simulator.status()["beat"] == beat
+    simulator.update(repeat=-1)
+    assert simulator.status()["repeat"] is None
+    clock.now += span
+    assert simulator.status()["beat"] > beat  # played on into the next beats
 
-    for _ in range(5):
-        clock.now += 40
-        state = simulator.state()
-        assert state["hull"] == 0.3 and state["misl"] == "MAJOR_FLASHING"
-    simulator.update(unpin=["misl"])
-    assert simulator.state()["misl"] == "NOMINAL" and simulator.state()["hull"] == 0.3
-    simulator.update(unpin_all=True)
-    assert simulator.status()["overrides"] == {}
+
+def test_jumping_elsewhere_or_loading_a_scenario_ends_the_repeat():
+    simulator = Simulator("demo", clock=Clock())
+    simulator.update(repeat=3)
+    simulator.update(beat=3)
+    assert simulator.status()["repeat"] == 3
+    simulator.update(beat=6)
+    assert simulator.status()["repeat"] is None
+    simulator.update(repeat=2)
+    simulator.update(scenario="transit")
+    assert simulator.status()["repeat"] is None
 
 
-def test_values_outside_a_control_are_refused_or_clamped():
+def test_a_beat_that_does_not_exist_cannot_repeat():
     simulator = Simulator("demo", clock=Clock())
     with pytest.raises(ValueError):
-        simulator.update(pin={"misl": "EXPLODING"})
-    with pytest.raises(ValueError):
-        simulator.update(pin={"no_such_key": 1})
-    simulator.update(pin={"speed": 99_999})
-    assert simulator.state()["speed"] == 1300.0
+        simulator.update(repeat=999)
 
 
 def test_the_loop_wraps_and_without_it_the_scenario_stops_at_its_end():

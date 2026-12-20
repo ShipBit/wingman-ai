@@ -532,7 +532,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             "oxygen": {"current": s["oxygen"], "max": 1.0},
             "hunger": {"current": s["hunger"], "max": 100.0},
             "thirst": {"current": s["thirst"], "max": 100.0},
-            "body_temperature": {"current": s["body"], "max": 100.0},
+            "body_temperature": {"current": s["body"] + wobble(23.0, 0.03), "max": 100.0},
             "heart_rate": s["heart"] + wobble(2.3, 1.4),
             "gravity": s["gravity"],
             "pressure": s["pressure"],
@@ -568,7 +568,9 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
     frozen = s["frozen"]
     moving = s["speed"] > 0.5 and not frozen
     planet = s["planet"]
-    altitude = s["altitude"] if planet else NO_PLANET
+    # In flight the game's altitude and climb rate never sit still; the simulator lets them breathe the same way.
+    airborne = moving and planet and not s["landed"]
+    altitude = s["altitude"] + (wobble(3.7, min(6.0, s["speed"] * 0.03)) if airborne else 0.0) if planet else NO_PLANET
     return {
         "name": f"{ship.class_name}_{ship.serial}",
         "class_name": ship.class_name,
@@ -623,7 +625,8 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
                 "altitude": altitude,
                 "radar_altitude": max(0.0, s["altitude"] - s["ground"]) if planet else NO_PLANET,
                 "heading": (s["heading"] + (wobble(9.0, 3.0) if moving else 0.0)) % 360,
-                "vertical_speed_indicator": s["vsi"] if planet and not s["landed"] else 0.0,
+                "vertical_speed_indicator": (s["vsi"] + (wobble(1.9, 0.6) if airborne else 0.0)
+                                             if planet and not s["landed"] else 0.0),
                 "atmospheric_density": 1.2 * math.exp(-s["altitude"] / 8500.0) if planet else 0.0,
                 "g_meter": {"current": 0.0 if frozen else max(0.0, s["g"] + (wobble(1.3, 0.05) if moving else 0.0)),
                             "max": s["gmax"]},

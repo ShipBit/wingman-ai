@@ -1317,13 +1317,12 @@ class WingmanCore(WebSocketUser):
 
     # POST /sc-telemetry/simulator
     async def update_sc_simulator(self, update: ScSimulatorUpdate) -> ScSimulatorStatus:
-        """Starts or stops the simulator in place of the game and moves its play head or pins state values."""
+        """Starts or stops the simulator in place of the game and moves its play head."""
         controller = self._sc_simulator()
         try:
             controller.simulator.update(
                 scenario=update.scenario, playing=update.playing, loop=update.loop, speed=update.speed,
-                live_only=update.live_only, beat=update.beat, seek=update.seek, pin=update.pin,
-                unpin=update.unpin, unpin_all=bool(update.unpin_all),
+                beat=update.beat, seek=update.seek, repeat=update.repeat,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error

@@ -2,9 +2,9 @@
 
 A SimulatedReader stands in for the gRPC TelemetryReader, so the service, its events, the live view and the
 wingmen see the simulated frames exactly like the game's. The player (Simulator) keeps a scenario's timeline:
-playing, paused, looping, at any speed; a jump to a beat loads that beat's state at once, and overrides pin state
-values on top of the timeline, so anyone can set up a situation by hand: to build a cockpit without the game, or to
-test. The cockpit switches between it and the game; it needs neither dev mode nor telemetry switched on.
+playing, paused, looping, at any speed; a jump to a beat loads that beat's state at once, and one beat can repeat
+over and over, so a situation stays on screen while a cockpit is built for it. The cockpit switches between the
+simulator and the game; it needs neither dev mode nor telemetry switched on.
 """
 
 from __future__ import annotations
@@ -18,10 +18,8 @@ from typing import Any, Callable, Optional
 from services.sc_telemetry.simulator import (
     CATALOG,
     FRAMES_PER_SECOND,
-    PLACES,
     POWER_ORDER,
     SCENARIOS,
-    SHIPS,
     Timeline,
     _clamped,
     render,
@@ -43,100 +41,6 @@ DELAY = 8.0
 """Seconds per beat for the scenarios that follow --delay (demo and the quantum jumps keep their own length)."""
 SPEEDS = (0.25, 0.5, 1.0, 2.0, 4.0)
 
-LAMPS = ["NOMINAL", "MINOR_ON", "MINOR_FLASHING", "MAJOR_ON", "MAJOR_FLASHING"]
-
-
-def _number(group: str, key: str, low: float, high: float, step: float, unit: str = "") -> dict:
-    return {"group": group, "key": key, "kind": "number", "min": low, "max": high, "step": step, "unit": unit,
-            "choices": []}
-
-
-def _toggle(group: str, key: str) -> dict:
-    return {"group": group, "key": key, "kind": "toggle", "min": None, "max": None, "step": None, "unit": "",
-            "choices": []}
-
-
-def _choice(group: str, key: str, choices: list[str]) -> dict:
-    return {"group": group, "key": key, "kind": "choice", "min": None, "max": None, "step": None, "unit": "",
-            "choices": choices}
-
-
-CONTROLS: list[dict] = [
-    _choice("player", "locomotion", ["on_foot", "eva", "seated"]),
-    _choice("player", "place", list(PLACES)),
-    _toggle("player", "contract"),
-    _choice("ship", "ship", list(SHIPS)),
-    # Off: seated, but the game does not describe the ship yet (some 7 s after sitting down and before standing up).
-    _toggle("ship", "linked"),
-    _toggle("ship", "power"),
-    _toggle("ship", "landed"),
-    _choice("ship", "gear", ["DEPLOYED", "RETRACTING", "RETRACTED", "DEPLOYING"]),
-    _choice("ship", "master", ["NAVIGATION", "SCM"]),
-    _choice("ship", "operator", ["INACTIVE", "FLIGHT", "COMBAT", "TURRET", "MISSILE", "SCANNING", "MINING",
-                                  "QUANTUM_NAVIGATION", "REFUEL", "SALVAGE"]),
-    _toggle("flight", "planet"),
-    _number("flight", "speed", 0, 1300, 1, "m/s"),
-    _number("flight", "altitude", 0, 60000, 10, "m"),
-    _number("flight", "ground", 0, 5000, 10, "m"),
-    _number("flight", "heading", 0, 359, 1, "°"),
-    _number("flight", "g", 0, 12, 0.1, "G"),
-    _toggle("flight", "boosting"),
-    _number("defense", "front", 0, 1, 0.01),
-    _number("defense", "back", 0, 1, 0.01),
-    _number("defense", "left", 0, 1, 0.01),
-    _number("defense", "right", 0, 1, 0.01),
-    _number("defense", "hull", 0, 1, 0.01),
-    _choice("defense", "hit", LAMPS),
-    _choice("defense", "misl", LAMPS),
-    _choice("defense", "prox", LAMPS),
-    _choice("defense", "radr", LAMPS),
-    _choice("defense", "thr", LAMPS),
-    _choice("defense", "cool", LAMPS),
-    _toggle("defense", "firing"),
-    _number("defense", "decoys", 0, 60, 1),
-    _number("defense", "noise", 0, 20, 1),
-    _choice("quantum", "qt", ["OFF", "IDLE", "ALIGNING", "TRAVELING", "COOLDOWN"]),
-    _number("quantum", "spool", 0, 1, 0.01),
-    _number("quantum", "calib", 0, 1, 0.01),
-    _number("quantum", "distance", 0, 2.0e10, 1.0e8, "m"),
-    _number("fuel", "hydrogen", 0, 1, 0.01),
-    _number("fuel", "quantum_fuel", 0, 1, 0.01),
-    _number("fuel", "boost", 0, 1, 0.01),
-    _number("vitals", "health", 0, 100, 1),
-    _number("vitals", "oxygen", 0, 1, 0.01),
-    _number("vitals", "heart", 40, 190, 1, "BPM"),
-    _number("vitals", "body", 33, 41, 0.1, "°C"),
-    _number("vitals", "hunger", 0, 100, 1),
-    _number("vitals", "thirst", 0, 100, 1),
-    _number("environment", "temp", -120, 80, 0.5, "°C"),
-    _toggle("environment", "breathable"),
-    _number("environment", "pressure", 0, 2, 0.01, "atm"),
-    _number("environment", "gravity", 0, 3, 0.01, "G"),
-    _number("environment", "radiation", 0, 3, 0.01),
-]
-"""What the editor offers, grouped by use case. Every key is a key of the simulator's state (simulator.START)."""
-
-_KINDS = {control["key"]: control for control in CONTROLS}
-
-
-def _coerce(key: str, value: Any) -> Any:
-    """A value from the editor as the state keeps it; ValueError when it does not fit the control."""
-    control = _KINDS.get(key)
-    if control is None:
-        raise ValueError(f"unknown state key: {key}")
-    if control["kind"] == "toggle":
-        if not isinstance(value, bool):
-            raise ValueError(f"{key} takes true or false")
-        return value
-    if control["kind"] == "choice":
-        if value not in control["choices"]:
-            raise ValueError(f"{key} takes one of {control['choices']}")
-        return value
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{key} takes a number")
-    return min(max(float(value), control["min"]), control["max"])
-
-
 class Simulator:
     """A scenario's timeline with a play head. Thread-safe: the reader thread renders while the API changes it."""
 
@@ -147,7 +51,10 @@ class Simulator:
         self.playing = True
         self.speed = 1.0
         self.live_only = False
+        # Values set by the game actions the Wingmen take (act), on top of the timeline.
         self.overrides: dict[str, Any] = {}
+        self.repeat: Optional[int] = None
+        """The beat that plays over and over, or None to play on."""
         self._settle: Optional[tuple[float, str, Any]] = None
         self._load(scenario)
 
@@ -159,6 +66,9 @@ class Simulator:
         self._t = 0.0
         self._held: Optional[int] = None
         self._last = self._clock()
+        self.repeat = None
+        self.overrides.clear()
+        self._settle = None
 
     # --- the play head ---
 
@@ -167,7 +77,13 @@ class Simulator:
         if self.playing:
             self._t += (now - self._last) * self.speed
             duration = self._line.duration
-            if self._t >= duration:
+            if self.repeat is not None:
+                start, length = self._line.spans[self.repeat][:2]
+                if self._t >= start + length:
+                    # Back to the beat's start: its change plays again, from the state before it.
+                    self._t = start + ((self._t - start) % length if length else 0.0)
+                    self._held = None
+            elif self._t >= duration:
                 if self.loop:
                     self._t %= duration
                     self._held = None
@@ -247,17 +163,35 @@ class Simulator:
             self._t = self._line.spans[index][0]
             self._held = index
             self._last = self._clock()
+            if self.repeat is not None and self.repeat != index:
+                self.repeat = None
+
+    def repeat_beat(self, index: Optional[int]) -> None:
+        """Plays one beat over and over from its start (None: plays on into the next when it ends)."""
+        with self._lock:
+            if index is None:
+                self.repeat = None
+                return
+            if not 0 <= index < len(self._line.spans):
+                raise ValueError(f"no beat {index} in {self.scenario}")
+            if self._beat_index() != index or self._held is not None:
+                self._t = self._line.spans[index][0]
+                self._held = None
+                self._last = self._clock()
+            self.repeat = index
 
     def seek(self, seconds: float) -> None:
         with self._lock:
             self._t = min(max(0.0, seconds), self._line.duration - 1e-6)
             self._held = None
             self._last = self._clock()
+            if self.repeat is not None and self._beat_index() != self.repeat:
+                self.repeat = None
 
     def update(self, *, scenario: Optional[str] = None, playing: Optional[bool] = None, loop: Optional[bool] = None,
-               speed: Optional[float] = None, live_only: Optional[bool] = None, beat: Optional[int] = None,
-               seek: Optional[float] = None, pin: Optional[dict[str, Any]] = None,
-               unpin: Optional[list[str]] = None, unpin_all: bool = False) -> None:
+               speed: Optional[float] = None, beat: Optional[int] = None, seek: Optional[float] = None,
+               repeat: Optional[int] = None) -> None:
+        """None leaves a part as it is; repeat=-1 stops repeating a beat."""
         with self._lock:
             self._advance()
             if scenario is not None and scenario != self.scenario:
@@ -271,47 +205,32 @@ class Simulator:
                 if speed not in SPEEDS:
                     raise ValueError(f"speed is one of {SPEEDS}")
                 self.speed = speed
-            if live_only is not None:
-                self.live_only = live_only
             if seek is not None:
                 self.seek(seek)
             if beat is not None:
                 self.jump(beat)
-            if unpin_all:
-                self.overrides.clear()
-            for key in unpin or ():
-                self.overrides.pop(key, None)
-            for key, value in (pin or {}).items():
-                self.overrides[key] = _coerce(key, value)
+            if repeat is not None:
+                self.repeat_beat(None if repeat < 0 else repeat)
 
     # --- what the controller shows ---
 
     def status(self) -> dict:
-        state = self.state()
+        self.state()
         with self._lock:
             index = self._beat_index()
             start, duration, item, _, _ = self._line.spans[index]
             progress = 1.0 if self._held == index else (self._t - start) / duration if duration else 1.0
-            editable = {key: _jsonable(state[key]) for key in _KINDS if key in state}
             return {
                 "scenario": self.scenario,
                 "playing": self.playing,
                 "loop": self.loop,
                 "speed": self.speed,
-                "live_only": self.live_only,
                 "time": self._t,
                 "duration": self._line.duration,
                 "beat": index,
                 "progress": min(max(progress, 0.0), 1.0),
-                "state": editable,
-                "overrides": {key: _jsonable(value) for key, value in self.overrides.items()},
+                "repeat": self.repeat,
             }
-
-
-def _jsonable(value: Any) -> Any:
-    if isinstance(value, frozenset):
-        return sorted(value)
-    return value
 
 
 @lru_cache(maxsize=1)
@@ -420,7 +339,7 @@ class SimulatorController:
 
     def status(self) -> dict:
         return {"active": self.active, **self.simulator.status(), "speeds": list(SPEEDS),
-                "scenarios": scenarios(), "controls": CONTROLS}
+                "scenarios": scenarios()}
 
 
 controller = SimulatorController()

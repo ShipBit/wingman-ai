@@ -2037,24 +2037,8 @@ class ScSimulatorScenario(BaseModel):
     beats: list[ScSimulatorBeat]
 
 
-class ScSimulatorControl(BaseModel):
-    """One value the simulator's editor offers (services/sc_telemetry/simulator_control.py CONTROLS)."""
-
-    group: str
-    """player, ship, flight, defense, quantum, fuel, vitals or environment."""
-    key: str
-    kind: str
-    """number, toggle or choice."""
-    min: Optional[float]
-    """For a number: its range and step; None for the other kinds."""
-    max: Optional[float]
-    step: Optional[float]
-    unit: str
-    choices: list[str]
-
-
 class ScSimulatorStatus(BaseModel):
-    """The dev-mode simulator: whether it stands in for the game, where its play head is, and its state."""
+    """The telemetry simulator: whether it stands in for the game and where its play head is."""
 
     active: bool
     scenario: str
@@ -2062,19 +2046,14 @@ class ScSimulatorStatus(BaseModel):
     loop: bool
     speed: float
     speeds: list[float]
-    live_only: bool
-    """Only the fields the live game was seen sending."""
     time: float
     duration: float
     beat: int
     progress: float
     """How far into the current beat, 0 to 1."""
-    state: dict
-    """The simulated state the editor shows, by control key."""
-    overrides: dict
-    """The values pinned by hand, by control key; they hold whatever the timeline does."""
+    repeat: Optional[int]
+    """The beat that plays over and over; None plays on."""
     scenarios: list[ScSimulatorScenario]
-    controls: list[ScSimulatorControl]
 
 
 class ScSimulatorUpdate(BaseModel):
@@ -2085,15 +2064,12 @@ class ScSimulatorUpdate(BaseModel):
     playing: Optional[bool] = None
     loop: Optional[bool] = None
     speed: Optional[float] = None
-    live_only: Optional[bool] = None
     beat: Optional[int] = None
     """Jump to this beat and load its state at once."""
     seek: Optional[float] = None
     """Jump to this second of the scenario."""
-    pin: Optional[dict] = None
-    """Control keys and the values to hold them at."""
-    unpin: Optional[list[str]] = None
-    unpin_all: Optional[bool] = None
+    repeat: Optional[int] = None
+    """Play this beat over and over; -1 plays on into the next beat when it ends."""
 
 
 class ScTelemetryStatus(BaseModel):
