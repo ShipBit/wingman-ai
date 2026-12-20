@@ -105,6 +105,26 @@ def test_the_simulated_reader_sends_frames_the_service_reads_like_the_games():
     assert last.game.state == 3  # in game, so the service reads it
 
 
+def test_an_unchanged_frame_is_not_built_and_sent_again_on_every_tick():
+    clock = Clock()
+    simulator = Simulator("combat", clock=clock)
+    simulator.update(playing=False)
+    messages = []
+    reader = SimulatedReader(simulator, messages.append, lambda state, detail: None, print)
+    reader.start()
+    try:
+        asyncio.run(asyncio.sleep(0.45))
+        paused = len(messages)
+        simulator.update(playing=True)
+        for _ in range(3):
+            clock.now += 0.5
+            asyncio.run(asyncio.sleep(0.15))
+    finally:
+        assert reader.stop()
+    assert paused == 1  # a paused simulator sends its frame once, not on every tick
+    assert len(messages) > paused and messages[-1].header.sequence == len(messages)
+
+
 def test_the_simulator_is_there_without_dev_mode():
     from wingman_core import WingmanCore
 

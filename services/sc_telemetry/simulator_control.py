@@ -18,7 +18,6 @@ from typing import Any, Callable, Optional
 from services.sc_telemetry.situation import SituationTracker
 from services.sc_telemetry.simulator import (
     CATALOG,
-    FRAMES_PER_SECOND,
     POWER_ORDER,
     SCENARIOS,
     Timeline,
@@ -45,6 +44,13 @@ GEAR_SECONDS = 3.3
 DELAY = 8.0
 """Seconds per beat for the scenarios that follow --delay (demo and the quantum jumps keep their own length)."""
 SPEEDS = (0.25, 0.5, 1.0, 2.0, 4.0)
+SENT_PER_SECOND = 10
+"""Frames the simulator sends a second, half the game's 20 (simulator.FRAMES_PER_SECOND): the cockpit asks twice a
+second and skills at most five times, and each frame costs a protobuf round trip, a few per cent of a laptop's CPU."""
+UNCHANGED_EVERY_S = 1.0
+"""A frame that has not changed (paused, a held state) goes again only this often, as the game repeats one: the
+stream stays live (service.FRAME_STALE_S) and nothing is decoded for nothing."""
+
 
 class Simulator:
     """A scenario's timeline with a play head. Thread-safe: the reader thread renders while the API changes it."""
@@ -305,8 +311,9 @@ def target(mode: str, situation: Optional[str] = None) -> tuple[str, int]:
 
 
 class SimulatedReader:
-    """Stands in for reader.TelemetryReader: sends the simulator's frames to the service 20 times a second, as
-    protobuf messages built the way the game's arrive, and takes the default Wingmen's game actions."""
+    """Stands in for reader.TelemetryReader: sends the simulator's frames to the service (SENT_PER_SECOND), as
+    protobuf messages built the way the game's arrive, and takes the default Wingmen's game actions. A frame
+    equal to the last is sent again only now and then, under its old sequence number, as the game repeats one."""
 
     actions = tuple(SimpleNamespace(action_name=name, category="Simulator", holdable=False) for name in ACTIONS)
 
@@ -352,19 +359,29 @@ class SimulatedReader:
         self._on_state(reader.CONNECTED, None)
         live = False
         sequence = 0
+        last: Optional[dict] = None
+        message = None
+        sent_at = 0.0
         while not self._stop.is_set():
             try:
-                message = ParseDict(_clamped(self._simulator.frame()), response_cls())
-                sequence += 1
-                message.header.sequence = sequence
-                message.game.state = 3  # GAME_STATE_IN_GAME
-                if not live:
-                    self._on_state(reader.LIVE, None)
-                    live = True
-                self._on_message(message)
+                frame = _clamped(self._simulator.frame())
+                now = time.monotonic()
+                changed = message is None or frame != last
+                if changed:
+                    message = ParseDict(frame, response_cls())
+                    sequence += 1
+                    message.header.sequence = sequence
+                    message.game.state = 3  # GAME_STATE_IN_GAME
+                    last = frame
+                if changed or now - sent_at >= UNCHANGED_EVERY_S:
+                    if not live:
+                        self._on_state(reader.LIVE, None)
+                        live = True
+                    sent_at = now
+                    self._on_message(message)
             except Exception as error:  # noqa: BLE001 - one bad frame, the simulation goes on
                 self._on_error(error)
-            self._stop.wait(1 / FRAMES_PER_SECOND)
+            self._stop.wait(1 / SENT_PER_SECOND)
         self._on_state(reader.STOPPED, None)
 
 
