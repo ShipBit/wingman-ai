@@ -1,10 +1,10 @@
-"""The dev-mode simulator: plays the scenarios of simulator.py into Core as if the game sent them.
+"""The telemetry simulator: plays the scenarios of simulator.py into Core as if the game sent them.
 
 A SimulatedReader stands in for the gRPC TelemetryReader, so the service, its events, the live view and the
 wingmen see the simulated frames exactly like the game's. The player (Simulator) keeps a scenario's timeline:
 playing, paused, looping, at any speed; a jump to a beat loads that beat's state at once, and overrides pin state
-values on top of the timeline, so a developer can set up a test situation by hand. Only in dev mode
-(settings.debug_mode); WingmanCore checks that before every call.
+values on top of the timeline, so anyone can set up a situation by hand: to build a cockpit without the game, or to
+test. The cockpit switches between it and the game; it needs neither dev mode nor telemetry switched on.
 """
 
 from __future__ import annotations
@@ -417,11 +417,6 @@ class SimulatorController:
             return
         self.active = active
         await ScTelemetryService().simulate(self if active else None)
-
-    async def follow_dev_mode(self, debug_mode: bool) -> None:
-        """The simulator lives only in dev mode: switching dev mode off stops it and gives the game back."""
-        if not debug_mode and self.active:
-            await self.set_active(False)
 
     def status(self) -> dict:
         return {"active": self.active, **self.simulator.status(), "speeds": list(SPEEDS),

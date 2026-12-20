@@ -1223,9 +1223,6 @@ class WingmanCore(WebSocketUser):
             await self._apply_sc_telemetry_settings(self.settings_service.settings)
 
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
-        from services.sc_telemetry.simulator_control import controller
-
-        await controller.follow_dev_mode(settings.debug_mode)
         await ScTelemetryService().apply_settings(
             telemetry_on(settings), settings.star_citizen.game_path,
             port=settings.sc_telemetry.port,
@@ -1309,11 +1306,9 @@ class WingmanCore(WebSocketUser):
         return [ScTelemetryPanel(**panel) for panel in panels()]
 
     def _sc_simulator(self):
-        """The dev-mode simulator; 403 outside dev mode (settings.debug_mode)."""
+        """The telemetry simulator, which the cockpit switches to instead of the game."""
         from services.sc_telemetry.simulator_control import controller
 
-        if not self.settings_service.settings.debug_mode:
-            raise HTTPException(403, "The simulator is only there in dev mode")
         return controller
 
     # GET /sc-telemetry/simulator

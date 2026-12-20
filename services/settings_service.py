@@ -409,8 +409,6 @@ class SettingsService:
         if (
             settings.sc_telemetry != old.sc_telemetry
             or settings.star_citizen != old.star_citizen
-            # Dev mode carries the telemetry simulator: off, it gives the game back.
-            or settings.debug_mode != old.debug_mode
         ):
             await self.settings_events.publish(
                 "sc_telemetry_settings_changed", settings

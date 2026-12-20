@@ -192,7 +192,7 @@ class ScTelemetryService:
             await self._publish_status(force=True)
 
     async def simulate(self, simulation) -> None:
-        """Dev mode: read from the simulator instead of the game (simulation), or back from the game (None)."""
+        """Read from the simulator instead of the game (simulation), or from the game again (None)."""
         async with self._switching:
             self._simulation = simulation
             await self._stop()

@@ -95,33 +95,11 @@ def test_the_simulated_reader_sends_frames_the_service_reads_like_the_games():
     assert last.game.state == 3  # in game, so the service reads it
 
 
-def test_the_simulator_is_only_there_in_dev_mode():
+def test_the_simulator_is_there_without_dev_mode():
     from wingman_core import WingmanCore
 
     core = SimpleNamespace(settings_service=SimpleNamespace(settings=SimpleNamespace(debug_mode=False)))
-    with pytest.raises(HTTPException) as refused:
-        WingmanCore._sc_simulator(core)
-    assert refused.value.status_code == 403
-    core.settings_service.settings.debug_mode = True
     assert WingmanCore._sc_simulator(core) is not None
-
-
-def test_switching_dev_mode_off_stops_the_simulator(monkeypatch):
-    from services.sc_telemetry.simulator_control import SimulatorController
-
-    controller = SimulatorController()
-    switched = []
-
-    async def set_active(active):
-        switched.append(active)
-        controller.active = active
-
-    monkeypatch.setattr(controller, "set_active", set_active)
-    controller.active = True
-    asyncio.run(controller.follow_dev_mode(True))
-    assert switched == []
-    asyncio.run(controller.follow_dev_mode(False))
-    assert switched == [False] and not controller.active
 
 
 def test_the_service_reads_the_simulator_in_place_of_the_game_and_goes_back(telemetry):
