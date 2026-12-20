@@ -46,10 +46,10 @@ MIN_STATE_INTERVAL_S = 0.2
 LOG_EVERY_S = 30.0
 DATA_DIR_NAME = "sc_telemetry"
 ACTIONS_FILE = "actions.json"
+"""The game actions the game listed last, for setting up commands while it is not running."""
 NEVER_SENT = frozenset({"v_eject", "v_emergency_exit", "v_self_destruct"})
 """Game actions Wingman never sends, whoever asks: one misheard word would cost the ship or the pilot. A player
 who wants one by voice binds its key in a command."""
-"""The game actions the game listed last, for setting up commands while it is not running."""
 VARIABLE_RECORD = "windows_variable.json"
 """Whether Core set the Windows variable. Core removes only a variable it set itself, never one set by hand."""
 
