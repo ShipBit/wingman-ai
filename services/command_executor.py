@@ -20,6 +20,9 @@ from services.printr import Printr
 printr = Printr()
 
 
+POWER_CUTS = frozenset({"v_power_set_off", "v_power_set_thrusters_off"})
+"""Game actions a sequence of several steps sends only to a ship that is on the ground: nobody watches each step,
+and a hovering ship without power falls."""
 INPUT_FALLBACK = frozenset({"NOT_ALLOWED", "DISCONNECTED", "UNKNOWN_ACTION", "UNAVAILABLE", "UNAUTHENTICATED"})
 """Results of a Star Citizen action after which the key or mouse input of the same step runs instead: the game could
 not be asked at all (game actions off, no connection, the passphrase refused, gone in a patch). Not after the game said no
@@ -379,6 +382,10 @@ class CommandExecutor:
             use_inputs = True
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
+                if len(command.actions) > 1 and action.sc_action.action_name in POWER_CUTS:
+                    ship = (ScTelemetryService().state() or {}).get("vehicle")
+                    if ship is not None and not ship["landed"]:
+                        raise ActionRejected("The ship is not on the ground.", "NOT_LANDED")
                 result = await ScTelemetryService().trigger(action.sc_action.action_name, action.sc_action.hold_ms)
                 if result == "OK":
                     # A key or mouse input in the same step is the fallback for when the game cannot be asked;

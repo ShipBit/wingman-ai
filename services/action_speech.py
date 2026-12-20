@@ -41,6 +41,8 @@ REASONS = {
     "UNAVAILABLE": "the game did not answer",
     "DEADLINE_EXCEEDED": "the game did not answer in time",
     "FAILED": "the game could not do it",
+    "BLOCKED": "Wingman never sends this action to the game, it is too dangerous to trigger by voice",
+    "NOT_LANDED": "the ship is not on the ground, so its power stays on",
     "late": "the question had already expired",
     "stale": "the situation changed since the question, for example the seat or the ship",
 }

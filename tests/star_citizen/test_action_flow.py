@@ -2,6 +2,7 @@
 runs it. Also what the player hears when an action does not run."""
 
 import asyncio
+from os import path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,6 +12,7 @@ from api.interface import CommandConfig, StarCitizenAction
 from services.action_confirmation import Confirmation
 from services.action_origin import player_action, player_initiated
 from services.command_executor import ActionFailure, CommandExecutor
+from tests.star_citizen.gamelog import until
 from wingmen.wingman import Wingman
 
 
@@ -160,3 +162,73 @@ def test_a_bare_yes_goes_to_the_wingman_that_asked():
     assert Tower.get_wingman_from_text(tower, "Computer, yes") is default
     default.awaiting_answer = True  # two are asking: whoever is named, else the default
     assert Tower.get_wingman_from_text(tower, "yes") is default
+
+
+def test_shipped_sequences_set_a_state_and_never_flip_one():
+    """A sequence runs unattended. A toggle switches off what was already on: 'Launch Sequence' on a powered ship
+    cut its power."""
+    import yaml
+
+    template = path.join(path.dirname(__file__), "..", "..", "templates", "configs", "Star Citizen",
+                         "Computer.template.yaml")
+    with open(template, encoding="utf-8") as handle:
+        commands = yaml.safe_load(handle)["commands"]
+    for command in commands:
+        names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
+        if len(command["actions"]) > 1:
+            assert not [name for name in names if "toggle" in name], command["name"]
+
+
+def _sequence_with_power_off(landed: bool | None):
+    """Runs gear down, then power off, against a game that says whether the ship is on the ground."""
+    from services.sc_telemetry.service import ScTelemetryService
+
+    sent = []
+
+    async def trigger(self, name, hold_ms=None):
+        sent.append(name)
+        return "OK"
+
+    state = None if landed is None else {"vehicle": {"landed": landed}}
+    original = ScTelemetryService.trigger, ScTelemetryService.state
+    ScTelemetryService.trigger, ScTelemetryService.state = trigger, lambda self: state
+
+    async def run():
+        executor = CommandExecutor(None, AsyncMock(), "Test", None)
+        command = CommandConfig(name="Landing", actions=[
+            {"sc_action": {"action_name": "v_deploy_landing_system"}},
+            {"sc_action": {"action_name": "v_power_set_thrusters_off"}},
+            {"sc_action": {"action_name": "v_power_set_off"}}])
+        with player_action():
+            return await executor.execute_command(command)
+
+    try:
+        return sent, asyncio.run(run())[1]
+    finally:
+        ScTelemetryService.trigger, ScTelemetryService.state = original
+
+
+def test_a_sequence_does_not_cut_power_while_the_ship_is_in_the_air():
+    """Power off on a hovering ship drops it (PTU test, 2026-12-18)."""
+    sent, result = _sequence_with_power_off(landed=False)
+    assert sent == ["v_deploy_landing_system"]
+    assert isinstance(result, ActionFailure) and "not on the ground" in result
+    sent, result = _sequence_with_power_off(landed=True)
+    assert sent[-1] == "v_power_set_off" and not isinstance(result, ActionFailure)
+    # Without a ship readout nothing is known, and the sequence runs as it always did.
+    assert _sequence_with_power_off(landed=None)[0][-1] == "v_power_set_off"
+
+
+def test_eject_and_self_destruct_are_never_sent_to_the_game(telemetry, game):
+    async def run():
+        await telemetry.apply_settings(True, "", passphrase="test", actions=True)
+        try:
+            await until(lambda: game.calls == 1)
+            with player_action():
+                for name in ("v_eject", "v_emergency_exit", "v_self_destruct"):
+                    assert await telemetry.trigger(name) == "BLOCKED"
+            assert game.triggered == []
+        finally:
+            await telemetry.stop()
+
+    asyncio.run(run())

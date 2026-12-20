@@ -1001,3 +1001,64 @@ def test_the_latest_events_include_the_telemetry_when_speaking_too(monkeypatch):
 
     answer = asyncio.run(run())
     assert wingman.said == [] and "weapons lock" in answer
+
+
+def _status_of(instruments: dict, landed: bool, lights: dict | None = None) -> str:
+    from services.sc_telemetry.handler import Handler
+    from skills.sc_game_events import telemetry
+
+    handler = Handler()
+    handler.update({"vehicle": {"state": {
+        "name": "AEGS_Avenger_Titan_1", "class_name": "AEGS_Avenger_Titan", "power": {"powerplants": True},
+        "annunciators": {key: f"ANNUNCIATOR_STATE_{value}" for key, value in (lights or {}).items()},
+        "flight": {"instruments": instruments, "state": {"is_landed": True} if landed else {}}}},
+        "weapons": {"weapons": [{"name": "Gun_1", "is_powered": True, "ready_to_fire": True}]}}, 0.0)
+    return telemetry.ship_summary(handler.state)
+
+
+def test_the_ship_status_does_not_turn_a_missing_reading_into_a_value():
+    """The game leaves out what a gauge does not show (PTU capture, 2026-12-18): an unpowered ship with a full
+    tank sent no hydrogen at all, and the answer said 'Hydrogen 0%'."""
+    parked = _status_of({"radar_altitude": 3.7, "heading": 120.0}, landed=True, lights={"wpn": "MINOR_ON"})
+    assert "Hydrogen" not in parked and "g 0.0" not in parked and "gear" not in parked
+    assert "In space" not in parked and "Landed." in parked
+    assert "weapons limited" not in parked  # the light is MINOR with every gun ready
+    hovering = _status_of({"radar_altitude": 6.0, "hydrogen_fuel": 0.5, "g_meter": {"current": 1.0}}, landed=False)
+    assert "Hydrogen 50%" in hovering and "g 1.0" in hovering
+    assert "6 m above the surface below" in hovering and "In space" not in hovering
+    assert "No planet altitude" in _status_of({"speed": 200.0}, landed=False)
+
+
+def test_the_ship_status_does_not_speak_the_no_ground_reading_as_a_height():
+    """In open space the game sends 3.4e38 as the radar altitude (capture 2026-12-20), and the answer gave it as
+    340 undecillion metres above the surface below."""
+    in_space = _status_of({"radar_altitude": 3.4028235e38, "speed": 200.0}, landed=False)
+    assert "No planet altitude" in in_space and "above the surface" not in in_space
+
+
+def test_a_jump_cut_short_is_not_reported_as_an_arrival():
+    from services.sc_telemetry.events import make_event
+    from skills.sc_game_events import telemetry
+
+    assert "have arrived" in telemetry.report(make_event("jump_finished", 0.0))
+    cut_short = telemetry.report(make_event("jump_finished", 0.0, aborted=True))
+    assert "NOT arrived" in cut_short and "have arrived" not in cut_short
+
+
+def test_a_hover_bike_is_not_described_as_a_ship_with_its_shields_and_life_support_off():
+    """A Dragonfly sends a vehicle of type GRAVLEV with no shields and no life support at all (capture 2026-12-20),
+    and the assistant said its life support and shields were offline."""
+    from services.sc_telemetry.handler import Handler
+    from skills.sc_game_events import telemetry
+
+    def status(kind: str) -> str:
+        handler = Handler()
+        handler.update({"vehicle": {"state": {
+            "name": "DRAK_Dragonfly_1", "class_name": "DRAK_Dragonfly", "type": f"VEHICLE_TYPE_{kind}",
+            "power": {"powerplants": True, "engines": True, "weapons": True, "coolers": True, "sensors": True},
+            "annunciators": {"shld": "ANNUNCIATOR_STATE_OFF"}, "flight": {"instruments": {"speed": 20.0}}}}}, 0.0)
+        return telemetry.ship_summary(handler.state) + telemetry.ship_status(handler.state)
+
+    bike, ship = status("GRAVLEV"), status("SPACESHIP")
+    assert "shield" not in bike.lower() and "life support" not in bike
+    assert "shield generators" in ship and "life support" in ship

@@ -79,7 +79,7 @@ REPORTS: dict[str, str] = {
     # what it is, and what it is not where a swap was seen. It names "the user": a report to "you" made the
     # speaker take it as itself ("My left arm ...", "Laura, your Drake Clipper ...").
     "powerplant_offline": "The user's ship: the powerplant just went offline.",
-    "powerplant_online": "The user's ship: the powerplant is back online.",
+    "powerplant_online": "The user's ship: the powerplant is online.",
     "engines_damaged": "The user's ship: the engines are damaged.",
     "engines_offline": "The user's ship: the engines are switched off or offline.",
     "location_changed": "The user is now at {place}.",
@@ -134,6 +134,8 @@ def report(event) -> str:
     data = {k: _literal(v) if isinstance(v, str) else v for k, v in event.data.items()}
     if event.type == "jump_started" and data.get("destination"):
         wording += " Destination: {destination}."
+    if event.type == "jump_finished" and data.get("aborted"):
+        wording = JUMP_CUT_SHORT
     return wording.format_map(_Unknown(data))
 
 
@@ -154,10 +156,9 @@ def ship_status(state: dict) -> str:
         motion = "in a quantum jump"
     else:
         motion = "landed" if vehicle.get("landed") else "flying"
-    off = [flag.replace("_", " ") for flag, on in (vehicle.get("power") or {}).items()
-           if not on and flag != "gravity_generators"]
+    off = _power_off(vehicle)
     power = "power all on" if not off else "power off: " + ", ".join(off)
-    warnings = _warnings(vehicle.get("lights") or {})
+    warnings = _warnings(vehicle.get("lights") or {}, vehicle.get("type", ""))
     return f"Ship now: {motion}, {power}, " + (", ".join(warnings) if warnings else "no warnings") + "."
 
 
@@ -215,7 +216,8 @@ LIGHT_MEANINGS = {
     "thr": {"off": "engines off", "minor_on": "engines damaged", "major_on": "engines starting, failing or in a jump"},
     "shld": {"off": "shields off", "major_on": "shields down or recharging"},
     "prox": {"minor_on": "close to something", "major_on": "collision danger"},
-    "wpn": {"minor_on": "weapons limited", "major_on": "weapons unavailable"},
+    # MINOR stays on with every gun ready to fire (PTU capture, 2026-12-18): it is no warning.
+    "wpn": {"major_on": "weapons unavailable"},
     "hit": {"major_flashing": "taking hits", "major_on": "taking hits"},
     "radr": {"major_on": "being locked on", "off": "radar off"},
 }
@@ -224,9 +226,24 @@ SETTING_NAMES = {"ifcs_coupled": "coupled", "ifcs_esp": "ESP", "ifcs_g_safe": "G
                  "ifcs_gravity_compensation": "gravity compensation"}
 
 
-def _warnings(lights: dict) -> list[str]:
+JUMP_CUT_SHORT = ("The user's quantum jump was cut short before the destination: they dropped out on the way and "
+                  "have NOT arrived.")
+OPEN_VEHICLES = frozenset({"gravlev"})
+"""Vehicle types with no cabin and no shields: a hover bike sends neither, and that is not a system switched off."""
+NOT_ON_OPEN_VEHICLES = frozenset({"life_support", "shield_generators", "shield_emitters"})
+
+
+def _warnings(lights: dict, vehicle_type: str = "") -> list[str]:
     return [meaning for light, meanings in LIGHT_MEANINGS.items()
-            if (meaning := meanings.get(lights.get(light, "")))]
+            if (meaning := meanings.get(lights.get(light, "")))
+            and not (light == "shld" and vehicle_type in OPEN_VEHICLES)]
+
+
+def _power_off(vehicle: dict) -> list[str]:
+    """The power groups that are off, in words; without the ones this kind of vehicle does not have."""
+    missing = NOT_ON_OPEN_VEHICLES if vehicle.get("type") in OPEN_VEHICLES else frozenset()
+    return [flag.replace("_", " ") for flag, on in (vehicle.get("power") or {}).items()
+            if not on and flag != "gravity_generators" and flag not in missing]
 
 
 def ship_summary(state: dict, log_ship: str = "") -> str:
@@ -273,17 +290,24 @@ def ship_summary(state: dict, log_ship: str = "") -> str:
             flight.append(f"heading {instr['heading']:.0f}°")
         flight.append(f"vertical {instr['vertical_speed']:+.0f} m/s")
         lines.append(", ".join(flight).capitalize() + ".")
-    else:
-        lines.append("In space (no planet altitude or heading).")
-    lines.append(f"Hydrogen {instr['hydrogen_fuel'] * 100:.0f}%, boost {instr['boost_reserves'] * 100:.0f}%"
-                 + (" (low)" if instr["boost_critical"] else "") + f", g {instr['g']:.1f}.")
+    elif not vehicle["landed"] and not derived.get("in_jump"):
+        # No planet altitude is sent in space, and none inside a station or above an asteroid either.
+        if instr.get("radar_altitude_sent"):
+            lines.append(f"{instr['radar_altitude']:,.0f} m above the surface below (no planet altitude).")
+        else:
+            lines.append("No planet altitude or heading: in space, or inside a station.")
+    # A reading the game did not send is left out: it is not 0.
+    gauges = ([f"hydrogen {instr['hydrogen_fuel'] * 100:.0f}%"] if instr.get("hydrogen_sent") else []) + [
+        f"boost {instr['boost_reserves'] * 100:.0f}%" + (" (low)" if instr["boost_critical"] else "")] + (
+        [f"g {instr['g']:.1f}"] if instr.get("g_sent") else [])
+    lines.append(", ".join(gauges).capitalize() + ".")
     on = [label for key, label in SETTING_NAMES.items() if vehicle["settings"][key]["active"]]
-    lines.append("Active: " + (", ".join(on) if on else "none") + f"; gear {vehicle['gear']}"
+    lines.append("Active: " + (", ".join(on) if on else "none")
+                 + (f"; gear {vehicle['gear']}" if vehicle["gear"] != "unspecified" else "")
                  + ("; lights on" if vehicle["lights_on"] else "") + ".")
-    off = [flag.replace("_", " ") for flag, value in vehicle["power"].items()
-           if not value and flag != "gravity_generators"]
+    off = _power_off(vehicle)
     lines.append("Power: " + ("all on" if not off else "off: " + ", ".join(off)) + ".")
-    warnings = _warnings(vehicle["lights"])
+    warnings = _warnings(vehicle["lights"], vehicle["type"])
     lines.append("Warnings: " + (", ".join(warnings) if warnings else "none") + ".")
     weapons = state.get("weapons")
     if weapons:

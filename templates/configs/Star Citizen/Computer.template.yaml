@@ -638,11 +638,11 @@ commands:
       - keyboard:
           hotkey: alt+n
       - sc_action:
-          action_name: v_power_toggle
+          action_name: v_power_set_on
         keyboard:
           hotkey: u
       - sc_action:
-          action_name: v_power_toggle_thrusters
+          action_name: v_power_set_thrusters_on
         keyboard:
           hotkey: i
       - wait: 4.0
@@ -651,11 +651,11 @@ commands:
           hold: 0.75
       - wait: 2.0
       - sc_action:
-          action_name: v_toggle_landing_system
+          action_name: v_retract_landing_system
         keyboard:
           hotkey: n
       - sc_action:
-          action_name: v_vtol_toggle
+          action_name: v_vtol_off
         keyboard:
           hotkey: k
   - name: Landing Sequence
@@ -667,11 +667,11 @@ commands:
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_vtol_toggle
+          action_name: v_vtol_on
         keyboard:
           hotkey: k
       - sc_action:
-          action_name: v_toggle_landing_system
+          action_name: v_deploy_landing_system
         keyboard:
           hotkey: n
       - wait: 7.0
@@ -680,11 +680,11 @@ commands:
           hold: 5.0
       - wait: 7.0
       - sc_action:
-          action_name: v_power_toggle_thrusters
+          action_name: v_power_set_thrusters_off
         keyboard:
           hotkey: i
       - sc_action:
-          action_name: v_power_toggle
+          action_name: v_power_set_off
         keyboard:
           hotkey: u
   - name: View 2

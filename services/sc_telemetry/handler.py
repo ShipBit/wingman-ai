@@ -34,6 +34,20 @@ class Thresholds:
     shields_rearm: float = 0.4
 
 
+ENGINES_START_S = 10.0
+"""Engines that are off this soon after the powerplant came on are still starting, not offline: a Terrapin's came
+on 1.65 s after it (capture 2026-12-19), and a pilot switching them on by hand took 6 to 7 s three times
+(capture 2026-12-20)."""
+
+JUMP_ABORTED_ETA_S = 5.0
+"""A jump that ends with more than this left to go was cut short. Four real arrivals ended with 0.03 s or less,
+the one the pilot broke off with 407 s (capture 2026-12-20)."""
+
+NO_GEAR = frozenset({"gravlev"})
+"""Vehicle types whose gear is not the pilot's to work: a hover bike lowers and raises it by itself with its height
+above the ground, so every hop would be reported. The type is the game's own, so no list of bikes is kept."""
+
+
 class _Hold:
     """A boolean that only counts as changed after it has held the new value for a while."""
 
@@ -63,12 +77,24 @@ class _Hold:
         return None
 
 
+def _shields_off(vehicle: dict) -> bool:
+    """Switched off, by the pilot, a master mode or a power cut, and not shot down: the generators have no power
+    or the shield light is out. The level then drains to nothing on its own (PTU capture, 2026-12-18), while
+    shields that were shot down keep their generators running and show the light at MAJOR."""
+    if vehicle["lights"]["shld"] == "off":
+        return True
+    # The generator flag is trusted only next to the shield level: both came with Star Citizen 5.0.
+    return vehicle["shields"] is not None and vehicle["power_sent"] and not vehicle["power"]["shield_generators"]
+
+
 def _ship_readings(vehicle: dict) -> tuple[bool | None, bool | None, bool | None]:
     power = vehicle["power"]
     powered = power["powerplants"] if vehicle["power_sent"] else None
     engines_off = powered and not power["engines"]
     shields, light = vehicle["shields"], vehicle["lights"]["shld"]
-    if shields is not None:
+    if _shields_off(vehicle):
+        down = None
+    elif shields is not None:
         down = shields["level"] <= 0
     elif light == "unspecified" or light.startswith("unknown_"):
         down = None
@@ -103,6 +129,12 @@ class Handler:
         """Health reached 0 and stayed there; only a return to RESPAWN_HEALTH clears it."""
         self._armed: dict[str, bool] = {}
         self._gear = self._vtol = None
+        self._shields_starting = False
+        """Switched off and not yet charged again: empty shields are then a start-up, not a loss."""
+        self._powered_since: float | None = None
+        """When the powerplant was first seen on; None while it is off."""
+        self._jump_eta = 0.0
+        """Seconds to go in the latest frame of a quantum jump."""
         self._cm: dict[str, dict] = {}
         self._uec: int | None = None
         self._uec_pending: tuple[int, float] | None = None
@@ -132,12 +164,18 @@ class Handler:
         player = state["player"]
         actor = frame.get("actor", {}).get("state")
         if actor is None:
-            self._context.clear()
+            # A respawn sends no player for a moment with the game still running: the place before it stays the
+            # one to compare with. Only outside the game world does the next session start fresh.
+            if (frame.get("game") or {}).get("state") != "GAME_STATE_IN_GAME":
+                self._context.clear()
         else:
             location = actor.get("location", {})
             hierarchy = location.get("hierarchy", [])
+            # In a quantum jump the game names only the star system: that is no arrival there.
+            travel = ((frame.get("vehicle") or {}).get("state") or {}).get("quantum_travel") or {}
+            jumping = travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING"
             current = {
-                "location": ("place", hierarchy[-1].get("display_name") if hierarchy else None),
+                "location": ("place", hierarchy[-1].get("display_name") if hierarchy and not jumping else None),
                 "jurisdiction": ("place", location.get("jurisdiction", {}).get("display_name")),
                 "crime_stat": ("rating", actor.get("crime_stat", 0)),
             }
@@ -235,7 +273,10 @@ class Handler:
                                      ("thirst", thresholds.thirst_low, "thirst_low")):
             if player[f"{key}_max"] > 0 and self._crossed_below(key, player[f"{key}_fraction"], limit):
                 fired.append(self._event(event_id, t, percent=round(player[f"{key}_fraction"] * 100)))
-        if player["environment_known"] and self._player_holds["breathless"].update(not player["breathable"], t):
+        down = health is not None and health <= 0.0
+        # No word about the air to a pilot who is down: it changes nothing for them.
+        if player["environment_known"] and not down and self._player_holds["breathless"].update(
+                not player["breathable"], t):
             fired.append(self._event("not_breathable", t))
         fired += self._exhaustion_events(player["heart_rate"], t)
         if player["intoxication"] > 0 and self._armed.get("sober", True):
@@ -310,13 +351,32 @@ class Handler:
             if self._last_vehicle_name is not None and key != self._last_vehicle_name:
                 fired.append(self._event("vehicle_changed", t, vehicle=vehicle["display_name"]))
             self._vehicle_key = self._last_vehicle_name = key
+            self._powered_since = None
             self._baseline(vehicle)
             return fired
         lights, instr = vehicle["lights"], vehicle["instruments"]
         powered, engines_off, shields_down = _ship_readings(vehicle)
+        if not powered:
+            self._powered_since = None
+        elif self._powered_since is None:
+            self._powered_since = t
+        if engines_off and t - self._powered_since < ENGINES_START_S:
+            engines_off = None
         holds = self._holds
         shields = vehicle["shields"]
+        if _shields_off(vehicle):
+            self._shields_starting = True
+        elif shields is None or shields["level"] > 0:
+            self._shields_starting = False
+        if self._shields_starting:
+            shields_down = None
         travel = vehicle["quantum_travel"]
+        jumping = travel is not None and travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING"
+        cut_short = not jumping and self._jump_eta > JUMP_ABORTED_ETA_S
+        self._jump_eta = float(travel.get("eta_seconds", 0.0)) if jumping else 0.0
+        # The WPN light at MAJOR with the weapons still powered is some other fault (one gun of six not ready,
+        # capture 2026-12-20): "no power" would be false.
+        weapons_dead = lights["wpn"] == "major_on" and not (vehicle["power_sent"] and vehicle["power"]["weapons"])
         for key, direct in (("jump", travel), ("shields_down", shields)):
             holds[key].on_s, holds[key].off_s = (0, 0) if direct is not None else self.config["holds"][key]
         changes = {
@@ -326,7 +386,7 @@ class Handler:
             "shields_down": holds["shields_down"].update(shields_down, t),
             # WPN MAJOR only (no power). MINOR also stays on while landed or after quantum mode with the guns firing
             # normally (live test 2026-10-29), so it says too little for an event.
-            "weapons_major": holds["weapons_major"].update(lights["wpn"] == "major_on", t),
+            "weapons_major": holds["weapons_major"].update(weapons_dead, t),
             "boost_critical": holds["boost_critical"].update(instr["boost_critical"], t),
             "landed": holds["landed"].update(vehicle["landed"], t),
             "quantum": holds["quantum"].update(lights["qdrv"] == "nominal", t),
@@ -355,9 +415,13 @@ class Handler:
                 destination = (travel or {}).get("destination", {}).get("display_name")
                 if event_id == "jump_started" and destination:
                     fired.append(self._event(event_id, t, destination=destination))
+                elif event_id == "jump_finished" and cut_short:
+                    fired.append(self._event(event_id, t, aborted=True))
                 else:
                     fired.append(self._event(event_id, t))
-        if shields is not None:
+        if shields is not None and _shields_off(vehicle):
+            self._shield_ready = False  # coming back up from empty is a recharge, not "low"
+        elif shields is not None:
             level = shields["level"]
             if self._shield_ready and 0 < level <= thresholds.shields_low:
                 fired.append(self._event("shields_low", t, percent=round(level * 100)))
@@ -372,6 +436,7 @@ class Handler:
     def _baseline(self, vehicle: dict) -> None:
         """A new vehicle: take its current values silently, so entering a ship is not a burst of events."""
         self._holds = self._ship_holds()
+        self._shields_starting = False
         lights, instr = vehicle["lights"], vehicle["instruments"]
         powered, engines_off, shields_down = _ship_readings(vehicle)
         self._holds["powerplant"].reset(powered)
@@ -380,7 +445,9 @@ class Handler:
         shields = vehicle["shields"]
         self._shield_ready = shields is not None and shields["level"] >= self.thresholds.shields_rearm
         self._holds["shields_down"].reset(shields_down)
-        self._holds["weapons_major"].reset(lights["wpn"] == "major_on")
+        self._holds["weapons_major"].reset(
+            lights["wpn"] == "major_on" and not (vehicle["power_sent"] and vehicle["power"]["weapons"]))
+        self._jump_eta = 0.0
         self._holds["boost_critical"].reset(instr["boost_critical"])
         self._holds["landed"].reset(vehicle["landed"])
         self._holds["quantum"].reset(lights["qdrv"] == "nominal")
@@ -396,7 +463,8 @@ class Handler:
     def _deployment_events(self, vehicle: dict, t: float) -> list[TelemetryEvent]:
         fired = []
         gear = vehicle["gear"]
-        if gear != self._gear and gear in ("deployed", "retracted") and self._gear is not None:
+        if (gear != self._gear and gear in ("deployed", "retracted") and self._gear is not None
+                and vehicle["type"] not in NO_GEAR):
             fired.append(self._event("gear_deployed" if gear == "deployed" else "gear_retracted", t))
         self._gear = gear
         self._vtol = vehicle["vtol"]

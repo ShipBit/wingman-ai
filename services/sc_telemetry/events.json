@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "minimum_core_version": "3.3.0",
-  "revision": 1,
+  "revision": 2,
   "thresholds": {
     "health_low": 0.3,
     "oxygen_low": 0.2,
@@ -82,7 +82,7 @@
     {
       "id": "powerplant_online",
       "group": "ship",
-      "text": "The ship's powerplant is back online.",
+      "text": "The ship's powerplant is online.",
       "cooldown_s": 30
     },
     {

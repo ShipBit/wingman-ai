@@ -8,7 +8,12 @@ from __future__ import annotations
 from services.sc_gamelog.item_names import vehicle_name
 
 NO_PLANET_ALTITUDE = 1e30
-"""Altitude above this (the game sends 3.4028235e38) means: not inside a planet's frame."""
+"""Altitude above this (the game sends 3.4028235e38) means: not inside a planet's frame. Star Citizen 5.0 leaves the
+altitude out there and sends the same number as the radar altitude: nothing below to measure."""
+
+FULL_HEALTH = 100.0
+"""The game's own gauge shows health out of 100. An injury lowers the maximum it sends (95.16 with an injured arm,
+capture 2026-12-20), and 51.8 of that read as 54% where the game showed 51%."""
 
 POWER_FLAGS = ("powerplants", "engines", "weapons", "coolers", "life_support", "gravity_generators", "sensors",
                "shield_generators", "shield_emitters")
@@ -57,7 +62,8 @@ def _player(actor: dict | None) -> dict | None:
         current, maximum = _gauge(vitals.get(key))
         gauges[key] = current
         gauges[f"{key}_max"] = maximum
-        gauges[f"{key}_fraction"] = _fraction(current, maximum)
+        full = FULL_HEALTH if key == "health" and 0 < maximum < FULL_HEALTH else maximum
+        gauges[f"{key}_fraction"] = _fraction(current, full)
     return {
         "locomotion": _enum(state.get("locomotion"), "ACTOR_LOCOMOTION_STATE_"),
         "location": state.get("location"),
@@ -128,8 +134,11 @@ def _vehicle(vehicle: dict | None) -> dict | None:
             "boost_output": float(boost.get("output", 0.0)),
             "boost_reserves": float(boost.get("reserves", 0.0)),
             "boost_critical": bool(boost.get("critical", False)),
-            "radar_altitude_sent": "radar_altitude" in instruments,
+            "radar_altitude_sent": 0 <= float(instruments.get("radar_altitude", -1.0)) < NO_PLANET_ALTITUDE,
             "altitude_sent": "altitude" in instruments,
+            # No presence in the schema: the game leaves these out while the gauge shows nothing (ship unpowered).
+            "hydrogen_sent": "hydrogen_fuel" in instruments,
+            "g_sent": "current" in (instruments.get("g_meter") or {}),
         },
         "settings": {key: {"enabled": bool(settings.get(key, {}).get("enabled", False)),
                            "active": bool(settings.get(key, {}).get("active", False))} for key in SETTINGS}

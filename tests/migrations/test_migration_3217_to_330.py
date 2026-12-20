@@ -95,8 +95,8 @@ def test_a_sequence_gets_actions_only_on_the_steps_that_are_switches(computer):
 
     sent = [a["sc_action"]["action_name"] if a.get("sc_action") else None for a in actions]
     # The held `n` is autoland, another game action than the gear: it stays a key.
-    assert sent == ["v_vtol_toggle", "v_toggle_landing_system", None, None, None, "v_power_toggle_thrusters",
-                    "v_power_toggle"]
+    assert sent == ["v_vtol_on", "v_deploy_landing_system", None, None, None, "v_power_set_thrusters_off",
+                    "v_power_set_off"]
     assert actions[3]["keyboard"] == {"hotkey": "n", "hold": 5.0}
 
 
