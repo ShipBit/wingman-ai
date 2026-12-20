@@ -390,8 +390,8 @@ def test_a_pilot_who_is_down_is_not_told_the_air_is_not_breathable():
 
 
 def test_a_hover_bike_has_no_landing_gear_to_report():
-    """A Dragonfly's gear reading follows its engines and flickers (recorded 2026-12-20: four events in 1.8 s
-    while hovering, and the pilot saying the gear does not work)."""
+    """A hover bike works its gear by itself with its height above the ground (recorded 2026-12-20 on a Dragonfly:
+    18 gear events in ten minutes, four of them in 1.8 s while hovering)."""
     def craft(kind: str, gear: str) -> dict:
         return {"vehicle": {"state": {"name": "DRAK_Dragonfly_1", "type": f"VEHICLE_TYPE_{kind}", "flight": {
             "state": {"gear": f"VEHICLE_COMPONENT_DEPLOYMENT_STATE_{gear}"}}}}}

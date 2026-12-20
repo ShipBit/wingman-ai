@@ -44,7 +44,8 @@ JUMP_ABORTED_ETA_S = 5.0
 the one the pilot broke off with 407 s (capture 2026-12-20)."""
 
 NO_GEAR = frozenset({"gravlev"})
-"""Vehicle types whose gear reading is no landing gear: a hover bike's follows its engines and flickers."""
+"""Vehicle types whose gear is not the pilot's to work: a hover bike lowers and raises it by itself with its height
+above the ground, so every hop would be reported. The type is the game's own, so no list of bikes is kept."""
 
 
 class _Hold:
