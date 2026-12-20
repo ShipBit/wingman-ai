@@ -1,15 +1,17 @@
 """The cockpit's Game.log section, event log and alerts (services/sc_telemetry/cockpit.py), from the game and from the
 simulator."""
 
+import asyncio
 from datetime import UTC, datetime
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 from services.sc_gamelog.service import GameEvent
 from services.sc_telemetry.cockpit import CockpitWatch, from_gamelog, from_telemetry, gamelog_section, merge
 from services.sc_telemetry.events import make_event
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.simulator import SCENARIOS, render, timeline
-from services.sc_telemetry.simulator_control import SimulatedGameLog, Simulator
+from services.sc_telemetry.simulator_control import SimulatedGameLog, Simulator, SimulatorController
+from tests.star_citizen.gamelog import FIRST, LOGIN, until, write_game_log
 
 T0 = 1_800_000_000.0
 
@@ -164,3 +166,58 @@ def test_the_simulated_fight_on_foot_leaves_injuries_and_a_jump_back_rewrites_th
     simulator.jump(1)  # taking fire from the gate: only the first hit so far
     simulator.state()
     assert list(simulator.log.state()["injuries"]) == ["torso"]
+
+
+def test_the_simulator_s_cockpit_view_has_its_log_events_and_alerts():
+    from wingman_core import WingmanCore
+
+    controller = SimulatorController()
+    controller.simulator.update(scenario="combat", playing=False)
+    missile = next(i for i, (_, _, item, _, _) in enumerate(controller.simulator._line.spans)
+                   if item.label.startswith("Missile inbound"))
+    core = SimpleNamespace(_sc_simulator=lambda: controller)
+    WingmanCore.get_sc_simulator_live(core)  # the first frame is the handler's baseline
+    controller.simulator.update(beat=missile)
+    live = WingmanCore.get_sc_simulator_live(core)
+
+    assert live.alerts[0].id == "missile_inbound" and live.alerts[0].tone == "critical"
+    assert live.gamelog.available and live.gamelog.source == "simulator" and live.gamelog.ship == "Aegis Gladius"
+    assert [c.name for c in live.gamelog.contracts] == ["Bounty: Hostile Scout"]
+    kinds = [event.kind for event in live.events]
+    assert {"missile_inbound", "mission_accepted", "ship_entered"} <= set(kinds)
+    assert [event.at for event in live.events] == sorted((event.at for event in live.events), reverse=True)
+
+
+def test_the_preview_of_a_fight_on_foot_shows_its_injuries():
+    from wingman_core import WingmanCore
+
+    live = WingmanCore.get_sc_telemetry_preview(SimpleNamespace(), "on_foot", "combat")
+    assert live.gamelog.source == "preview"
+    assert {(i.part, i.tier) for i in live.gamelog.injuries} == {("torso", 3), ("left_arm", 1)}
+    assert any(event.text == "Drew P4-AR Rifle" for event in live.events)
+
+
+INJURY = ('<2026-09-28T10:00:05.000Z> [Notice] <SHUDEvent_OnNotification> Added notification '
+          '"Minor Injury Detected - Right leg - Tier 3 Treatment Required : " [39] to queue. New queue size: 1, '
+          'MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: []\n')
+
+
+def test_the_live_view_carries_the_game_s_log(reader, telemetry, tmp_path):
+    from wingman_core import WingmanCore
+
+    write_game_log(tmp_path, FIRST, LOGIN, INJURY)
+    core = SimpleNamespace(_sc_simulator=SimulatorController)
+    core._sc_cockpit = lambda service: WingmanCore._sc_cockpit(core, service)
+
+    async def run():
+        await reader.start(str(tmp_path / "game"))
+        await until(lambda: reader.recent(10, {"injury"}))
+        live = WingmanCore.get_sc_telemetry_live(core)
+        await reader.stop()
+        return live
+
+    live = asyncio.run(run())
+    assert not live.live and live.alerts == []
+    assert live.gamelog.source == "game" and live.gamelog.environment == "LIVE"
+    assert [(i.part, i.severity, i.tier) for i in live.gamelog.injuries] == [("right_leg", "minor", 3)]
+    assert live.events[0].text == "Minor injury: right leg – tier 3"

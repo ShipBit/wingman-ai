@@ -1268,7 +1268,25 @@ class WingmanCore(WebSocketUser):
             situation=player.get("situation"),
             activity=player.get("activity") if frame else None,
             frame=frame if raw else None,
+            **self._sc_cockpit(service),
         )
+
+    def _sc_cockpit(self, service) -> dict:
+        """The cockpit's Game.log, event log and alerts while the telemetry service reads the game, or the
+        simulator in its place (whose Game.log then is the simulator's)."""
+        from services.sc_gamelog.service import ScGameLogService
+        from services.sc_telemetry.cockpit import from_telemetry, view
+
+        own, alerts = service.cockpit()
+        entries = [from_telemetry(event) for event in service.recent(limit=200)] + own
+        controller = self._sc_simulator()
+        if controller.active:
+            log_state, log_events = controller.gamelog()
+            source = "simulator"
+        else:
+            log = ScGameLogService()
+            log_state, log_events, source = log.state(), log.recent(limit=200), "game"
+        return view(entries, alerts, log_state, log_events, source)
 
     # GET /sc-telemetry/simulator/live
     def get_sc_simulator_live(self, raw: bool = False) -> ScTelemetryLive:
@@ -1277,9 +1295,14 @@ class WingmanCore(WebSocketUser):
         from services.sc_telemetry.live import view as live_view
         from services.sc_telemetry.situation import Situation, activity
 
-        preview = self._sc_simulator().preview()
+        from services.sc_telemetry.cockpit import view as cockpit_view
+
+        controller = self._sc_simulator()
+        preview = controller.preview()
         frame = preview["frame"]
         vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        entries, alerts = controller.cockpit()
+        log_state, log_events = controller.gamelog()
         return ScTelemetryLive(
             live=True,
             vehicle=vehicle.get("class_name") or None,
@@ -1290,6 +1313,7 @@ class WingmanCore(WebSocketUser):
             situation=preview["situation"],
             activity=activity(frame, Situation(preview["mode"], preview["situation"])),
             frame=frame if raw else None,
+            **cockpit_view(entries, alerts, log_state, log_events, "simulator"),
         )
 
     # GET /sc-telemetry/preview
@@ -1300,11 +1324,18 @@ class WingmanCore(WebSocketUser):
         from services.sc_telemetry.situation import Situation, activity
         from services.sc_telemetry.live import view as live_view
 
+        from services.sc_telemetry.cockpit import CockpitWatch, view as cockpit_view
+        from services.sc_telemetry.normalize import normalize
+
         try:
             frame = preview.frame(mode, situation)
+            log_state, log_events = preview.gamelog(mode, situation)
         except ValueError as error:
             raise HTTPException(404, str(error)) from None
         vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        # One frame: the alerts it shows by itself (a missile light, thin air), without the holds of a stream.
+        watch = CockpitWatch()
+        watch.update(normalize(frame), time.time())
         return ScTelemetryLive(
             live=False,
             vehicle=vehicle.get("class_name") or None,
@@ -1315,6 +1346,7 @@ class WingmanCore(WebSocketUser):
             situation=situation or None,
             activity=activity(frame, Situation(mode, situation or None)),
             frame=None,
+            **cockpit_view([], watch.alerts, log_state, log_events, "preview"),
         )
 
     # GET /sc-telemetry/fields

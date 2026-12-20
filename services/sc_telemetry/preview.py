@@ -43,3 +43,24 @@ def frame(mode: str, situation: Optional[str] = None) -> dict:
     start, duration, *_ = line.spans[beat]
     t = start + duration * fraction
     return render(line.at(t), None)
+
+
+def gamelog(mode: str, situation: Optional[str] = None) -> tuple[dict, list]:
+    """The Game.log of the same moment: the scenario's records up to its beat, dated as if it played up to now
+    (simulator_control.SimulatedGameLog). ValueError for an unknown state."""
+    import time
+
+    from services.sc_telemetry.simulator_control import SimulatedGameLog
+
+    try:
+        scenario, beat, fraction = MOMENTS[(mode, situation or None)]
+    except KeyError:
+        raise ValueError(f"no preview for {mode} / {situation}") from None
+    line = timeline(scenario, DELAY)
+    start, duration, *_ = line.spans[beat]
+    moment, now = start + duration * fraction, time.time()
+    log = SimulatedGameLog()
+    for begin, _, item, _, _ in line.spans[: beat + 1]:
+        for record in item.records:
+            log.write(record, now - (moment - begin))
+    return log.state(), log.recent()
