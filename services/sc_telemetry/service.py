@@ -379,6 +379,7 @@ class ScTelemetryService:
         events = self._data.events if self._data else None
         self._handler = Handler(events)
         self._situation = SituationTracker()
+        self._player: dict = {}
         self._history.clear()
         if events:
             for rule in events.rules:
@@ -397,11 +398,20 @@ class ScTelemetryService:
                 return Situation()
             return replace(self._situation.state)
 
+    def player_state(self) -> Optional[dict]:
+        """The player's state as Core detects it, the same for the cockpit, the skills and the Wingmen's events:
+        mode, situation, activity, life, suffocating and since when each holds (unix time). None while no frame
+        comes."""
+        with self._lock:
+            if self._state is None or not self._fresh():
+                return None
+            return dict(self._player)
+
     def incapacitated(self, _event=None) -> None:
-        """The Game.log's Incapacitated notice: health at 0 around now is being downed, not dead."""
+        """The Game.log's Incapacitated notice: health at 0 around now is being downed, not dead. The handler
+        decides, and the situation follows it (_on_message)."""
         with self._lock:
             self._handler.mark_downed(time.time())
-            self._situation.mark_downed(time.monotonic())
 
     def snapshot(self) -> Optional[dict]:
         """One frame and all its views, even if a newer one arrives during conversion."""
@@ -629,7 +639,11 @@ class ScTelemetryService:
                 self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
-            self._situation.update(frame, time.monotonic())
+            from services.sc_telemetry.situation import life_of
+
+            # One verdict on death and being downed: the handler's, with its holds and respawn rules.
+            situation = self._situation.update(frame, time.monotonic(), life=life_of(self._handler.latest))
+            self._follow_player(situation, self._situation.activity(frame), t)
             previous = self._state or {}
             current = self._handler.latest
             for section, key in (("vehicle", "name"), ("player", "seat")):
@@ -657,6 +671,16 @@ class ScTelemetryService:
             self._log_limited("broken", f"part of a frame left out, a game patch may have changed it: {broken[0]}")
         if events:
             self._call_soon(self._deliver, generation, events)
+
+    def _follow_player(self, situation, activity: Optional[str], t: float) -> None:
+        """The player state for player_state(), with since when its mode and situation and its activity hold."""
+        previous = self._player
+        layout = (situation.mode, situation.situation)
+        since = previous["since"] if (previous.get("mode"), previous.get("situation")) == layout else t
+        activity_since = previous["activity_since"] if previous.get("activity") == activity else t
+        self._player = {"mode": situation.mode, "situation": situation.situation, "activity": activity,
+                        "life": situation.life, "suffocating": situation.suffocating, "since": since,
+                        "activity_since": activity_since}
 
     def _absorb_contract(self, frame: dict) -> None:
         """The tracked contract, kept between frames like the SDK's ContractLatch (contract.rs): its details arrive

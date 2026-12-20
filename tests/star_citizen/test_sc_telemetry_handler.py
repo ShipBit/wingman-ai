@@ -436,3 +436,19 @@ def test_a_hover_bike_neither_lands_nor_takes_off():
 
     assert events_of("GRAVLEV") == []
     assert events_of("SPACESHIP") == ["took_off", "landed"]
+
+
+def test_downed_then_the_games_dead_event_is_a_death():
+    def pilot(events=()) -> dict:
+        frame = {"actor": {"vitals": {"health": {"max": 100.0}}}}
+        if events:
+            frame["events"] = {"events": [{"type": f"GAME_EVENT_TYPE_{event}"} for event in events]}
+        return frame
+
+    handler = Handler()
+    handler.update({"actor": {"vitals": {"health": {"current": 100.0, "max": 100.0}}}}, 0.0)
+    handler.mark_downed(1.0)
+    fired = [event.type for t in (1.0, 5.0) for event in handler.update(pilot(), t)]
+    fired += [event.type for event in handler.update(pilot(("ACTOR_DEAD",)), 20.0)]
+    assert fired == ["player_down", "player_died"]
+    assert handler.state["derived"]["player_dead"]

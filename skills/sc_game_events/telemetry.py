@@ -150,6 +150,29 @@ def ship_name(vehicle: dict) -> str:
     return f"{name} ({maker})" if maker else name
 
 
+MODE_WORDS = {"on_foot": "on foot", "ship": "in a ship's pilot seat", "turret": "in a turret",
+              "ground_vehicle": "on a ground vehicle"}
+SITUATION_WORDS = {"combat": "in a fight", "quantum": "in NAV mode or quantum travel",
+                   "landing": "taking off or landing"}
+
+
+def player_line(player: dict | None, now: float) -> str | None:
+    """Core's verdict on what the user is doing (sc_telemetry.situation()), as one sentence for every line and
+    answer; None without one. An activity Core adds later still reads, as plain words."""
+    if not player or not player.get("mode"):
+        return None
+    words = [MODE_WORDS.get(player["mode"], str(player["mode"]).replace("_", " "))]
+    if player.get("situation"):
+        words.append(SITUATION_WORDS.get(player["situation"], str(player["situation"]).replace("_", " ")))
+    line = "Core reads the user as " + ", ".join(words)
+    if player.get("activity"):
+        line += ", right now: " + str(player["activity"]).replace("_", " ")
+        since = player.get("activity_since")
+        if since is not None and now - since >= 1:
+            line += f" (for {round(now - since)} s)"
+    return line + "."
+
+
 def ship_status(state: dict) -> str:
     """One live sentence about the ship for every line, so the model has a current state to go by instead of
     its own last lines: landed / flying / in a jump, power, warnings."""

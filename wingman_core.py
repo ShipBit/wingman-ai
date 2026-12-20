@@ -1248,12 +1248,11 @@ class WingmanCore(WebSocketUser):
         """The live telemetry view: every value the game sends now, named and formatted. The client asks while
         the view is open; nothing is computed otherwise."""
         from services.sc_telemetry.live import view
-        from services.sc_telemetry.situation import activity
 
         service = ScTelemetryService()
         frame = service.frame()
         status = service.status()
-        situation = service.situation()
+        player = service.player_state() or {}
         contract = service.tracked_contract()
         if frame is not None and contract and contract.get("details"):
             # Its details come once per revision; the service keeps them between frames.
@@ -1265,9 +1264,9 @@ class WingmanCore(WebSocketUser):
             frames=service.frames,
             age_seconds=service.last_frame_age,
             groups=view(frame),
-            mode=situation.mode,
-            situation=situation.situation,
-            activity=activity(frame, situation) if frame else None,
+            mode=player.get("mode"),
+            situation=player.get("situation"),
+            activity=player.get("activity") if frame else None,
             frame=frame if raw else None,
         )
 

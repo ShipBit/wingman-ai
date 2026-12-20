@@ -28,7 +28,10 @@ a two-hour annotated session of build 5.0.205, December 2026):
   overheated reported it in SCM) or the drive travelling or cooling down.
 - Landing: airborne with the gear down or moving, which covers both the approach and the take-off.
 - Dead: health at 0 (proto3 leaves the field out) or the game's ACTOR_DEAD event. Downed only with the Game.log's
-  "Incapacitated" notification (mark_downed). The game's own ACTOR_DOWNED event says nothing: it came with a ship
+  "Incapacitated" notification (mark_downed). In Core the event handler (handler.py) decides this, with its holds
+  and its respawn rules, and the service hands its verdict to update() as `life`, so the cockpit, the skills and the
+  Wingmen's events always agree; the tracker's own reading is for the simulator and the preview, which run without
+  a handler. The game's own ACTOR_DOWNED event says nothing: it came with a ship
   destroyed around its pilot, which the Game.log logged as `[ActorState] Dead`, and ACTOR_DEAD came 17 s after an
   on-foot death. Both deaths of the session showed health 0 and no Incapacitated notification.
 """
@@ -37,6 +40,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
+
+_OWN = object()
+"""update() without `life`: the tracker reads death and being downed itself."""
 
 MODES = ("on_foot", "ship", "turret", "ground_vehicle")
 SITUATIONS: dict[str, tuple[str, ...]] = {
@@ -313,7 +319,9 @@ class SituationTracker:
         if self.state.life == "dead" and abs(self._downed_hint - self._last_t) <= DOWNED_HINT_SECONDS:
             self.state.life = "downed"
 
-    def update(self, frame: dict, t: float) -> Situation:
+    def update(self, frame: dict, t: float, life=_OWN) -> Situation:
+        """`life`: dead, downed or None as someone else decided it (the service passes the event handler's
+        verdict, life_of); left out, the tracker reads it from the frame."""
         self._last_t = t
         mode = detect_mode(frame) or self.state.mode or "on_foot"
         if self.state.mode is None or mode == self.state.mode:
@@ -326,7 +334,7 @@ class SituationTracker:
             self._candidate = None
             self._combat_until = 0.0
             self._missile_since = None
-        self.state.life = self._life(frame, t)
+        self.state.life = self._life(frame, t) if life is _OWN else life
         self.state.situation = self._situation(frame, t)
         self.state.suffocating = self.state.life is None and t < self._suffocating_until
         return self.state
@@ -393,6 +401,14 @@ class SituationTracker:
                 ("DEPLOYED", "DEPLOYING", "RETRACTING")):
             return "landing"
         return None
+
+
+def life_of(handler_state: dict) -> Optional[str]:
+    """dead, downed or None from the event handler's state (handler.py: derived player_down and player_dead)."""
+    derived = (handler_state or {}).get("derived") or {}
+    if not derived.get("player_down"):
+        return None
+    return "dead" if derived.get("player_dead") else "downed"
 
 
 def panels() -> list[dict]:

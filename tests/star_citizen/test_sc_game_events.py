@@ -478,12 +478,12 @@ def _subscribe(event_type, callback):
     return SimpleNamespace(unsubscribe=lambda: None)
 
 
-def _sources(wingman, log=True, telemetry=True, state=None, status="live", released=True):
+def _sources(wingman, log=True, telemetry=True, state=None, status="live", released=True, player=None):
     """Which of Core's two sources run, without starting them."""
     wingman.sc_gamelog = SimpleNamespace(available=log, on=_subscribe, state=lambda: None)
     wingman.sc_telemetry = SimpleNamespace(
         released=released, available=telemetry, answering=telemetry and status in ("live", "connected"),
-        on=_subscribe, state=lambda: state,
+        on=_subscribe, state=lambda: state, situation=lambda: player,
         status=SimpleNamespace(state=SimpleNamespace(value=status)),
     )
 
@@ -997,7 +997,7 @@ def test_only_when_asked_says_nothing_and_still_answers(reader, tmp_path, monkey
         await reader.start(str(tmp_path / "game"))
         wingman.sc_telemetry = SimpleNamespace(
             released=True, available=True, answering=True, on=_subscribe, state=lambda: None,
-            status=SimpleNamespace(state=SimpleNamespace(value="live")),
+            situation=lambda: None, status=SimpleNamespace(state=SimpleNamespace(value="live")),
         )
         skill = _skill(wingman, speak_about_events=False)
         await skill.prepare()
@@ -1095,3 +1095,20 @@ def test_a_hover_bike_is_not_described_as_a_ship_with_its_shields_and_life_suppo
     bike, ship = status("GRAVLEV"), status("SPACESHIP")
     assert "shield" not in bike.lower() and "life support" not in bike
     assert "shield generators" in ship and "life support" in ship
+
+
+def test_every_line_and_answer_says_what_core_reads_the_user_as_doing():
+    from skills.sc_game_events import telemetry
+
+    player = {"mode": "ship", "situation": "combat", "activity": "weapons_lock", "since": 90.0,
+              "activity_since": 100.0}
+    assert telemetry.player_line(player, 112.0) == (
+        "Core reads the user as in a ship's pilot seat, in a fight, right now: weapons lock (for 12 s).")
+    assert telemetry.player_line({"mode": "on_foot", "situation": None, "activity": "a_new_one"}, 0.0) == (
+        "Core reads the user as on foot, right now: a new one.")
+    assert telemetry.player_line(None, 0.0) is None
+    wingman = FakeWingman()
+    _sources(wingman, log=False, state={"player": None, "vehicle": None}, player=player)
+    skill = _skill(wingman)
+    answer = asyncio.run(skill.star_citizen_status("pilot"))
+    assert answer.startswith("Now: Core reads the user as in a ship's pilot seat, in a fight")

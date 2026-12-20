@@ -303,9 +303,13 @@ def test_the_simulator_steps_aside_when_the_game_starts_sending(telemetry, game)
 
 
 def test_the_game_logs_incapacitated_notice_makes_health_at_zero_downed(telemetry):
+    # The handler decides, and the service's situation follows its verdict.
+    from services.sc_telemetry.situation import life_of
+
     telemetry.incapacitated()
     walker = {"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_ON_FOOT"},
                         "vitals": {"health": {"max": 100.0}}}}
-    telemetry._situation.update(walker, time.monotonic())
-    assert telemetry._situation.state.life == "downed"
-    assert telemetry._handler._downed_hint > 0
+    now = time.time()
+    for step in range(5):
+        telemetry._handler.update(walker, now + step)
+    assert life_of(telemetry._handler.latest) == "downed"

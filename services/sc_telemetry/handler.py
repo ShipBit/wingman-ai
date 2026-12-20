@@ -211,6 +211,11 @@ class Handler:
         if player is not None:
             player["locomotion"] = self._smooth_locomotion(player["locomotion"], t)
             fired += self._player_events(player, t, thresholds)
+        if self._dead and not self._died and "actor_dead" in state["game_events"]:
+            # Downed, then the game's own word that the player died (bled out, or gave up): 17 s after the health
+            # reached 0 in a capture of 2026-12-20.
+            self._died = True
+            fired.append(self._event("player_died", t))
         if self._first_frame_t is None:
             self._first_frame_t = t
         if state["vehicle"] is not None:

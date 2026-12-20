@@ -1,6 +1,7 @@
 """The dev-mode simulator: a developer plays scenarios into Core, jumps to their beats and pins values by hand."""
 
 import asyncio
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -124,6 +125,29 @@ def test_the_service_reads_the_simulator_in_place_of_the_game_and_goes_back(tele
         assert telemetry.status().vehicle and "Gladius" in telemetry.status().vehicle
         await telemetry.simulate(None)  # telemetry is off in the settings: nothing reads after the simulator
         assert not telemetry.running and telemetry.frame() is None
+
+    asyncio.run(run())
+
+
+def test_skills_read_the_players_state_as_core_detects_it(telemetry):
+    from services.sc_telemetry.simulator_control import SimulatorController
+    from tests.star_citizen.gamelog import until
+    from wingmen.facade import SkillScTelemetry
+
+    controller = SimulatorController()
+    controller.show("turret")
+    facade = SkillScTelemetry()
+
+    async def run():
+        assert facade.situation() is None  # nothing comes yet
+        await telemetry.simulate(controller)
+        await until(lambda: (facade.situation() or {}).get("mode") == "turret")
+        state = facade.situation()
+        assert state["situation"] is None and state["activity"] == "weapons_lock"
+        assert state["life"] is None and state["since"] <= state["activity_since"] <= time.time()
+        state["mode"] = "ship"  # a copy
+        assert facade.situation()["mode"] == "turret"
+        await telemetry.simulate(None)
 
     asyncio.run(run())
 
