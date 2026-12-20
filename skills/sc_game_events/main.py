@@ -101,7 +101,7 @@ MAX_WAITING = 16
 LEAD_EVENTS = frozenset({
     "location_arrived", "location_departed", "qt_arrived", "jump_finished",
     "mission_accepted", "mission_complete", "mission_failed",
-    "injury", "incapacitated", "player_down", "health_low", "under_fire",
+    "injury", "incapacitated", "player_down", "player_died", "health_low", "under_fire",
 })
 """What a line is about when several reports wait: where the user now is, a
 mission's turn, danger to life. They go first and the prompt calls the first

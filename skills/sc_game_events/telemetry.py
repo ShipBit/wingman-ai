@@ -38,7 +38,7 @@ SWITCHES: dict[str, tuple[str, tuple[str, ...]]] = {
     "tm_gear": (FLIGHT, ("gear_deployed", "gear_retracted")),
     "tm_quantum_mode": (FLIGHT, ("quantum_mode_on", "quantum_mode_off")),
     "tm_health": (SURVIVAL, ("health_low",)),
-    "tm_down": (SURVIVAL, ("player_down", "respawned")),
+    "tm_down": (SURVIVAL, ("player_down", "player_died", "respawned")),
     "tm_oxygen": (SURVIVAL, ("oxygen_low", "not_breathable")),
     "tm_exhausted": (BODY, ("exhausted",)),
     "tm_hunger_thirst": (BODY, ("hunger_low", "thirst_low")),
@@ -65,7 +65,8 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     "source_fuel": (LOG, frozenset({"fuel_low"}), frozenset({"hydrogen_low"})),
     # The telemetry sees the jump start and end to the second; the log only the arrival.
     "source_quantum_arrival": (TELEMETRY, frozenset({"qt_arrived"}), frozenset({"jump_started", "jump_finished"})),
-    # The telemetry sees going down and the respawn, both tested live.
+    # The telemetry sees a death and the respawn, both tested live; it tells being downed only from the log's
+    # Incapacitated notice, so a death (player_died) is not in this pair and always comes from the telemetry.
     "source_location": (LOG, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
     "source_jurisdiction": (LOG, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
     "source_crime_stat": (LOG, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
@@ -109,6 +110,7 @@ REPORTS: dict[str, str] = {
     "ground_vehicle_entered": "The user is now in {vehicle}.",
     "health_low": "The user's health is low: {percent} percent.",
     "player_down": "The user is down and needs help. They are NOT stable or healed.",
+    "player_died": "The user has died. They are NOT down or waiting for help: they will respawn.",
     "respawned": "The user has respawned.",
     "oxygen_low": "The user's oxygen is low: {percent} percent.",
     "not_breathable": "The air around the user is not breathable. This is the outside air, not a ship system.",

@@ -2,7 +2,8 @@
 
 It applies the quirk rules from the field-test report once, so no skill has to repeat them:
 heading only inside a planet frame and outside jumps, EVA flicker smoothed, settings and lights debounced, death
-from health alone, countermeasure burst size learnt, a new vehicle starts a fresh silent baseline.
+from health alone (downed only when the Game.log says so), countermeasure burst size learnt, a new vehicle starts a
+fresh silent baseline.
 """
 from __future__ import annotations
 
@@ -43,9 +44,17 @@ JUMP_ABORTED_ETA_S = 5.0
 """A jump that ends with more than this left to go was cut short. Four real arrivals ended with 0.03 s or less,
 the one the pilot broke off with 407 s (capture 2026-12-20)."""
 
-NO_GEAR = frozenset({"gravlev"})
-"""Vehicle types whose gear is not the pilot's to work: a hover bike lowers and raises it by itself with its height
-above the ground, so every hop would be reported. The type is the game's own, so no list of bikes is kept."""
+NO_GEAR = frozenset({"gravlev", "ground", "boat"})
+"""Vehicle types whose gear is not the pilot's to work and that never really land: a hover bike lowers and raises
+its gear by itself with its height above the ground, so every hop would be a landing and a take-off (eight of them
+in five rides, capture 2026-12-20). The type is the game's own, so no list of bikes is kept."""
+
+DEATH_AFTER_S = 3.0
+"""Health at 0 this long is a death, unless the Game.log's Incapacitated notice came near it (mark_downed): both
+deaths of a two-hour session (a ship shot down around its pilot, a fight on foot) showed health 0 and no such
+notice, and the game's own ACTOR_DOWNED event came with the first of them (capture 2026-12-20). The wait gives the
+log line time to arrive."""
+DOWNED_HINT_S = 10.0
 
 
 class _Hold:
@@ -117,7 +126,9 @@ class Handler:
         self._last_vehicle_name: str | None = None
         """The last vehicle seen at all, for 'vehicle_changed'."""
         self._holds = self._ship_holds()
-        self._player_holds = {"down": _Hold(1.0), "breathless": _Hold(2.0, 2.0)}
+        self._player_holds = {"down": _Hold(DEATH_AFTER_S), "breathless": _Hold(2.0, 2.0)}
+        self._downed_hint = -1e9
+        """When the Game.log last said the player is incapacitated."""
         self._context = {}
         self._player_seen = False
         self._first_frame_t: float | None = None
@@ -126,7 +137,9 @@ class Handler:
         self._ground_vehicle: str | None = None
         self._spikes: deque[tuple[float, str]] = deque()
         self._dead = False
-        """Health reached 0 and stayed there; only a return to RESPAWN_HEALTH clears it."""
+        """Health reached 0 and stayed there (dead or downed); only a return to RESPAWN_HEALTH clears it."""
+        self._died = False
+        """Of those, a death rather than being downed."""
         self._armed: dict[str, bool] = {}
         self._gear = self._vtol = None
         self._shields_starting = False
@@ -212,6 +225,7 @@ class Handler:
         state["derived"]["in_jump"] = self._holds["jump"].value if state["vehicle"] else False
         state["derived"]["heading_valid"] = state["derived"]["heading_valid"] and not state["derived"]["in_jump"]
         state["derived"]["player_down"] = self._dead
+        state["derived"]["player_dead"] = self._dead and self._died
         if state["weapons"] is not None:
             state["weapons"]["countermeasures"] = {
                 kind: {"count": count, "burst": self._cm.get(kind, {}).get("burst", 0)}
@@ -219,6 +233,10 @@ class Handler:
             }
         self._state = state
         return fired
+
+    def mark_downed(self, t: float) -> None:
+        """The Game.log said the player is incapacitated: health at 0 near this time is being downed, not dead."""
+        self._downed_hint = t
 
     def _event(self, event_id: str, t: float, **data) -> TelemetryEvent:
         return make_event(event_id, t, specs=self.specs, **data)
@@ -259,10 +277,12 @@ class Handler:
         if health is not None:
             if self._player_holds["down"].update(health <= 0.0, t):
                 self._dead = True
-                fired.append(self._event("player_down", t))
+                # The notice may come before the health reaches 0 or while the hold waits for it.
+                self._died = t - self._downed_hint > DEATH_AFTER_S + DOWNED_HINT_S
+                fired.append(self._event("player_died" if self._died else "player_down", t))
             if self._dead and health >= self.timing["RESPAWN_HEALTH"]:
                 # Not tied to the 'down' hold: health may pass through other values on the way back.
-                self._dead = False
+                self._dead = self._died = False
                 self._player_holds["down"].reset(False)
                 self._armed["health"] = True
                 fired.append(self._event("respawned", t))
@@ -388,7 +408,7 @@ class Handler:
             # normally (live test 2026-10-29), so it says too little for an event.
             "weapons_major": holds["weapons_major"].update(weapons_dead, t),
             "boost_critical": holds["boost_critical"].update(instr["boost_critical"], t),
-            "landed": holds["landed"].update(vehicle["landed"], t),
+            "landed": holds["landed"].update(vehicle["landed"], t) if vehicle["type"] not in NO_GEAR else None,
             "quantum": holds["quantum"].update(lights["qdrv"] == "nominal", t),
             "jump": holds["jump"].update(
                 travel.get("state") == "QUANTUM_TRAVEL_STATE_TRAVELING" if travel is not None else

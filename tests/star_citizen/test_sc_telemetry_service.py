@@ -220,7 +220,7 @@ def test_the_fake_game_script_flies_a_session_with_every_moment(monkeypatch):
     found = ids(events)
     for expected in ("powerplant_online", "took_off", "gear_retracted", "locked_on", "under_fire", "shields_down",
                      "shields_restored", "jump_started", "jump_finished", "uec_changed", "hydrogen_low", "landed",
-                     "gear_deployed", "player_down", "respawned"):
+                     "gear_deployed", "player_died", "respawned"):
         assert expected in found, expected
     assert found.index("jump_started") < found.index("jump_finished")
     assert not [event for event in events if event.time < 1_000_010.0]  # the baseline is quiet
@@ -300,3 +300,12 @@ def test_the_simulator_steps_aside_when_the_game_starts_sending(telemetry, game)
             await telemetry.stop()
 
     asyncio.run(run())
+
+
+def test_the_game_logs_incapacitated_notice_makes_health_at_zero_downed(telemetry):
+    telemetry.incapacitated()
+    walker = {"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_ON_FOOT"},
+                        "vitals": {"health": {"max": 100.0}}}}
+    telemetry._situation.update(walker, time.monotonic())
+    assert telemetry._situation.state.life == "downed"
+    assert telemetry._handler._downed_hint > 0

@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "minimum_core_version": "3.3.0",
-  "revision": 2,
+  "revision": 3,
   "thresholds": {
     "health_low": 0.3,
     "oxygen_low": 0.2,
@@ -233,6 +233,12 @@
       "id": "player_down",
       "group": "on_foot",
       "text": "The pilot is down.",
+      "cooldown_s": 60
+    },
+    {
+      "id": "player_died",
+      "group": "on_foot",
+      "text": "The pilot has died.",
       "cooldown_s": 60
     },
     {

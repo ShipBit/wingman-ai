@@ -158,6 +158,7 @@ class ScTelemetryService:
         self._publishing: set[asyncio.Future] = set()
         self._logged_at: dict[str, float] = {}
         self._to_dict: Callable[[Any], dict] = lambda message: {}
+        self._downed_off: Optional[Callable[[], None]] = None
 
     # --- lifecycle ----------------------------------------------------------
 
@@ -209,6 +210,12 @@ class ScTelemetryService:
 
     async def _start(self) -> None:
         self._loop = asyncio.get_running_loop()
+        if self._downed_off is None:
+            # The only word that a player at health 0 is downed and not dead (situation.py); it costs nothing while
+            # the log reader is off.
+            from services.sc_gamelog.service import ScGameLogService
+
+            self._downed_off = ScGameLogService().subscribe("incapacitated", self.incapacitated)
         try:
             from services.sc_telemetry import reader
             from services.sc_telemetry.schema import message_classes, to_dict
@@ -378,14 +385,23 @@ class ScTelemetryService:
                 rule.reset()
 
     def situation(self):
-        """Which mode fits what the player is doing (on_foot, ship) and its situation, or None while no frame has
-        said (services/sc_telemetry/situation.py)."""
+        """Which mode fits what the player is doing (on_foot, ship, turret, ground_vehicle), its situation and
+        whether the player is dead, downed or suffocating; empty while no frame has said
+        (services/sc_telemetry/situation.py)."""
+        from dataclasses import replace
+
         from services.sc_telemetry.situation import Situation
 
         with self._lock:
             if self._state is None:
                 return Situation()
-            return Situation(self._situation.state.mode, self._situation.state.situation)
+            return replace(self._situation.state)
+
+    def incapacitated(self, _event=None) -> None:
+        """The Game.log's Incapacitated notice: health at 0 around now is being downed, not dead."""
+        with self._lock:
+            self._handler.mark_downed(time.time())
+            self._situation.mark_downed(time.monotonic())
 
     def snapshot(self) -> Optional[dict]:
         """One frame and all its views, even if a newer one arrives during conversion."""
