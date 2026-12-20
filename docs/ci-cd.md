@@ -68,6 +68,7 @@ Core version lives in `services/system_manager.py` → `LOCAL_VERSION`. Change i
 ## Signing
 
 - **Windows**: Azure Artifact Signing, signed during Core build (`.github/actions/code-sign`). `WingmanAiInput.exe` is signed too: Windows gives it the UIAccess right only with a valid signature and only when it is installed under Program Files, next to `WingmanAiCore.exe`.
+- **Every unsigned binary**: the build signs every `.exe`, `.dll` and `.pyd` that has no signature, the third-party ones in `_internal/` too (about 270 files). Smart App Control in Windows 11 blocks an unsigned binary that Microsoft's cloud does not know, and a user cannot allow it. Files that their vendor signed, such as Python and the VC runtime, keep that signature.
 - **macOS/Linux**: Code signing happens in the Client pipeline, not here
 
 ### Azure Artifact Signing
