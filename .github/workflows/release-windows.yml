@@ -95,14 +95,34 @@ jobs:
           name: core-windows-unsigned
           path: WingmanAiCore
 
-      # WingmanAiInput.exe too: Windows grants it UIAccess only with a valid
-      # signature.
+      # Smart App Control blocks every unsigned .exe, .dll and .pyd that
+      # Microsoft's cloud does not know, the third-party ones in _internal too
+      # ("An Application Control policy has blocked this file"). So we sign all
+      # binaries that have no signature. Files their vendor signed (Python, the
+      # VC runtime, Windows' api-ms-win-*) keep that signature.
+      # WingmanAiInput.exe needs its signature for UIAccess as well.
+      - name: Find unsigned binaries
+        id: unsigned
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath WingmanAiCore -Recurse -File -Include *.exe, *.dll, *.pyd |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' } |
+            ForEach-Object { [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $_.FullName) })
+          foreach ($exe in 'WingmanAiCore.exe', 'WingmanAiInput.exe') {
+            if (-not ($files | Where-Object { (Split-Path $_ -Leaf) -eq $exe })) {
+              throw "$exe is missing or already signed"
+            }
+          }
+          Write-Host "$($files.Count) unsigned binaries to sign"
+          $delimiter = "FILES_$([guid]::NewGuid().ToString('N'))"
+          "files<<$delimiter" >> $env:GITHUB_OUTPUT
+          $files >> $env:GITHUB_OUTPUT
+          $delimiter >> $env:GITHUB_OUTPUT
+
       - name: Sign
         uses: ./.github/actions/code-sign
         with:
-          files: |
-            WingmanAiCore/WingmanAiCore.exe
-            WingmanAiCore/WingmanAiInput.exe
+          files: ${{ steps.unsigned.outputs.files }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}

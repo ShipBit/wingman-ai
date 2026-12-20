@@ -88,6 +88,9 @@ runs:
         certificate-profile-name: ${{ inputs.certificate-profile-name }}
         files: ${{ steps.files.outputs.paths }}
         file-digest: SHA256
+        # Core signs a few hundred files: one signtool call per batch of paths,
+        # several batches at a time.
+        max-concurrency: 8
         timestamp-rfc3161: http://timestamp.acs.microsoft.com
         timestamp-digest: SHA256
 
