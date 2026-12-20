@@ -176,3 +176,15 @@ def test_the_simulator_carries_out_the_default_wingmens_game_actions():
     templates = (Path(REPO_ROOT) / "templates" / "configs" / "Star Citizen" / "Computer.template.yaml").read_text()
     assert {line.split("action_name:")[1].strip() for line in templates.splitlines() if "action_name:" in line} \
         <= set(ACTIONS)
+
+
+def test_the_cockpit_preview_plays_the_simulator_without_feeding_the_game_s_telemetry():
+    from services.sc_telemetry.simulator_control import SimulatorController
+
+    controller = SimulatorController()
+    first = controller.preview()
+    second = controller.preview()
+    assert not controller.active
+    assert first["frame"]["actor"]["state"]["player_name"] and first["view"] in ("on_foot", "ship")
+    assert second["frames"] == first["frames"] + 1
+

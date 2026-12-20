@@ -15,6 +15,7 @@ import time
 from functools import lru_cache
 from typing import Any, Callable, Optional
 
+from services.sc_telemetry.situation import SituationTracker
 from services.sc_telemetry.simulator import (
     CATALOG,
     FRAMES_PER_SECOND,
@@ -325,6 +326,8 @@ class SimulatorController:
     def __init__(self) -> None:
         self.simulator = Simulator()
         self.active = False
+        self._tracker = SituationTracker()
+        self._previews = 0
 
     def reader(self, on_message, on_state, on_error) -> SimulatedReader:
         return SimulatedReader(self.simulator, on_message, on_state, on_error)
@@ -336,6 +339,15 @@ class SimulatorController:
             return
         self.active = active
         await ScTelemetryService().simulate(self if active else None)
+
+    def preview(self) -> dict:
+        """The simulator's frame now, with the view and focus it brings, for the cockpit while the game sends
+        nothing. Unlike set_active it feeds neither the telemetry service nor the Wingmen: they never take a
+        simulated situation for the game's."""
+        frame = _clamped(self.simulator.frame())
+        self._previews += 1
+        situation = self._tracker.update(frame, time.monotonic())
+        return {"frame": frame, "view": situation.view, "focus": situation.focus, "frames": self._previews}
 
     def status(self) -> dict:
         return {"active": self.active, **self.simulator.status(), "speeds": list(SPEEDS),

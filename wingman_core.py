@@ -263,6 +263,8 @@ class WingmanCore(WebSocketUser):
                                   response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator/live", self.get_sc_simulator_live, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
         self.router.add_api_route("/sc-telemetry/preview", self.get_sc_telemetry_preview, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
         self.router.add_api_route("/sc-telemetry/fields", self.get_sc_telemetry_fields, methods=["GET"],
@@ -1264,6 +1266,26 @@ class WingmanCore(WebSocketUser):
             groups=view(frame),
             view=situation.view,
             focus=situation.focus,
+            frame=frame if raw else None,
+        )
+
+    # GET /sc-telemetry/simulator/live
+    def get_sc_simulator_live(self, raw: bool = False) -> ScTelemetryLive:
+        """The simulator's values now, shaped like the live view, for the cockpit while the game sends nothing.
+        Feeds neither the telemetry service nor the Wingmen; for that the simulator is switched active."""
+        from services.sc_telemetry.live import view as live_view
+
+        preview = self._sc_simulator().preview()
+        frame = preview["frame"]
+        vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        return ScTelemetryLive(
+            live=True,
+            vehicle=vehicle.get("class_name") or None,
+            frames=preview["frames"],
+            age_seconds=0.0,
+            groups=live_view(frame),
+            view=preview["view"],
+            focus=preview["focus"],
             frame=frame if raw else None,
         )
 
