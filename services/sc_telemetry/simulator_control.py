@@ -247,26 +247,61 @@ class Simulator:
             }
 
 
+DETECT_FPS = 10
+"""Frames a second when the catalog runs the detection over a scenario: enough for the 1.5 s a mode takes to settle."""
+
+
+def beat_states(line: Timeline) -> list[tuple[Optional[str], Optional[str]]]:
+    """The mode and situation the live detection (situation.py) shows for the most of each beat, played from the
+    scenario's start as the controller plays it."""
+    tracker = SituationTracker()
+    seen: list[dict[tuple, int]] = [{} for _ in line.spans]
+    index = 0
+    for tick in range(int(line.duration * DETECT_FPS)):
+        t = tick / DETECT_FPS
+        while index + 1 < len(line.starts) and line.starts[index + 1] <= t:
+            index += 1
+        state = tracker.update(_clamped(render(line.at(t), t)), t)
+        key = (state.mode, state.situation)
+        seen[index][key] = seen[index].get(key, 0) + 1
+    return [max(counts, key=counts.get) if counts else (None, None) for counts in seen]
+
+
 @lru_cache(maxsize=1)
 def scenarios() -> list[dict]:
-    """The catalog of situations in its order, with the beats of those that are built: what the controller offers
-    (built, with recordings and a video handed over) and what is still to record."""
+    """The catalog of situations in its order, with the beats of those that are built and the mode and situation
+    each beat brings on screen: what the controller offers (every built scenario) and what is still to build."""
     result = []
     for entry in CATALOG:
         built = entry["id"] in SCENARIOS
         line = timeline(entry["id"], DELAY) if built else None
+        states = beat_states(line) if line else []
         result.append({
             "id": entry["id"],
             "mode": entry["mode"],
             "situations": [situation or "" for situation in entry["situations"]],
             "recordings": list(entry["recordings"]),
             "video": entry["video"],
-            "playable": built and entry["video"] and bool(entry["recordings"]),
+            "playable": built,
             "duration": line.duration if line else 0.0,
-            "beats": [{"index": i, "label": item.label, "start": start, "duration": duration}
-                      for i, (start, duration, item, _, _) in enumerate(line.spans)] if line else [],
+            "beats": [{"index": i, "label": item.label, "start": start, "duration": duration, "mode": mode,
+                       "situation": situation}
+                      for i, ((start, duration, item, _, _), (mode, situation)) in enumerate(zip(line.spans, states))]
+            if line else [],
         })
     return result
+
+
+def target(mode: str, situation: Optional[str] = None) -> tuple[str, int]:
+    """(scenario, beat) that shows this mode and situation best: the preview's moment of it (preview.MOMENTS).
+    ValueError for a state the cockpit does not have."""
+    from services.sc_telemetry.preview import MOMENTS
+
+    try:
+        scenario, beat, _ = MOMENTS[(mode, situation or None)]
+    except KeyError:
+        raise ValueError(f"no simulator scenario for {mode} / {situation}") from None
+    return scenario, beat
 
 
 class SimulatedReader:
@@ -361,6 +396,12 @@ class SimulatorController:
         self._previews += 1
         situation = self._tracker.update(frame, time.monotonic())
         return {"frame": frame, "mode": situation.mode, "situation": situation.situation, "frames": self._previews}
+
+    def show(self, mode: str, situation: Optional[str] = None) -> None:
+        """Plays the beat that shows this mode and situation (target) over and over, so a cockpit for it gets live
+        values at once. ValueError for an unknown state."""
+        scenario, beat = target(mode, situation)
+        self.simulator.update(scenario=scenario, playing=True, repeat=beat)
 
     def status(self) -> dict:
         return {"active": self.active, **self.simulator.status(), "speeds": list(SPEEDS),

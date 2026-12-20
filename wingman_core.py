@@ -1345,9 +1345,12 @@ class WingmanCore(WebSocketUser):
 
     # POST /sc-telemetry/simulator
     async def update_sc_simulator(self, update: ScSimulatorUpdate) -> ScSimulatorStatus:
-        """Starts or stops the simulator in place of the game and moves its play head."""
+        """Starts or stops the simulator in place of the game and moves its play head. With `mode` it first picks
+        the scenario and beat that show that mode and situation and repeats that beat."""
         controller = self._sc_simulator()
         try:
+            if update.mode is not None:
+                controller.show(update.mode, update.situation)
             controller.simulator.update(
                 scenario=update.scenario, playing=update.playing, loop=update.loop, speed=update.speed,
                 beat=update.beat, seek=update.seek, repeat=update.repeat,

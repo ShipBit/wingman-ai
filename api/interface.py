@@ -2022,6 +2022,11 @@ class ScSimulatorBeat(BaseModel):
     label: str
     start: float
     duration: float
+    mode: Optional[str]
+    """The mode the live detection shows for the most of this beat (on_foot, ship, turret or ground_vehicle);
+    None only before the first frame."""
+    situation: Optional[str]
+    """The situation it shows within that mode; None for the mode's own panel."""
 
 
 class ScSimulatorScenario(BaseModel):
@@ -2038,7 +2043,7 @@ class ScSimulatorScenario(BaseModel):
     video: bool
     """Whether a video of a recorded session was handed over too."""
     playable: bool
-    """Built, with recordings and a video: offered in the controller. Otherwise it is still to record."""
+    """Built: offered in the controller. Otherwise it is still to build."""
     duration: float
     beats: list[ScSimulatorBeat]
 
@@ -2076,6 +2081,11 @@ class ScSimulatorUpdate(BaseModel):
     """Jump to this second of the scenario."""
     repeat: Optional[int] = None
     """Play this beat over and over; -1 plays on into the next beat when it ends."""
+    mode: Optional[str] = None
+    """Show this mode (with `situation`): loads the scenario and repeats the beat that shows it best, before the
+    other fields apply. 400 for a mode and situation the cockpit does not have."""
+    situation: Optional[str] = None
+    """With `mode`: the situation to show; None for the mode's own panel."""
 
 
 class ScTelemetryStatus(BaseModel):

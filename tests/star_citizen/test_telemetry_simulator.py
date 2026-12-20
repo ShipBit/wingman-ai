@@ -128,7 +128,7 @@ def test_the_service_reads_the_simulator_in_place_of_the_game_and_goes_back(tele
     asyncio.run(run())
 
 
-def test_the_catalog_offers_only_situations_with_recordings_and_a_video():
+def test_the_catalog_offers_every_built_scenario_and_names_its_recordings():
     from services.sc_telemetry.simulator import CATALOG, SCENARIOS
     from services.sc_telemetry.simulator_control import scenarios
     from tests.star_citizen.telemetry import FIXTURES
@@ -143,8 +143,36 @@ def test_the_catalog_offers_only_situations_with_recordings_and_a_video():
         assert entry["mode"] in MODES
         assert all(state is None or state in SITUATIONS[entry["mode"]] for state in entry["situations"])
     offered = {item["id"] for item in scenarios() if item["playable"]}
-    assert offered == {"on-foot", "demo", "transit", "power-restart"}
+    assert offered == set(SCENARIOS) - {"tour"}
     assert all(item["beats"] for item in scenarios() if item["playable"])
+
+
+def test_every_mode_and_situation_has_a_playable_beat_that_shows_it():
+    from services.sc_telemetry.preview import states
+
+    shown = {(beat["mode"], beat["situation"]): item["id"] for item in scenarios() if item["playable"]
+             for beat in item["beats"]}
+    assert set(states()) <= set(shown)
+    for item in scenarios():
+        entry_states = {(item["mode"], situation or None) for situation in item["situations"]}
+        assert entry_states <= {(beat["mode"], beat["situation"]) for beat in item["beats"]}, item["id"]
+
+
+def test_showing_a_mode_repeats_the_beat_that_shows_it():
+    from services.sc_telemetry.preview import states
+    from services.sc_telemetry.simulator_control import SimulatorController, target
+
+    by_id = {item["id"]: item for item in scenarios()}
+    for mode, situation in states():
+        scenario, index = target(mode, situation)
+        beat = by_id[scenario]["beats"][index]
+        assert (beat["mode"], beat["situation"]) == (mode, situation)
+    controller = SimulatorController()
+    controller.show("turret")
+    status = controller.simulator.status()
+    assert (status["scenario"], status["repeat"], status["playing"]) == (*target("turret"), True)
+    with pytest.raises(ValueError):
+        controller.show("ship", "eva")
 
 
 def test_the_simulator_carries_out_the_default_wingmens_game_actions():
@@ -206,3 +234,20 @@ def test_the_sequences_set_actions_set_a_state_whatever_it_was():
     assert sim.act("v_power_set_thrusters_on") == "OK" and sim.frame()["vehicle"]["state"]["power"]["engines"]
     assert sim.act("v_power_set_off") == "OK" and sim.act("v_power_set_off") == "OK"
     assert not sim.frame()["vehicle"]["state"]["power"]["engines"]
+
+
+def test_the_api_shows_a_mode_and_situation_on_request():
+    from api.interface import ScSimulatorUpdate
+    from services.sc_telemetry.simulator_control import SimulatorController, target
+    from wingman_core import WingmanCore
+
+    controller = SimulatorController()
+    core = SimpleNamespace(_sc_simulator=lambda: controller)
+    status = asyncio.run(WingmanCore.update_sc_simulator(core, ScSimulatorUpdate(mode="ship", situation="combat")))
+    assert (status.scenario, status.repeat) == target("ship", "combat")
+    assert not status.active
+    beat = next(item for item in status.scenarios if item.id == status.scenario).beats[status.repeat]
+    assert (beat.mode, beat.situation) == ("ship", "combat")
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(WingmanCore.update_sc_simulator(core, ScSimulatorUpdate(mode="on_foot", situation="eva")))
+    assert error.value.status_code == 400
