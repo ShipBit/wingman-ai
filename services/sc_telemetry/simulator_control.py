@@ -10,6 +10,7 @@ values on top of the timeline, so a developer can set up a test situation by han
 from __future__ import annotations
 
 import threading
+from types import SimpleNamespace
 import time
 from functools import lru_cache
 from typing import Any, Callable, Optional
@@ -18,6 +19,7 @@ from services.sc_telemetry.simulator import (
     CATALOG,
     FRAMES_PER_SECOND,
     PLACES,
+    POWER_ORDER,
     SCENARIOS,
     SHIPS,
     Timeline,
@@ -25,6 +27,17 @@ from services.sc_telemetry.simulator import (
     render,
     timeline,
 )
+
+POWER_ACTIONS = {
+    "v_power_toggle_shields": frozenset({"shield_generators", "shield_emitters"}),
+    "v_power_toggle_thrusters": frozenset({"engines"}),
+    "v_power_toggle_weapons": frozenset({"weapons"}),
+}
+ACTIONS = ("v_toggle_landing_system", "v_vtol_toggle", "v_lights", "v_ifcs_vector_decoupling_toggle",
+           "v_power_toggle", *POWER_ACTIONS)
+"""The game actions the default Wingmen send (templates/configs/Star Citizen), which the simulator carries out."""
+GEAR_SECONDS = 3.3
+"""How long the gear takes to move, measured in a real round."""
 
 DELAY = 8.0
 """Seconds per beat for the scenarios that follow --delay (demo and the quantum jumps keep their own length)."""
@@ -135,6 +148,7 @@ class Simulator:
         self.speed = 1.0
         self.live_only = False
         self.overrides: dict[str, Any] = {}
+        self._settle: Optional[tuple[float, str, Any]] = None
         self._load(scenario)
 
     def _load(self, scenario: str) -> None:
@@ -174,6 +188,10 @@ class Simulator:
         """The game's state now: the timeline, a jumped-to beat held at its target, the overrides on top."""
         with self._lock:
             self._advance()
+            if self._settle and self._clock() >= self._settle[0]:
+                _, key, value = self._settle
+                self.overrides[key] = value
+                self._settle = None
             index = self._beat_index()
             if self._held is not None and self._held != index:
                 self._held = None
@@ -187,6 +205,37 @@ class Simulator:
     def frame(self) -> dict:
         state = self.state()
         return render(state, self._t, self.live_only)
+
+    # --- game actions, as the game takes them (TriggerGameAction) ---
+
+    def act(self, name: str) -> str:
+        """Carries out one of the actions the default Wingmen send, on the simulated ship, as an override like
+        a value pinned in the editor: the gear moves through DEPLOYING or RETRACTING in the time the game takes.
+        Returns the game's status name."""
+        with self._lock:
+            state = self.state()
+            if not state.get("linked", True) or not state.get("ship"):
+                return "FILTERED"  # No ship to act on, as the game refuses one in a menu.
+            if name == "v_toggle_landing_system":
+                down = state["gear"] in ("DEPLOYED", "DEPLOYING")
+                self.overrides["gear"] = "RETRACTING" if down else "DEPLOYING"
+                self._settle = (self._clock() + GEAR_SECONDS, "gear", "RETRACTED" if down else "DEPLOYED")
+            elif name == "v_vtol_toggle":
+                return "OK"  # VTOL follows the gear here (the recordings show it moving with it).
+            elif name == "v_lights":
+                self.overrides["lights"] = not (state.get("lights") if state.get("lights") is not None else True)
+            elif name == "v_ifcs_vector_decoupling_toggle":
+                self.overrides["coupled"] = not state.get("coupled", True)
+            elif name == "v_power_toggle":
+                self.overrides["power"] = not state.get("power")
+            elif name in POWER_ACTIONS:
+                powered = set(POWER_ORDER if state.get("powered") is None else state["powered"])
+                systems = POWER_ACTIONS[name]
+                powered = powered - systems if systems <= powered else powered | systems
+                self.overrides["powered"] = None if powered >= set(POWER_ORDER) else frozenset(powered)
+            else:
+                return "UNKNOWN_ACTION"
+            return "OK"
 
     # --- what the controller changes ---
 
@@ -289,9 +338,9 @@ def scenarios() -> list[dict]:
 
 class SimulatedReader:
     """Stands in for reader.TelemetryReader: sends the simulator's frames to the service 20 times a second, as
-    protobuf messages built the way the game's arrive."""
+    protobuf messages built the way the game's arrive, and takes the default Wingmen's game actions."""
 
-    actions = ()
+    actions = tuple(SimpleNamespace(action_name=name, category="Simulator", holdable=False) for name in ACTIONS)
 
     def __init__(self, simulator: Simulator, on_message: Callable[[object], None],
                  on_state: Callable[[str, Optional[str]], None], on_error: Callable[[Exception], None]) -> None:
@@ -317,7 +366,13 @@ class SimulatedReader:
         return not self._thread.is_alive()
 
     def trigger(self, name: str, hold_ms: Optional[int] = None) -> str:
-        return "UNKNOWN_ACTION"  # The simulator offers no game actions.
+        from services.action_origin import player_initiated
+
+        if not player_initiated():
+            return "PLAYER_REQUIRED"
+        if hold_ms:
+            return "HOLD_NOT_ALLOWED"
+        return self._simulator.act(name)
 
     def _run(self) -> None:
         from google.protobuf.json_format import ParseDict

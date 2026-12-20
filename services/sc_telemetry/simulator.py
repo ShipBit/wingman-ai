@@ -137,7 +137,7 @@ START = dict(
     hit="NOMINAL", misl="NOMINAL", radr="NOMINAL", prox="NOMINAL", cool="NOMINAL", thr="NOMINAL", firing=False,
     decoys=0.0, noise=0.0, health=100.0, oxygen=1.0, hunger=96.0, thirst=94.0, heart=61.0, body=36.5,
     temp=21.0, breathable=True, pressure=1.0, gravity=SHIP_GRAVITY, radiation=0.0, balance=4_107_874,
-    powered=None, linked=True, contract=False,
+    powered=None, linked=True, contract=False, lights=None, coupled=True,
 )
 """ground sits 3.7 m under a landed ship, as the radar altitude reads on a pad. linked: whether the game describes the
 vehicle the player sits in yet, see Beat and _demo."""
@@ -566,7 +566,7 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
         "class_name": ship.class_name,
         "manufacturer": ship.manufacturer,
         "type": "VEHICLE_TYPE_SPACESHIP",
-        "lights_enabled": power,
+        "lights_enabled": power and (s["lights"] if s["lights"] is not None else True),
         "doors": {"open_state": "DOOR_OPEN_STATE_CLOSED", "lock_state": "DOOR_LOCK_STATE_LOCKED"},
         "health": s["hull"],
         "shields": {"level": level if power else 0.0, "faces": faces if power else [0.0] * len(faces)},
@@ -600,7 +600,7 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
                       "vtol": f"VEHICLE_COMPONENT_DEPLOYMENT_STATE_{s['gear']}"},
             "settings": {
                 **{name: {"enabled": True, "active": active} for name, active in (
-                    ("ifcs_coupled", True), ("ifcs_esp", True), ("ifcs_gravity_compensation", True),
+                    ("ifcs_coupled", s["coupled"]), ("ifcs_esp", True), ("ifcs_gravity_compensation", True),
                     ("ifcs_g_safe", True), ("ifcs_cruise_mode", False), ("ifcs_speed_limiter", True),
                     ("ifcs_stability", True), ("ifcs_core", True), ("ifcs_wind_compensation", True),
                     ("ifcs_command_behaviour", True))},

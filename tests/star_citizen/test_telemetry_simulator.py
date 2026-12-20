@@ -1,12 +1,14 @@
 """The dev-mode simulator: a developer plays scenarios into Core, jumps to their beats and pins values by hand."""
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
 from services.sc_telemetry.simulator_control import SimulatedReader, Simulator, scenarios
+from tests.support import REPO_ROOT
 
 
 class Clock:
@@ -156,3 +158,34 @@ def test_the_catalog_offers_only_situations_with_recordings_and_a_video():
     offered = {item["id"] for item in scenarios() if item["playable"]}
     assert offered == {"on-foot", "demo", "transit", "power-restart"}
     assert all(item["beats"] for item in scenarios() if item["playable"])
+
+
+def test_the_simulator_carries_out_the_default_wingmens_game_actions():
+    from services.sc_telemetry.simulator_control import ACTIONS, Simulator
+
+    clock = [0.0]
+    sim = Simulator("demo", clock=lambda: clock[0])
+    sim.playing = False
+    sim.jump(12)  # gear up, climbing out
+    vehicle = lambda: sim.frame()["vehicle"]["state"]
+    assert vehicle()["flight"]["state"]["gear"].endswith("RETRACTED")
+
+    assert sim.act("v_toggle_landing_system") == "OK"
+    assert vehicle()["flight"]["state"]["gear"].endswith("DEPLOYING")
+    clock[0] += 3.4
+    assert vehicle()["flight"]["state"]["gear"].endswith("DEPLOYED")
+
+    assert sim.act("v_lights") == "OK" and vehicle()["lights_enabled"] is False
+    assert sim.act("v_ifcs_vector_decoupling_toggle") == "OK"
+    assert vehicle()["flight"]["settings"]["ifcs_coupled"]["active"] is False
+    assert sim.act("v_power_toggle_shields") == "OK"
+    assert not vehicle()["power"]["shield_generators"] and vehicle()["power"]["engines"]
+    assert sim.act("v_power_toggle_shields") == "OK" and vehicle()["power"]["shield_generators"]
+    assert sim.act("v_self_destruct") == "UNKNOWN_ACTION"
+
+    sim.jump(0)  # on foot: no ship to act on
+    sim.overrides.clear()
+    assert sim.act("v_toggle_landing_system") == "FILTERED"
+    templates = (Path(REPO_ROOT) / "templates" / "configs" / "Star Citizen" / "Computer.template.yaml").read_text()
+    assert {line.split("action_name:")[1].strip() for line in templates.splitlines() if "action_name:" in line} \
+        <= set(ACTIONS)
