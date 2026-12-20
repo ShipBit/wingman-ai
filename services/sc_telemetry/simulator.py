@@ -480,11 +480,19 @@ CONTRACT = {
         "contract_id": "fake-delivery-1", "title": "Medical supplies for ARC-L1", "giver_name": "Covalex Shipping",
         "current_objective": {"text": "Deliver 4 SCU of medical supplies to ARC-L1 Wide Forest Station"},
         "objectives_completed": 1, "objectives_total": 3,
-        # A real clock, so the time left counts down while the scenario plays.
-        "ends_at_unix_ms": int((time.time() + 45 * 60) * 1000),
+        # Filled in per frame (contract()), so the time left counts down however long Core runs.
+        "ends_at_unix_ms": 0,
     },
 }
 """A tracked contract as the SDK defines it (not recorded from the live game yet), for the demo and the jump."""
+
+
+def contract() -> dict:
+    """The tracked contract with 45 minutes left on a clock that starts over each hour, so it never runs out
+    while Core runs and still counts down from one frame to the next."""
+    left = 45 * 60 - (time.time() % 3600) * 0.75
+    details = {**CONTRACT["details"], "ends_at_unix_ms": int((time.time() + left) * 1000)}
+    return {**CONTRACT, "details": details}
 
 
 def operator_mode(s: dict) -> str:
@@ -512,7 +520,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             "operator_mode": f"ACTOR_OPERATOR_MODE_{operator_mode(s) if seated else 'INACTIVE'}",
             "player_name": "MacPilot",
             "crime_stat": 0,
-            **({"tracked_contract": CONTRACT} if s["contract"] else {}),
+            **({"tracked_contract": contract()} if s["contract"] else {}),
             "location": {
                 "hierarchy": [{"id": name.lower().replace(" ", "_"), "display_name": name} for name in hierarchy],
                 "jurisdiction": {"id": jurisdiction.lower().replace(" ", "_"), "display_name": jurisdiction},
