@@ -179,6 +179,27 @@ def test_shipped_sequences_set_a_state_and_never_flip_one():
             assert not [name for name in names if "toggle" in name], command["name"]
 
 
+def test_shipped_commands_that_name_a_state_set_that_state():
+    """'Shields On' on a ship whose shields are up must leave them up. A toggle behind such a name switches
+    them off, and an eject must never be reachable by a spoken command at all."""
+    import yaml
+
+    from services.sc_telemetry.service import NEVER_SENT
+
+    template = path.join(path.dirname(__file__), "..", "..", "templates", "configs", "Star Citizen",
+                         "Computer.template.yaml")
+    with open(template, encoding="utf-8") as handle:
+        commands = yaml.safe_load(handle)["commands"]
+    stated = [c for c in commands
+              if c["name"].endswith((" On", " Off", " Up", " Down")) and not c["name"].startswith("Toggle")]
+    assert stated
+    for command in commands:
+        names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
+        assert not NEVER_SENT.intersection(names), command["name"]
+        if command in stated:
+            assert names and not [name for name in names if "toggle" in name], command["name"]
+
+
 def _sequence_with_power_off(landed: bool | None):
     """Runs gear down, then power off, against a game that says whether the ship is on the ground."""
     from services.sc_telemetry.service import ScTelemetryService

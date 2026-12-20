@@ -37,10 +37,11 @@ def _computer() -> dict:
 
 
 def _without_game_actions(config: dict) -> dict:
-    """The Computer as 3.2.17 shipped it: keys only."""
+    """The Computer as 3.2.17 shipped it: keys only. A command that is nothing but game actions came later."""
     for command in config["commands"]:
         for action in command["actions"]:
             action.pop("sc_action", None)
+    config["commands"] = [c for c in config["commands"] if all(c["actions"])]
     return config
 
 
@@ -62,6 +63,8 @@ def test_the_shipped_switches_get_the_game_action_next_to_their_key(computer):
     ]
     # Exactly the steps the template has get an action, each the template's.
     for shipped in _computer()["commands"]:
+        if not any(c["name"] == shipped["name"] for c in migrated["commands"]):
+            continue
         assert [a.get("sc_action") for a in _command(migrated, shipped["name"])["actions"]] == [
             a.get("sc_action") for a in shipped["actions"]
         ], shipped["name"]
