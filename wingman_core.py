@@ -36,6 +36,7 @@ from api.enums import (
 )
 from api.interface import (
     ScGameLogStatus,
+    ScTelemetryCatalogField,
     ScTelemetryLive,
     ScTelemetryPanel,
     ScSimulatorStatus,
@@ -262,6 +263,10 @@ class WingmanCore(WebSocketUser):
                                   response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/preview", self.get_sc_telemetry_preview, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/fields", self.get_sc_telemetry_fields, methods=["GET"],
+                                  response_model=list[ScTelemetryCatalogField], tags=tags)
         self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
         self.router.add_api_route("/action-confirmation", self.answer_action, methods=["POST"], tags=tags)
         self._sc_setup_lock = asyncio.Lock()
@@ -1264,6 +1269,37 @@ class WingmanCore(WebSocketUser):
             focus=situation.focus,
             frame=frame if raw else None,
         )
+
+    # GET /sc-telemetry/preview
+    def get_sc_telemetry_preview(self, view: str, focus: Optional[str] = None) -> ScTelemetryLive:
+        """Sample values for one view and focus, shaped like the live game's, for building cockpits without the
+        game (services/sc_telemetry/preview.py). `live` is False: nothing comes from the game."""
+        from services.sc_telemetry import preview
+        from services.sc_telemetry.live import view as live_view
+
+        try:
+            frame = preview.frame(view, focus)
+        except ValueError as error:
+            raise HTTPException(404, str(error)) from None
+        vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        return ScTelemetryLive(
+            live=False,
+            vehicle=vehicle.get("class_name") or None,
+            frames=0,
+            age_seconds=None,
+            groups=live_view(frame),
+            view=view,
+            focus=focus or None,
+            frame=None,
+        )
+
+    # GET /sc-telemetry/fields
+    def get_sc_telemetry_fields(self) -> list[ScTelemetryCatalogField]:
+        """Every value the live view can show, with its group and names."""
+        from services.sc_telemetry.live import catalog
+
+        return [ScTelemetryCatalogField(id=f["id"], group=f["group"], label=f["label"],
+                                        long_label=f.get("long_label") or f["label"]) for f in catalog()]
 
     # GET /sc-telemetry/panels
     def get_sc_telemetry_panels(self) -> list[ScTelemetryPanel]:

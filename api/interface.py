@@ -1963,6 +1963,16 @@ class ScTelemetryLiveGroup(BaseModel):
     fields: list[ScTelemetryLiveField]
 
 
+class ScTelemetryCatalogField(BaseModel):
+    """One value the live view can show, whether the game sends it right now or not: for picking values in the
+    cockpit editor (services/sc_telemetry/live.py catalog)."""
+
+    id: str
+    group: str
+    label: str
+    long_label: str
+
+
 class ScTelemetryPanelSlot(BaseModel):
     group: str
     size: str
