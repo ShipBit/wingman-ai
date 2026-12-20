@@ -90,3 +90,21 @@ def test_every_panel_names_groups_the_live_view_has():
         assert panel["groups"] and {slot["group"] for slot in panel["groups"]} <= groups
         assert {slot["size"] for slot in panel["groups"]} <= {"regular", "compact"}
         assert panel["situation"] is None or panel["situation"] in situation.SITUATIONS[panel["mode"]]
+
+
+def test_the_activity_names_what_the_player_does_finer_than_mode_and_situation():
+    from services.sc_telemetry.situation import Situation, activity
+
+    ship = lambda **state: {"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_SEATED"}},
+                            "vehicle": {"state": {"power": {"engines": True}, **state}}}
+    assert activity({"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_EVA"}}},
+                    Situation("on_foot", "eva")) == "eva"
+    assert activity({"actor": {}}, Situation("on_foot", "downed")) == "downed"
+    assert activity(ship(power={"engines": False, "shields": False}), Situation("ship", None)) == "powered_down"
+    assert activity(ship(quantum_travel={"state": "QUANTUM_TRAVEL_STATE_TRAVELING"}),
+                    Situation("ship", "quantum")) == "quantum_travel"
+    assert activity(ship(flight={"state": {"is_landed": True}}), Situation("ship", None)) == "landed"
+    assert activity(ship(annunciators={"misl": "ANNUNCIATOR_STATE_MAJOR_FLASHING"}),
+                    Situation("ship", "combat")) == "missile_inbound"
+    assert activity(ship(flight={"instruments": {"speed": 200.0}}), Situation("ship", None)) == "flying"
+    assert activity({}, Situation()) is None

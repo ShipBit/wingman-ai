@@ -2006,6 +2006,9 @@ class ScTelemetryLive(BaseModel):
     situation: Optional[str]
     """What the moment is about within the mode: eva, combat or downed on foot; combat, quantum or landing in a
     ship; None for the mode's own panel."""
+    activity: Optional[str]
+    """What the player is doing right now, finer than mode and situation (services/sc_telemetry/situation.py
+    ACTIVITIES): for the cockpit to show; it switches nothing."""
     frame: Optional[dict] = None
     """The raw frame as the game sent it, only when asked for (raw=true)."""
 

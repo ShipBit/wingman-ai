@@ -87,6 +87,56 @@ def _health(frame: dict) -> Optional[float]:
     return float(health.get("current") or 0.0) if isinstance(health, dict) else None
 
 
+ACTIVITIES = ("downed", "under_fire", "eva", "seated", "on_foot", "powered_down", "missile_inbound", "taking_hits",
+              "combat", "quantum_travel", "quantum_cooldown", "quantum_spooling", "nav_mode", "landed", "landing",
+              "taking_off", "flying", "hovering")
+"""What the player is doing, finer than mode and situation: for the cockpit to show, not to switch on. The
+order is the priority: the first that fits a frame wins."""
+
+
+def activity(frame: dict, state: "Situation") -> Optional[str]:
+    """What the player is doing right now, in one word of ACTIVITIES, from this frame and the tracked state;
+    None before the first frame or while seated without a ship described."""
+    if not frame or state.mode is None:
+        return None
+    locomotion = str(_at(frame, "actor.state.locomotion") or "")
+    if state.mode == "on_foot":
+        if state.situation == "downed":
+            return "downed"
+        if state.situation == "combat":
+            return "under_fire"
+        if locomotion.endswith("EVA"):
+            return "eva"
+        return "seated" if locomotion.endswith("SEATED") else "on_foot"
+    vehicle = _at(frame, "vehicle.state")
+    if not isinstance(vehicle, dict):
+        return None
+    power = vehicle.get("power")
+    if isinstance(power, dict) and power and not any(power.values()):
+        return "powered_down"
+    if state.situation == "combat":
+        if "MAJOR" in _lamp(frame, "misl"):
+            return "missile_inbound"
+        return "taking_hits" if "MAJOR" in _lamp(frame, "hit") else "combat"
+    quantum = str(_at(frame, "vehicle.state.quantum_travel.state") or "")
+    if quantum.endswith("TRAVELING"):
+        return "quantum_travel"
+    if quantum.endswith("COOLDOWN"):
+        return "quantum_cooldown"
+    if quantum.endswith("ALIGNING"):
+        return "quantum_spooling"
+    if str(_at(frame, "actor.state.operator_mode") or "").endswith("QUANTUM_NAVIGATION"):
+        return "nav_mode"
+    flight = _at(frame, "vehicle.state.flight.state") or {}
+    if flight.get("is_landed"):
+        return "landed"
+    if state.situation == "landing":
+        climb = _at(frame, "vehicle.state.flight.instruments.vertical_speed_indicator") or 0.0
+        return "taking_off" if climb > 0.5 else "landing"
+    speed = _at(frame, "vehicle.state.flight.instruments.speed") or 0.0
+    return "flying" if speed > 1.0 else "hovering"
+
+
 @dataclass
 class Situation:
     mode: Optional[str] = None

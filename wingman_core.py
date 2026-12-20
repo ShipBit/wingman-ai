@@ -1248,6 +1248,7 @@ class WingmanCore(WebSocketUser):
         """The live telemetry view: every value the game sends now, named and formatted. The client asks while
         the view is open; nothing is computed otherwise."""
         from services.sc_telemetry.live import view
+        from services.sc_telemetry.situation import activity
 
         service = ScTelemetryService()
         frame = service.frame()
@@ -1266,6 +1267,7 @@ class WingmanCore(WebSocketUser):
             groups=view(frame),
             mode=situation.mode,
             situation=situation.situation,
+            activity=activity(frame, situation) if frame else None,
             frame=frame if raw else None,
         )
 
@@ -1274,6 +1276,7 @@ class WingmanCore(WebSocketUser):
         """The simulator's values now, shaped like the live view, for the cockpit while the game sends nothing.
         Feeds neither the telemetry service nor the Wingmen; for that the simulator is switched active."""
         from services.sc_telemetry.live import view as live_view
+        from services.sc_telemetry.situation import Situation, activity
 
         preview = self._sc_simulator().preview()
         frame = preview["frame"]
@@ -1286,6 +1289,7 @@ class WingmanCore(WebSocketUser):
             groups=live_view(frame),
             mode=preview["mode"],
             situation=preview["situation"],
+            activity=activity(frame, Situation(preview["mode"], preview["situation"])),
             frame=frame if raw else None,
         )
 
@@ -1294,6 +1298,7 @@ class WingmanCore(WebSocketUser):
         """Sample values for one mode and situation, shaped like the live game's, for building cockpits without the
         game (services/sc_telemetry/preview.py). `live` is False: nothing comes from the game."""
         from services.sc_telemetry import preview
+        from services.sc_telemetry.situation import Situation, activity
         from services.sc_telemetry.live import view as live_view
 
         try:
@@ -1309,6 +1314,7 @@ class WingmanCore(WebSocketUser):
             groups=live_view(frame),
             mode=mode,
             situation=situation or None,
+            activity=activity(frame, Situation(mode, situation or None)),
             frame=None,
         )
 
