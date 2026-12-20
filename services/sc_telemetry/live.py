@@ -93,6 +93,10 @@ def group_of(field: dict) -> Optional[str]:
     return best[1]
 
 
+FULL_HEALTH = 100.0
+"""The game's own health gauge reads out of 100, whatever maximum an injury leaves (normalize.py does the same)."""
+
+
 # --- reading values ------------------------------------------------------------------------------------------
 
 def at(frame: dict, path: str) -> Any:
@@ -378,6 +382,10 @@ def numbers(field: dict, value: Any) -> tuple[Optional[float], Optional[float]]:
     if field.get("kind") == "Ratio01":
         return shown, min(max(float(current), 0.0), 1.0)
     if isinstance(maximum, (int, float)) and maximum:
+        # An injury lowers the maximum health the game sends (95.16 with an injured arm); its own gauge still
+        # reads out of 100, so 51.8 is 51%, not 54%.
+        if source_of(field) == "actor.vitals.health" and 0 < maximum < FULL_HEALTH:
+            maximum = FULL_HEALTH
         return shown, min(max(float(current) / float(maximum), 0.0), 1.0)
     return shown, None
 

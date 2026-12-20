@@ -108,3 +108,16 @@ def test_the_activity_names_what_the_player_does_finer_than_mode_and_situation()
                     Situation("ship", "combat")) == "missile_inbound"
     assert activity(ship(flight={"instruments": {"speed": 200.0}}), Situation("ship", None)) == "flying"
     assert activity({}, Situation()) is None
+
+
+def test_a_hover_bike_working_its_own_gear_is_not_landing():
+    from services.sc_telemetry.situation import Situation, SituationTracker, activity
+
+    frame = {"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_SEATED"}},
+             "vehicle": {"state": {"type": "VEHICLE_TYPE_GRAVLEV", "power": {"engines": True},
+                                   "flight": {"state": {"is_landed": False, "gear": "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING"},
+                                              "instruments": {"speed": 20.0}}}}}
+    tracker = SituationTracker()
+    state = tracker.update(frame, 0.0)
+    assert state.mode == "ship" and state.situation is None
+    assert activity(frame, Situation(state.mode, state.situation)) == "flying"

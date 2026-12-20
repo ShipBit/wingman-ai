@@ -112,3 +112,12 @@ def test_the_tracked_contract_reads_as_its_own_group():
     assert contract["contract_objective"] == "Deliver 4 SCU"
     assert contract["contract_progress"] == "1 / 3"
     assert contract["contract_left"] in ("10:00", "9:59")
+
+
+def test_health_reads_out_of_100_after_an_injury_lowered_the_maximum():
+    from services.sc_telemetry.live import view
+
+    frame = {"actor": {"vitals": {"health": {"current": 51.8, "max": 95.16}}}}
+    health = next(f for g in view(frame) for f in g["fields"] if f["source"] == "actor.vitals.health")
+    assert round(health["ratio"], 3) == 0.518
+

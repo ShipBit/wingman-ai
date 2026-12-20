@@ -82,6 +82,15 @@ def _lamp(frame: dict, name: str) -> str:
     return str(_at(frame, f"vehicle.state.annunciators.{name}") or "")
 
 
+NO_GEAR = ("VEHICLE_TYPE_GRAVLEV",)
+"""Vehicle types whose gear is not the pilot's to work: a hover bike lowers and raises it by itself with its height
+above the ground, so every hop would look like a landing."""
+
+
+def _self_gear(frame: dict) -> bool:
+    return str(_at(frame, "vehicle.state.type") or "") in NO_GEAR
+
+
 def _health(frame: dict) -> Optional[float]:
     health = _at(frame, "actor.vitals.health")
     return float(health.get("current") or 0.0) if isinstance(health, dict) else None
@@ -194,7 +203,7 @@ class SituationTracker:
             return "quantum"
         flight = _at(frame, "vehicle.state.flight.state") or {}
         gear = str(flight.get("gear") or "")
-        if "vehicle" in frame and not flight.get("is_landed") and gear.endswith(
+        if "vehicle" in frame and not _self_gear(frame) and not flight.get("is_landed") and gear.endswith(
                 ("DEPLOYED", "DEPLOYING", "RETRACTING")):
             return "landing"
         return None
