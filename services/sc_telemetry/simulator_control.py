@@ -244,8 +244,8 @@ def scenarios() -> list[dict]:
         line = timeline(entry["id"], DELAY) if built else None
         result.append({
             "id": entry["id"],
-            "view": entry["view"],
-            "focuses": [focus or "" for focus in entry["focuses"]],
+            "mode": entry["mode"],
+            "situations": [situation or "" for situation in entry["situations"]],
             "recordings": list(entry["recordings"]),
             "video": entry["video"],
             "playable": built and entry["video"] and bool(entry["recordings"]),
@@ -341,13 +341,13 @@ class SimulatorController:
         await ScTelemetryService().simulate(self if active else None)
 
     def preview(self) -> dict:
-        """The simulator's frame now, with the view and focus it brings, for the cockpit while the game sends
+        """The simulator's frame now, with the mode and situation it brings, for the cockpit while the game sends
         nothing. Unlike set_active it feeds neither the telemetry service nor the Wingmen: they never take a
         simulated situation for the game's."""
         frame = _clamped(self.simulator.frame())
         self._previews += 1
         situation = self._tracker.update(frame, time.monotonic())
-        return {"frame": frame, "view": situation.view, "focus": situation.focus, "frames": self._previews}
+        return {"frame": frame, "mode": situation.mode, "situation": situation.situation, "frames": self._previews}
 
     def status(self) -> dict:
         return {"active": self.active, **self.simulator.status(), "speeds": list(SPEEDS),

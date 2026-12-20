@@ -1,18 +1,18 @@
-"""Which view of the live telemetry fits what the player is doing, and which groups it shows.
+"""Which mode and situation of the live telemetry fit what the player is doing, and which groups they show.
 
-Two views, because only these two have data of their own: on foot (vitals, surroundings, location) and in a
-ship (flight, defense, power, fuel, quantum, weapons). A ground vehicle uses the ship view: the game sends next
-to nothing for one. Within a view a focus shifts the weight to what the moment is about: in a ship combat,
+Two modes, because only these two have data of their own: on foot (vitals, surroundings, location) and in a
+ship (flight, defense, power, fuel, quantum, weapons). A ground vehicle uses the ship mode: the game sends next
+to nothing for one. Within a mode a situation shifts the weight to what the moment is about: in a ship combat,
 quantum travel or take-off and landing; on foot an EVA, a fight or being downed. Mining, salvage, hauling,
-racing and the like get no view or focus of their own: the game sends no value that only they have.
+racing and the like get no mode or situation of their own: the game sends no value that only they have.
 
-Each view and focus has a panel: the groups of the live view (live.GROUPS) in the order they matter, the first
+Each mode and situation has a panel: the groups of the live view (live.GROUPS) in the order they matter, the first
 one the frame can fill being the panel's main instrument. A group a panel does not name is of no use there and is
 not shown; one the frame does not carry is skipped, and the next takes its place.
 
 Only signals the live game has been seen sending decide (recordings in tests/star_citizen/sc_telemetry_fixtures):
-- The view follows the locomotion state and whether a vehicle is described. Seated without one, as for some 7 s
-  after sitting down and before standing up, says nothing: the view stays what it was.
+- The mode follows the locomotion state and whether a vehicle is described. Seated without one, as for some 7 s
+  after sitting down and before standing up, says nothing: the mode stays what it was.
 - Combat: the hit or missile light at MAJOR in a ship, health falling on foot. The operator mode is no help:
   the game reports COMBAT for any ship in SCM. Combat stays a while after the last sign of it.
 - Quantum: NAV mode (operator mode QUANTUM_NAVIGATION) or the drive travelling or cooling down.
@@ -25,10 +25,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-VIEWS = ("on_foot", "ship")
-FOCUSES = {"on_foot": ("eva", "combat", "downed"), "ship": ("combat", "quantum", "landing")}
+MODES = ("on_foot", "ship")
+SITUATIONS = {"on_foot": ("eva", "combat", "downed"), "ship": ("combat", "quantum", "landing")}
 
-# (group, size) in the order they matter, for each view without a focus (None) and with one. The first group the
+# (group, size) in the order they matter, for each mode without a situation (None) and with one. The first group the
 # frame can fill is the panel's main instrument; the size is how a group shows anywhere else: regular, or compact
 # for its short form.
 PANELS: dict[str, dict[Optional[str], tuple[tuple[str, str], ...]]] = {
@@ -53,7 +53,7 @@ PANELS: dict[str, dict[Optional[str], tuple[tuple[str, str], ...]]] = {
 }
 
 SETTLE_SECONDS = 1.5
-"""How long a new view must hold before the panel follows."""
+"""How long a new mode must hold before the panel follows."""
 COMBAT_HOLD_SECONDS = 15.0
 
 
@@ -66,7 +66,7 @@ def _at(frame: dict, path: str):
     return value
 
 
-def detect_view(frame: dict) -> Optional[str]:
+def detect_mode(frame: dict) -> Optional[str]:
     """on_foot or ship, from what this one frame shows; None when seated without a vehicle described."""
     locomotion = str(_at(frame, "actor.state.locomotion") or "")
     if locomotion.endswith(("ON_FOOT", "EVA")):
@@ -89,16 +89,16 @@ def _health(frame: dict) -> Optional[float]:
 
 @dataclass
 class Situation:
-    view: Optional[str] = None
-    focus: Optional[str] = None
+    mode: Optional[str] = None
+    situation: Optional[str] = None
 
 
 class SituationTracker:
-    """Follows the detection over time: a view counts once it held for SETTLE_SECONDS, combat lasts
+    """Follows the detection over time: a mode counts once it held for SETTLE_SECONDS, combat lasts
     COMBAT_HOLD_SECONDS after the last sign of it."""
 
     def __init__(self) -> None:
-        self.situation = Situation()
+        self.state = Situation()
         self._candidate: Optional[str] = None
         self._since = 0.0
         self._combat_until = 0.0
@@ -108,24 +108,24 @@ class SituationTracker:
         self.__init__()
 
     def update(self, frame: dict, t: float) -> Situation:
-        view = detect_view(frame) or self.situation.view or "on_foot"
-        if self.situation.view is None or view == self.situation.view:
-            self.situation.view = view
+        mode = detect_mode(frame) or self.state.mode or "on_foot"
+        if self.state.mode is None or mode == self.state.mode:
+            self.state.mode = mode
             self._candidate = None
-        elif view != self._candidate:
-            self._candidate, self._since = view, t
+        elif mode != self._candidate:
+            self._candidate, self._since = mode, t
         elif t - self._since >= SETTLE_SECONDS:
-            self.situation.view = view
+            self.state.mode = mode
             self._candidate = None
             self._combat_until = 0.0
-        self.situation.focus = self._focus(frame, t)
-        return self.situation
+        self.state.situation = self._situation(frame, t)
+        return self.state
 
-    def _focus(self, frame: dict, t: float) -> Optional[str]:
+    def _situation(self, frame: dict, t: float) -> Optional[str]:
         health = _health(frame)
         hurt = health is not None and self._health is not None and health < self._health - 0.5
         self._health = health
-        if self.situation.view == "on_foot":
+        if self.state.mode == "on_foot":
             if health is not None and health <= 0.0:
                 return "downed"
             if hurt:
@@ -134,13 +134,13 @@ class SituationTracker:
                 return "combat"
             locomotion = str(_at(frame, "actor.state.locomotion") or "")
             return "eva" if locomotion.endswith("EVA") else None
-        mode = str(_at(frame, "actor.state.operator_mode") or "")
-        if any("MAJOR" in _lamp(frame, name) for name in ("hit", "misl")) or mode.endswith(("TURRET", "MISSILE")):
+        operator = str(_at(frame, "actor.state.operator_mode") or "")
+        if any("MAJOR" in _lamp(frame, name) for name in ("hit", "misl")) or operator.endswith(("TURRET", "MISSILE")):
             self._combat_until = t + COMBAT_HOLD_SECONDS
         if t < self._combat_until:
             return "combat"
         quantum = str(_at(frame, "vehicle.state.quantum_travel.state") or "")
-        if mode.endswith("QUANTUM_NAVIGATION") or quantum.endswith(("TRAVELING", "COOLDOWN")):
+        if operator.endswith("QUANTUM_NAVIGATION") or quantum.endswith(("TRAVELING", "COOLDOWN")):
             return "quantum"
         flight = _at(frame, "vehicle.state.flight.state") or {}
         gear = str(flight.get("gear") or "")
@@ -151,8 +151,8 @@ class SituationTracker:
 
 
 def panels() -> list[dict]:
-    """Every panel as data, for the client: view, focus (None for the view's own) and its groups in order."""
+    """Every panel as data, for the client: mode, situation (None for the mode's own) and its groups in order."""
     return [
-        {"view": view, "focus": focus, "groups": [{"group": group, "size": size} for group, size in slots]}
-        for view, focuses in PANELS.items() for focus, slots in focuses.items()
+        {"mode": mode, "situation": situation, "groups": [{"group": group, "size": size} for group, size in slots]}
+        for mode, situations in PANELS.items() for situation, slots in situations.items()
     ]

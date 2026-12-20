@@ -378,14 +378,14 @@ class ScTelemetryService:
                 rule.reset()
 
     def situation(self):
-        """Which view fits what the player is doing (on_foot, ship) and its focus, or None while no frame has said
-        (services/sc_telemetry/situation.py)."""
+        """Which mode fits what the player is doing (on_foot, ship) and its situation, or None while no frame has
+        said (services/sc_telemetry/situation.py)."""
         from services.sc_telemetry.situation import Situation
 
         with self._lock:
             if self._state is None:
                 return Situation()
-            return Situation(self._situation.situation.view, self._situation.situation.focus)
+            return Situation(self._situation.state.mode, self._situation.state.situation)
 
     def snapshot(self) -> Optional[dict]:
         """One frame and all its views, even if a newer one arrives during conversion."""

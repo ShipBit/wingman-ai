@@ -1980,12 +1980,12 @@ class ScTelemetryPanelSlot(BaseModel):
 
 
 class ScTelemetryPanel(BaseModel):
-    """The groups that matter for one view and focus, in the order they matter; the first the frame can fill is
-    the main instrument."""
+    """The groups that matter for one mode and situation, in the order they matter; the first the frame can fill
+    is the main instrument."""
 
-    view: str
-    focus: Optional[str]
-    """None: the view's own panel, without a focus."""
+    mode: str
+    situation: Optional[str]
+    """None: the mode's own panel, without a situation."""
     groups: list[ScTelemetryPanelSlot]
 
 
@@ -2000,12 +2000,12 @@ class ScTelemetryLive(BaseModel):
     age_seconds: Optional[float] = None
     """Seconds since the last frame; None before the first."""
     groups: list[ScTelemetryLiveGroup]
-    view: Optional[str]
-    """The view that fits what the player does: on_foot or ship (services/sc_telemetry/situation.py); None before
+    mode: Optional[str]
+    """The mode that fits what the player does: on_foot or ship (services/sc_telemetry/situation.py); None before
     the first frame."""
-    focus: Optional[str]
-    """What the moment is about within the view: eva, combat or downed on foot; combat, quantum or landing in a
-    ship; None for the view's own panel."""
+    situation: Optional[str]
+    """What the moment is about within the mode: eva, combat or downed on foot; combat, quantum or landing in a
+    ship; None for the mode's own panel."""
     frame: Optional[dict] = None
     """The raw frame as the game sent it, only when asked for (raw=true)."""
 
@@ -2023,10 +2023,10 @@ class ScSimulatorScenario(BaseModel):
     """One situation of the game in the simulator's catalog (services/sc_telemetry/simulator.py CATALOG)."""
 
     id: str
-    view: str
-    """on_foot or ship: the view of the live telemetry it brings on screen."""
-    focuses: list[str]
-    """The focuses it brings on screen within that view; an empty string is the view's own panel."""
+    mode: str
+    """on_foot or ship: the mode of the live telemetry it brings on screen."""
+    situations: list[str]
+    """The situations it brings on screen within that mode; an empty string is the mode's own panel."""
     recordings: list[str]
     """The recordings of the live game it rests on (tests/star_citizen/sc_telemetry_fixtures)."""
     video: bool

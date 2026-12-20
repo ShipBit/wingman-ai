@@ -135,13 +135,13 @@ def test_the_catalog_offers_only_situations_with_recordings_and_a_video():
     import os
 
     recorded = {name[:-len(".jsonl.gz")] for name in os.listdir(FIXTURES)}
-    from services.sc_telemetry.situation import FOCUSES, VIEWS
+    from services.sc_telemetry.situation import MODES, SITUATIONS
 
     assert set(SCENARIOS) - {"tour"} <= {entry["id"] for entry in CATALOG}  # the tour is for tests and the CLI
     for entry in CATALOG:
         assert set(entry["recordings"]) <= recorded, entry["id"]
-        assert entry["view"] in VIEWS
-        assert all(focus is None or focus in FOCUSES[entry["view"]] for focus in entry["focuses"])
+        assert entry["mode"] in MODES
+        assert all(state is None or state in SITUATIONS[entry["mode"]] for state in entry["situations"])
     offered = {item["id"] for item in scenarios() if item["playable"]}
     assert offered == {"on-foot", "demo", "transit", "power-restart"}
     assert all(item["beats"] for item in scenarios() if item["playable"])
@@ -185,6 +185,6 @@ def test_the_cockpit_preview_plays_the_simulator_without_feeding_the_game_s_tele
     first = controller.preview()
     second = controller.preview()
     assert not controller.active
-    assert first["frame"]["actor"]["state"]["player_name"] and first["view"] in ("on_foot", "ship")
+    assert first["frame"]["actor"]["state"]["player_name"] and first["mode"] in ("on_foot", "ship")
     assert second["frames"] == first["frames"] + 1
 

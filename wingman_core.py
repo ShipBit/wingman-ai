@@ -1264,8 +1264,8 @@ class WingmanCore(WebSocketUser):
             frames=service.frames,
             age_seconds=service.last_frame_age,
             groups=view(frame),
-            view=situation.view,
-            focus=situation.focus,
+            mode=situation.mode,
+            situation=situation.situation,
             frame=frame if raw else None,
         )
 
@@ -1284,20 +1284,20 @@ class WingmanCore(WebSocketUser):
             frames=preview["frames"],
             age_seconds=0.0,
             groups=live_view(frame),
-            view=preview["view"],
-            focus=preview["focus"],
+            mode=preview["mode"],
+            situation=preview["situation"],
             frame=frame if raw else None,
         )
 
     # GET /sc-telemetry/preview
-    def get_sc_telemetry_preview(self, view: str, focus: Optional[str] = None) -> ScTelemetryLive:
-        """Sample values for one view and focus, shaped like the live game's, for building cockpits without the
+    def get_sc_telemetry_preview(self, mode: str, situation: Optional[str] = None) -> ScTelemetryLive:
+        """Sample values for one mode and situation, shaped like the live game's, for building cockpits without the
         game (services/sc_telemetry/preview.py). `live` is False: nothing comes from the game."""
         from services.sc_telemetry import preview
         from services.sc_telemetry.live import view as live_view
 
         try:
-            frame = preview.frame(view, focus)
+            frame = preview.frame(mode, situation)
         except ValueError as error:
             raise HTTPException(404, str(error)) from None
         vehicle = ((frame.get("vehicle") or {}).get("state") or {})
@@ -1307,8 +1307,8 @@ class WingmanCore(WebSocketUser):
             frames=0,
             age_seconds=None,
             groups=live_view(frame),
-            view=view,
-            focus=focus or None,
+            mode=mode,
+            situation=situation or None,
             frame=None,
         )
 
@@ -1322,7 +1322,7 @@ class WingmanCore(WebSocketUser):
 
     # GET /sc-telemetry/panels
     def get_sc_telemetry_panels(self) -> list[ScTelemetryPanel]:
-        """Every panel of the live view: for each view and focus, the groups that matter in their order."""
+        """Every panel of the live view: for each mode and situation, the groups that matter in their order."""
         from services.sc_telemetry.situation import panels
 
         return [ScTelemetryPanel(**panel) for panel in panels()]

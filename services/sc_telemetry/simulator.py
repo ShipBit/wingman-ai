@@ -442,27 +442,27 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
 SCENARIOS = ("tour", "demo", "on-foot", "power-restart", "eva", "flight", "combat", "transit")
 
 
-# The test states of the live view, by the view and the focuses each brings on screen (services/sc_telemetry/
+# The test states of the live view, by the mode and the situations each brings on screen (services/sc_telemetry/
 # situation.py), with what Wingman was handed to build them after: recordings of the live game
 # (tests/star_citizen/sc_telemetry_fixtures) and whether a video of that session came with them, so what the game
 # showed at each moment is known. Only a state with both is offered in the simulator's controller; the others are
-# the to-do list for recording sessions. A focus of None is the view's own panel.
+# the to-do list for recording sessions. A situation of None is the mode's own panel.
 CATALOG: tuple[dict, ...] = (
-    {"id": "on-foot", "view": "on_foot", "focuses": (None,), "video": True,
+    {"id": "on-foot", "mode": "on_foot", "situations": (None,), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "terrapin_round_2026-12-19", "sprint_2026-10-27")},
-    {"id": "eva", "view": "on_foot", "focuses": ("eva",), "video": False,
+    {"id": "eva", "mode": "on_foot", "situations": ("eva",), "video": False,
      "recordings": ("terrapin_round_2026-12-19", "eva_door_2026-10-27")},
-    {"id": "on-foot-combat", "view": "on_foot", "focuses": ("combat", "downed"), "video": False,
+    {"id": "on-foot-combat", "mode": "on_foot", "situations": ("combat", "downed"), "video": False,
      "recordings": ("grenade_respawn_2026-10-28",)},
-    {"id": "demo", "view": "ship", "focuses": (None, "landing", "quantum"), "video": True,
+    {"id": "demo", "mode": "ship", "situations": (None, "landing", "quantum"), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "terrapin_round_2026-12-19")},
-    {"id": "transit", "view": "ship", "focuses": ("quantum",), "video": True,
+    {"id": "transit", "mode": "ship", "situations": ("quantum",), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "vulture_jump_2026-10-27")},
-    {"id": "power-restart", "view": "ship", "focuses": (None,), "video": True,
+    {"id": "power-restart", "mode": "ship", "situations": (None,), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "power_restart_2026-10-27")},
-    {"id": "flight", "view": "ship", "focuses": ("landing",), "video": False,
+    {"id": "flight", "mode": "ship", "situations": ("landing",), "video": False,
      "recordings": ("planet_arrival_2026-10-26", "planet_yaw_2026-10-26", "countermeasures_2026-10-28")},
-    {"id": "combat", "view": "ship", "focuses": ("combat",), "video": False,
+    {"id": "combat", "mode": "ship", "situations": ("combat",), "video": False,
      "recordings": ("combat_2026-10-28", "countermeasures_2026-10-28")},
 )
 
