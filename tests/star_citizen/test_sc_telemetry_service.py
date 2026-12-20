@@ -279,3 +279,24 @@ def test_duplicate_frames_and_menu_do_not_report_leaving_ship(telemetry, game):
             await telemetry.stop()
 
     asyncio.run(run())
+
+
+def test_the_simulator_steps_aside_when_the_game_starts_sending(telemetry, game):
+    from services.sc_telemetry.simulator_control import controller
+
+    async def run():
+        await telemetry.apply_settings(True, "", passphrase="test")
+        await controller.set_active(True)
+        try:
+            await until(lambda: telemetry.frame() is not None)
+            assert controller.active
+            await until(lambda: game.calls)
+            await _stream(game, _ship(), 1.0)
+            await until(lambda: not controller.active)
+            await _stream(game, _ship(), 0.5)
+            await until(lambda: telemetry.status().vehicle == "DRAK Cutter")
+        finally:
+            await controller.set_active(False)
+            await telemetry.stop()
+
+    asyncio.run(run())

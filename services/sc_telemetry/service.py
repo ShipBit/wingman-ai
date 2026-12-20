@@ -125,6 +125,8 @@ class ScTelemetryService:
         self._connection = (None, "")
         self._enabled = False
         self._simulation = None
+        # While the simulator plays, a second reader waits for the game: its first frame ends the simulation.
+        self._game_watch = None
         """The dev-mode simulator (simulator_control.SimulatorController) while it stands in for the game."""
         self.actions_allowed = False
         """Game actions only after the player allowed them in the settings (apply_settings)."""
@@ -242,7 +244,9 @@ class ScTelemetryService:
             )
             self._reader.start()
             self._monitor_task = self._loop.create_task(self._monitor())
-            _log("playing the dev-mode simulator instead of the game", LogType.INFO)
+            _log("playing the simulator instead of the game", LogType.INFO)
+            if self._enabled:
+                self._watch_for_game(reader, address, passphrase, generation)
             return
         self._reader = reader.TelemetryReader(
             passphrase=passphrase,
@@ -255,7 +259,36 @@ class ScTelemetryService:
         self._monitor_task = self._loop.create_task(self._monitor())
         _log(f"waiting for the game on {address}", LogType.INFO)
 
+    def _watch_for_game(self, reader, address: str, passphrase: str, generation: int) -> None:
+        """Waits for the game behind the simulator; when it sends its first frame, the simulator steps aside, so
+        the game and the simulator never feed the Wingmen at the same time. Only with telemetry switched on."""
+        loop = self._loop
+
+        def game_sent(_message) -> None:
+            if generation == self._generation and self._game_watch is not None:
+                asyncio.run_coroutine_threadsafe(self._game_returned(generation), loop)
+
+        self._game_watch = reader.TelemetryReader(
+            passphrase=passphrase,
+            on_message=game_sent,
+            on_state=lambda state, detail: None,
+            on_error=lambda error: None,
+            address=address,
+        )
+        self._game_watch.start()
+
+    async def _game_returned(self, generation: int) -> None:
+        if generation != self._generation or self._simulation is None:
+            return
+        from services.sc_telemetry.simulator_control import controller
+
+        _log("the game sends telemetry: the simulator steps aside", LogType.INFO)
+        await controller.set_active(False)
+
     async def _stop(self) -> None:
+        if self._game_watch is not None:
+            watch, self._game_watch = self._game_watch, None
+            await asyncio.to_thread(watch.stop)
         if self._reader is None:
             return
         if self._updates:
