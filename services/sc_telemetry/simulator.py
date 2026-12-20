@@ -100,17 +100,27 @@ class Ship:
     faces: int
     """Shield faces: front and back on small ships, also left and right on bigger ones."""
     seat: str = "SCItem_Seat_Pilot"
+    turret: str | None = None
+    """The seat name of a manned turret, if the ship has one."""
+    kind: str = "SPACESHIP"
+    """The game's vehicle type: SPACESHIP, or GRAVLEV for a hover bike."""
+    systems: tuple[str, ...] | None = None
+    """The power groups it has; None for all of POWER_ORDER."""
 
 
 SHIPS = {
     "cutter": Ship("DRAK_Cutter", "Drake Interplanetary", 907038284543, ("KLWE_LaserRepeater_S2",) * 2, 24, 6, 2),
     "gladius": Ship("AEGS_Gladius", "Aegis Dynamics", 905512770411, ("BEHR_LaserCannon_S3",) * 3, 32, 8, 2),
     "andromeda": Ship("RSI_Constellation_Andromeda", "Roberts Space Industries", 903317245580,
-                      ("BEHR_LaserCannon_S5",) * 4 + ("KLWE_LaserRepeater_S3",) * 2, 48, 12, 4),
+                      ("BEHR_LaserCannon_S5",) * 4 + ("KLWE_LaserRepeater_S3",) * 2, 48, 12, 4,
+                      turret="Turret_Top"),
     "caterpillar": Ship("DRAK_Caterpillar", "Drake Interplanetary", 902876113201,
                         ("KLWE_LaserRepeater_S4",) * 2, 30, 8, 4),
     "prospector": Ship("MISC_Prospector", "Musashi Industrial & Starflight Concern", 906114092318, (), 10, 4, 2),
     "vulture": Ship("DRAK_Vulture", "Drake Interplanetary", 904863781525, ("KLWE_LaserRepeater_S1",) * 2, 48, 5, 2),
+    # A hover bike: no shields, no life support, no countermeasures (the December session's rider said as much).
+    "dragonfly": Ship("DRAK_Dragonfly", "Drake Interplanetary", 908250114377, ("KLWE_LaserRepeater_S1",), 0, 0, 0,
+                      kind="GRAVLEV", systems=("powerplants", "coolers", "engines", "sensors", "weapons")),
 }
 
 PLACES = {
@@ -124,6 +134,7 @@ PLACES = {
     "wala": (["Stanton", "ArcCorp", "Wala"], "ArcCorp", False),
     "cru_l1": (["Stanton", "CRU-L1 Ambitious Dream Station"], "Crusader Security", True),
     "cru_l1_space": (["Stanton", "CRU-L1 Ambitious Dream Station"], "Crusader Security", False),
+    "outpost": (["Stanton", "ArcCorp", "Wide Forest Outpost"], "ArcCorp", False),
 }
 
 
@@ -137,10 +148,10 @@ START = dict(
     hit="NOMINAL", misl="NOMINAL", radr="NOMINAL", prox="NOMINAL", cool="NOMINAL", thr="NOMINAL", firing=False,
     decoys=0.0, noise=0.0, health=100.0, oxygen=1.0, hunger=96.0, thirst=94.0, heart=61.0, body=36.5,
     temp=21.0, breathable=True, pressure=1.0, gravity=SHIP_GRAVITY, radiation=0.0, balance=4_107_874,
-    powered=None, linked=True, contract=False, lights=None, coupled=True,
+    powered=None, linked=True, contract=False, lights=None, coupled=True, seat="pilot", health_max=100.0,
 )
 """ground sits 3.7 m under a landed ship, as the radar altitude reads on a pad. linked: whether the game describes the
-vehicle the player sits in yet, see Beat and _demo."""
+vehicle the player sits in yet, see Beat and _demo. seat: pilot or turret (the ship's manned turret)."""
 POWER_ORDER = ("powerplants", "life_support", "coolers", "engines", "sensors", "shield_generators",
                "shield_emitters", "gravity_generators", "weapons")
 """The systems in the order a pilot brings them up. `powered` names those already on; None means all of them
@@ -175,14 +186,14 @@ def beat(label: str, length: float = 1.0, *, notice=None, seconds=None, linear=F
 def board(key: str, **more) -> dict:
     """Sitting down in a ship: its countermeasures and full shields, inside air and gravity, power off."""
     ship = SHIPS[key]
-    return {**dict(locomotion="seated", ship=key, power=False, operator="INACTIVE", qt="OFF",
+    return {**dict(locomotion="seated", ship=key, seat="pilot", power=False, operator="INACTIVE", qt="OFF",
                    decoys=float(ship.decoys), noise=float(ship.noise), hull=1.0, front=1.0, back=1.0, left=1.0,
                    right=1.0, temp=21.0, breathable=True, pressure=1.0, gravity=SHIP_GRAVITY, gmax=1.0, boost=1.0),
             **more}
 
 
 POWER_ON = dict(power=True, operator="FLIGHT", qt="IDLE")
-LEAVE_SHIP = dict(locomotion="on_foot", ship=None, power=False, operator="INACTIVE", speed=0.0)
+LEAVE_SHIP = dict(locomotion="on_foot", ship=None, seat="pilot", power=False, operator="INACTIVE", speed=0.0)
 
 
 class Timeline:
@@ -240,7 +251,7 @@ def _eva() -> list[Beat]:
              place="arc_l1_space", heart=72.0),
         beat("Drifting along the hull", 1.5, oxygen=0.82, temp=-0.6, heart=78.0),
         beat("Back to the airlock", oxygen=0.74, heart=84.0),
-        beat("Inside again", locomotion="on_foot", gravity=SHIP_GRAVITY, pressure=1.0, temp=21.0, breathable=True,
+        beat("Inside again", snap=True, locomotion="on_foot", gravity=SHIP_GRAVITY, pressure=1.0, temp=21.0, breathable=True,
              place="arc_l1", oxygen=1.0, heart=66.0),
     ]
 
@@ -387,6 +398,69 @@ def _power_restart() -> list[Beat]:
     ]
 
 
+def _turret() -> tuple[dict, list[Beat]]:
+    """A crew member in the top turret of a Constellation someone else flies, as the December session's gunner sat
+    in a Liberator's: the turret seat and the gunner role come at once, the ship some 7 s later. The turret itself
+    sends no aim or heat; what moves is the ship around it, its shields and its lights."""
+    ship = SHIPS["andromeda"]
+    flying = dict(planet=False, landed=False, gear="RETRACTED", g=0.4, place="arc_l1_space", speed=150.0,
+                  **POWER_ON)
+    return {**board("andromeda"), **flying}, [
+        beat("Climbing into the top turret", seconds=7, snap=True, seat="turret", linked=False, heart=72.0),
+        beat("In the turret, the ship in the telemetry", seconds=6, linked=True, heart=66.0),
+        beat("Scanning for targets", 1.5, speed=185.0, heading=210.0, g=0.8),
+        beat("Locked on by a hostile", radr="MAJOR_ON", heart=82.0, speed=230.0, heading=244.0, g=2.6),
+        beat("Firing on the hostile", firing=True, heart=96.0, g=3.4, speed=260.0),
+        beat("Taking hits on the shields", hit="MAJOR_FLASHING", heart=108.0, hull=0.95,
+             **dict(zip(("front", "back", "left", "right"), (0.41, 0.77, 0.62, 0.7)))),
+        beat("Target destroyed", 1.5, hit="NOMINAL", radr="NOMINAL", firing=False, heart=80.0, speed=170.0, g=0.9,
+             **dict(zip(("front", "back", "left", "right"), (0.84, 0.9, 0.88, 0.9)))),
+        beat("Leaving the turret", seconds=6, linked=False, heart=70.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, place="arc_l1", heart=68.0),
+    ]
+
+
+def _hover_bike() -> tuple[dict, list[Beat]]:
+    """A ride on a Drake Dragonfly out of Area18, after the five rides of the December session: the bike floats
+    some 1.4 m over the ground parked and 8 m riding, its gear lowering and rising by itself, at up to about
+    190 m/s; outside the air is warm and breathable."""
+    bike = dict(temp=28.0, pressure=1.02, breathable=True, gravity=SHIP_GRAVITY, planet=True, landed=True,
+                gear="DEPLOYED", altitude=321.4, ground=320.0, place="area18", heart=66.0)
+    return {**board("dragonfly"), **bike}, [
+        beat("Sitting down on the Dragonfly, not in the telemetry yet", seconds=3, linked=False),
+        beat("Bike in the telemetry, powered down", seconds=4, linked=True),
+        beat("Power on", seconds=4, **POWER_ON),
+        beat("Lifting off the ground", seconds=3.3, landed=False, gear="RETRACTING", altitude=326.0, speed=4.0),
+        beat("Riding out of the city", gear="RETRACTED", altitude=328.0, speed=85.0, heading=96.0, g=1.1,
+             place="arccorp", heart=74.0),
+        beat("Full throttle across the dunes", 1.5, boosting=True, boost=0.4, altitude=352.0, ground=344.0,
+             speed=188.0, heading=121.0, g=1.4, heart=88.0),
+        beat("Weaving through the rocks", boosting=False, boost=0.8, altitude=341.0, ground=333.0, speed=96.0,
+             heading=74.0, g=2.2),
+        beat("Slowing down at the outpost", altitude=336.0, ground=329.0, speed=22.0, heading=88.0, g=1.0,
+             place="outpost"),
+        beat("Setting down", seconds=3.3, gear="DEPLOYING", altitude=330.4, speed=0.0),
+        beat("Parked", seconds=4, gear="DEPLOYED", landed=True, boost=1.0),
+        beat("Power off", seconds=3, power=False, operator="INACTIVE", qt="OFF"),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=70.0),
+    ]
+
+
+def _on_foot_combat() -> tuple[dict, list[Beat]]:
+    """A fight at an outpost on foot. The telemetry has no on-foot weapon: health falling is what the game shows of
+    it, in steps of hits, and a med pen bringing it back."""
+    outside = dict(place="outpost", temp=28.0, pressure=1.02, breathable=True, heart=74.0)
+    return outside, [
+        beat("Walking up to the outpost", heart=82.0),
+        beat("Taking fire from the gate", 0.6, health=78.0, heart=112.0),
+        beat("Behind cover, returning fire", heart=128.0),
+        beat("Hit again on the way in", 0.6, health=54.0, heart=146.0),
+        beat("Med pen", health=86.0, heart=132.0),
+        beat("Clearing the last hostile", health=71.0, heart=124.0),
+        beat("Area clear", 2.0, heart=84.0),
+    ]
+
+
 def _tour() -> tuple[dict, list[Beat]]:
     """Every moment Core raises an event for, in one story, for the tests and the command line: on foot, a flight
     to orbit, a jump, a fight, a bounty, low fuel, a landing, an EVA that ends badly and the respawn. Not offered in
@@ -423,6 +497,12 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
                 [beat("Cutter in flight, all systems on", seconds=4), *_power_restart()])
     if scenario == "on-foot":
         return {}, _on_foot()
+    if scenario == "on-foot-combat":
+        return _on_foot_combat()
+    if scenario == "turret":
+        return _turret()
+    if scenario == "hover-bike":
+        return _hover_bike()
     if scenario == "eva":
         return {"place": "arc_l1"}, _eva()
     if scenario == "flight":
@@ -439,20 +519,23 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
     raise ValueError(scenario)
 
 
-SCENARIOS = ("tour", "demo", "on-foot", "power-restart", "eva", "flight", "combat", "transit")
+SCENARIOS = ("tour", "demo", "on-foot", "on-foot-combat", "power-restart", "eva", "flight", "combat", "transit",
+             "turret", "hover-bike")
 
 
 # The test states of the live view, by the mode and the situations each brings on screen (services/sc_telemetry/
 # situation.py), with what Wingman was handed to build them after: recordings of the live game
 # (tests/star_citizen/sc_telemetry_fixtures) and whether a video of that session came with them, so what the game
 # showed at each moment is known. Only a state with both is offered in the simulator's controller; the others are
-# the to-do list for recording sessions. A situation of None is the mode's own panel.
+# the list of what to record next. A situation of None is the mode's own panel. Every built scenario is offered in the
+# controller, so each mode and situation has live values to build a cockpit with; turret and hover bike follow the
+# ranges of an annotated December session that is not among the fixtures.
 CATALOG: tuple[dict, ...] = (
     {"id": "on-foot", "mode": "on_foot", "situations": (None,), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "terrapin_round_2026-12-19", "sprint_2026-10-27")},
-    {"id": "eva", "mode": "on_foot", "situations": ("eva",), "video": False,
+    {"id": "eva", "mode": "on_foot", "situations": (None,), "video": False,
      "recordings": ("terrapin_round_2026-12-19", "eva_door_2026-10-27")},
-    {"id": "on-foot-combat", "mode": "on_foot", "situations": ("combat", "downed"), "video": False,
+    {"id": "on-foot-combat", "mode": "on_foot", "situations": (None, "combat"), "video": False,
      "recordings": ("grenade_respawn_2026-10-28",)},
     {"id": "demo", "mode": "ship", "situations": (None, "landing", "quantum"), "video": True,
      "recordings": ("terrapin_quantum_2026-12-19", "terrapin_round_2026-12-19")},
@@ -464,6 +547,9 @@ CATALOG: tuple[dict, ...] = (
      "recordings": ("planet_arrival_2026-10-26", "planet_yaw_2026-10-26", "countermeasures_2026-10-28")},
     {"id": "combat", "mode": "ship", "situations": ("combat",), "video": False,
      "recordings": ("combat_2026-10-28", "countermeasures_2026-10-28")},
+    {"id": "turret", "mode": "turret", "situations": (None,), "video": False, "recordings": ()},
+    {"id": "hover-bike", "mode": "ground_vehicle", "situations": (None,), "video": False,
+     "recordings": ("ursa_2026-10-28",)},
 )
 
 
@@ -528,7 +614,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             },
         },
         "vitals": {
-            "health": {"current": s["health"], "max": 100.0},
+            "health": {"current": s["health"], "max": s["health_max"]},
             "oxygen": {"current": s["oxygen"], "max": 1.0},
             "hunger": {"current": s["hunger"], "max": 100.0},
             "thirst": {"current": s["thirst"], "max": 100.0},
@@ -544,9 +630,13 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
     frame = {"actor": actor}
     if seated:
         ship = SHIPS[s["ship"]]
-        actor["state"]["seat_name"] = f"{ship.class_name}_{ship.seat}_{ship.serial + 33}"
+        turret = s["seat"] == "turret" and ship.turret
+        actor["state"]["seat_name"] = f"{ship.class_name}_{ship.turret if turret else ship.seat}_{ship.serial + 33}"
+        if turret:
+            # The gunner role comes with the seat, before the ship is described (December recording).
+            actor["state"]["crew_role"] = "ACTOR_CREW_ROLE_GUNNER"
         if s["linked"]:
-            actor["state"]["crew_role"] = "ACTOR_CREW_ROLE_PILOT"
+            actor["state"].setdefault("crew_role", "ACTOR_CREW_ROLE_PILOT")
             frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
             frame["weapons"] = _weapons(s, ship, t)
     return _live_only(frame) if live else frame
@@ -555,7 +645,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
 def _vehicle(s: dict, ship: Ship, wobble) -> dict:
     power = s["power"]
     faces = [s[side] for side in ("front", "back", "left", "right")[:ship.faces]]
-    level = sum(faces) / len(faces)
+    level = sum(faces) / len(faces) if faces else 0.0
     light = "ANNUNCIATOR_STATE_"
 
     def lamp(value: str) -> str:
@@ -565,6 +655,8 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
     nav = s["master"] == "NAVIGATION"
     systems = {name: power and (s["powered"] is None or name in s["powered"])
                and not (nav and name in ("shield_generators", "shield_emitters")) for name in POWER_ORDER}
+    fitted = {name: systems[name] for name in (ship.systems or POWER_ORDER)}
+    systems = {name: fitted.get(name, False) for name in POWER_ORDER}
     frozen = s["frozen"]
     moving = s["speed"] > 0.5 and not frozen
     planet = s["planet"]
@@ -575,11 +667,12 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
         "name": f"{ship.class_name}_{ship.serial}",
         "class_name": ship.class_name,
         "manufacturer": ship.manufacturer,
-        "type": "VEHICLE_TYPE_SPACESHIP",
+        "type": f"VEHICLE_TYPE_{ship.kind}",
         "lights_enabled": power and (s["lights"] if s["lights"] is not None else True),
         "doors": {"open_state": "DOOR_OPEN_STATE_CLOSED", "lock_state": "DOOR_LOCK_STATE_LOCKED"},
         "health": s["hull"],
-        "shields": {"level": level if power else 0.0, "faces": faces if power else [0.0] * len(faces)},
+        **({"shields": {"level": level if power else 0.0, "faces": faces if power else [0.0] * len(faces)}}
+           if faces else {}),
         "master_mode": {"mode": f"VEHICLE_MASTER_MODE_{s['master']}", "spooled": power},
         "quantum_travel": {
             "state": f"QUANTUM_TRAVEL_STATE_{s['qt'] if power else 'OFF'}",
@@ -591,7 +684,7 @@ def _vehicle(s: dict, ship: Ship, wobble) -> dict:
             **({"eta_seconds": s["distance"] / QUANTUM_SPEED, "remaining_distance_m": s["distance"]}
                if power and s["qt"] == "TRAVELING" else {}),
         },
-        "power": systems,
+        "power": fitted,
         # As recorded in December: a system's light goes out with it, and the weapons light reads MINOR_ON in
         # SCM (weapons armed) and NOMINAL in NAV, which is no fault.
         "annunciators": {

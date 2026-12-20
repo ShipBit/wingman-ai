@@ -2001,14 +2001,16 @@ class ScTelemetryLive(BaseModel):
     """Seconds since the last frame; None before the first."""
     groups: list[ScTelemetryLiveGroup]
     mode: Optional[str]
-    """The mode that fits what the player does: on_foot or ship (services/sc_telemetry/situation.py); None before
-    the first frame."""
+    """The mode that fits what the player does: on_foot, ship, turret (a gunner's seat or a small ship's remote
+    turret) or ground_vehicle (hover bikes, rovers) (services/sc_telemetry/situation.py MODES); None before the
+    first frame."""
     situation: Optional[str]
-    """What the moment is about within the mode: eva, combat or downed on foot; combat, quantum or landing in a
-    ship; None for the mode's own panel."""
+    """What the moment is about within the mode: combat on foot; combat, quantum or landing in a ship; turret and
+    ground_vehicle have none. None for the mode's own panel."""
     activity: Optional[str]
-    """What the player is doing right now, finer than mode and situation (services/sc_telemetry/situation.py
-    ACTIVITIES): for the cockpit to show; it switches nothing."""
+    """What the player is doing right now, finer than mode and situation, in short snake_case
+    (services/sc_telemetry/situation.py ACTIVITIES, e.g. dead, downed, suffocating, eva, indoors, gunner, riding,
+    weapons_lock): for the cockpit to show; it switches nothing."""
     frame: Optional[dict] = None
     """The raw frame as the game sent it, only when asked for (raw=true)."""
 
@@ -2027,7 +2029,8 @@ class ScSimulatorScenario(BaseModel):
 
     id: str
     mode: str
-    """on_foot or ship: the mode of the live telemetry it brings on screen."""
+    """on_foot, ship, turret or ground_vehicle: the mode of the live telemetry it is built for. Each beat says
+    what it really shows."""
     situations: list[str]
     """The situations it brings on screen within that mode; an empty string is the mode's own panel."""
     recordings: list[str]

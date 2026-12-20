@@ -14,16 +14,16 @@ from services.sc_telemetry.simulator import render, timeline
 from services.sc_telemetry.situation import MODES, SITUATIONS
 
 # (mode, situation) -> (scenario, beat, how far into the beat). Each is a moment that shows that state at its most
-# typical.
+# typical; the simulator's controller plays the same beat over and over for that state (simulator_control.show).
 MOMENTS: dict[tuple[str, Optional[str]], tuple[str, int, float]] = {
-    ("on_foot", None): ("demo", 1, 0.5),       # walking to the hangar, contract tracked
-    ("on_foot", "eva"): ("eva", 2, 0.5),       # drifting along the hull
-    ("on_foot", "combat"): ("tour", 36, 0.4),  # suit breach, health falling
-    ("on_foot", "downed"): ("tour", 37, 0.5),  # incapacitated
-    ("ship", None): ("demo", 12, 0.5),         # cruising over Area18
-    ("ship", "landing"): ("demo", 18, 0.5),    # gear deploying on approach
-    ("ship", "quantum"): ("transit", 3, 0.3),  # quantum travel with distance and ETA
-    ("ship", "combat"): ("combat", 7, 0.5),    # shields down, hull hit
+    ("on_foot", None): ("demo", 1, 0.5),             # walking to the hangar, contract tracked
+    ("on_foot", "combat"): ("on-foot-combat", 3, 0.5),  # hit again, health falling
+    ("ship", None): ("demo", 12, 0.5),               # cruising over Area18
+    ("ship", "landing"): ("demo", 18, 0.5),          # gear deploying on approach
+    ("ship", "quantum"): ("transit", 3, 0.3),        # quantum travel with distance and ETA
+    ("ship", "combat"): ("combat", 7, 0.5),          # shields down, hull hit
+    ("turret", None): ("turret", 4, 0.5),            # firing from the top turret, locked on
+    ("ground_vehicle", None): ("hover-bike", 5, 0.5),  # full throttle on a hover bike
 }
 DELAY = 8.0
 
