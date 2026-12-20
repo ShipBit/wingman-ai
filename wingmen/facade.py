@@ -1750,8 +1750,10 @@ class SkillScGameLog:
 
     @property
     def available(self) -> bool:
-        """The reader runs. It may still be waiting for the game."""
-        return self._service().running
+        """The reader runs (it may still be waiting for the game), or the
+        telemetry simulator stands in for the game: then state, recent and
+        the subscriptions are its simulated log's, never mixed with the game's."""
+        return self._service().available
 
     @property
     def status(self):

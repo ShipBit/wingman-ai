@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from services.sc_telemetry.simulator_control import SimulatedReader, Simulator, scenarios
+from services.sc_telemetry.simulator_control import SimulatedReader, Simulator, SimulatorController, scenarios
 from tests.support import REPO_ROOT
 
 
@@ -295,3 +295,103 @@ def test_the_api_shows_a_mode_and_situation_on_request():
     with pytest.raises(HTTPException) as error:
         asyncio.run(WingmanCore.update_sc_simulator(core, ScSimulatorUpdate(mode="on_foot", situation="eva")))
     assert error.value.status_code == 400
+
+
+def _beat(controller, label: str) -> int:
+    return next(i for i, (_, _, item, _, _) in enumerate(controller.simulator._line.spans) if item.label == label)
+
+
+GAME_INJURY = ('<2026-09-28T10:00:05.000Z> [Notice] <SHUDEvent_OnNotification> Added notification '
+               '"Minor Injury Detected - Right leg - Tier 3 Treatment Required : " [39] to queue. New queue size: 1, '
+               'MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: []\n')
+
+
+def test_skills_read_the_simulated_game_log_while_the_simulator_stands_in_for_the_game(reader, telemetry, tmp_path):
+    import sqlite3
+
+    from services.sc_telemetry.simulator_control import SimulatorController
+    from tests.star_citizen.gamelog import FIRST, LOGIN, until, write_game_log
+    from wingmen.facade import SkillScGameLog
+
+    game_log = write_game_log(tmp_path, FIRST, LOGIN, GAME_INJURY)
+    controller = SimulatorController()
+    controller.simulator.update(scenario="on-foot-combat", playing=False)
+    log = SkillScGameLog()
+    heard = []
+    result = {}
+
+    async def run():
+        await reader.start(str(tmp_path / "game"))
+        await until(lambda: reader.recent(10, {"injury"}))
+        subscription = log.on("injury", heard.append)
+        await controller.set_active(True)
+        controller.simulator.update(beat=_beat(controller, "Area clear"))
+        await until(lambda: len(heard) >= 2)
+        result["simulated"] = (log.available, log.environment, log.state(), log.recent(50))
+        # The game's log is read on meanwhile, and none of it reaches a skill.
+        with game_log.open("a") as stream:
+            stream.write(GAME_INJURY.replace("10:00:05", "10:00:09").replace("Right leg", "Head"))
+        await until(lambda: "head" in (reader.state("LIVE") or {}).get("injuries", {}))
+        await asyncio.sleep(0.2)
+        result["heard"] = list(heard)
+        await controller.set_active(False)
+        result["game"] = (log.environment, log.state(), log.recent(50))
+        database = reader.database_path
+        subscription.unsubscribe()
+        await reader.stop()
+        await telemetry.stop()
+        with sqlite3.connect(database) as db:
+            result["history"] = {row[0] for row in db.execute("SELECT environment FROM events")}
+
+    asyncio.run(run())
+    available, environment, state, recent = result["simulated"]
+    assert available and environment == "SIMULATOR" and state["environment"] == "SIMULATOR"
+    assert set(state["injuries"]) == {"torso", "leftArm"}
+    assert {event.environment for event in recent} == {"SIMULATOR"}
+    assert {event.environment for event in result["heard"]} == {"SIMULATOR"}
+    assert len([event for event in result["heard"] if event.type == "injury"]) == 2
+
+    environment, state, recent = result["game"]
+    assert environment == "LIVE" and set(state["injuries"]) == {"rightLeg", "head"}
+    assert {event.environment for event in recent} == {"LIVE"}
+    assert result["history"] == {"LIVE"}  # nothing simulated in the real history
+
+
+def test_the_simulated_log_reaches_no_skill_while_the_simulator_only_previews():
+    from services.sc_gamelog.service import ScGameLogService
+
+    ScGameLogService._instance = None
+    try:
+        controller = SimulatorController()
+        controller.simulator.update(scenario="on-foot-combat", playing=False)
+        controller.simulator.update(beat=_beat(controller, "Area clear"))
+        controller.preview()
+        service = ScGameLogService()
+        assert not service.available and service.state() is None and service.recent() == []
+    finally:
+        ScGameLogService._instance = None
+
+
+def test_the_simulated_incapacitated_notice_tells_the_telemetry_once(telemetry, monkeypatch):
+    from services.sc_gamelog.service import ScGameLogService
+    from services.sc_telemetry.service import ScTelemetryService
+    from tests.star_citizen.gamelog import until
+
+    told = []
+    monkeypatch.setattr(ScTelemetryService, "incapacitated", lambda self, _event=None: told.append(_event))
+    ScGameLogService._instance = None
+    controller = SimulatorController()
+    controller.simulator.update(scenario="tour", playing=False)
+
+    async def run():
+        await controller.set_active(True)
+        controller.simulator.update(beat=_beat(controller, "Incapacitated"))
+        await until(lambda: told)
+        await asyncio.sleep(0.2)
+        await controller.set_active(False)
+
+    try:
+        asyncio.run(run())
+    finally:
+        ScGameLogService._instance = None
+    assert len(told) == 1 and told[0].type == "incapacitated" and told[0].environment == "SIMULATOR"

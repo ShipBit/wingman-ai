@@ -5,7 +5,9 @@ wingmen see the simulated frames exactly like the game's. The player (Simulator)
 playing, paused, looping, at any speed; a jump to a beat loads that beat's state at once, and one beat can repeat
 over and over, so a situation stays on screen while a cockpit is built for it. The cockpit switches between the
 simulator and the game; it needs neither dev mode nor telemetry switched on. The beats' Game.log records go
-through the game log's own rules and state (SimulatedGameLog), never into the real reader or its history.
+through the game log's own rules and state (SimulatedGameLog), never into the real reader or its history. While
+the simulator is active, the skills read that log and get its events in place of the game's
+(ScGameLogService.simulate), as they get its telemetry.
 """
 
 from __future__ import annotations
@@ -493,15 +495,15 @@ class SimulatorController:
         self._scenario = self.simulator.scenario
 
     def _logged(self, events: list) -> None:
-        """The simulated Game.log said the pilot is incapacitated: health at 0 now is being downed, as with the
-        game's log (ScTelemetryService.incapacitated)."""
-        if not any(event.type == "incapacitated" for event in events):
-            return
-        self._handler.mark_downed(time.time())
+        """The simulated Game.log's new events. While the simulator stands in for the game they go to the skills
+        like the game log's, and with them the Incapacitated notice to the telemetry service, which subscribes to
+        it (ScTelemetryService.incapacitated). The preview's own handler hears of it either way."""
+        if any(event.type == "incapacitated" for event in events):
+            self._handler.mark_downed(time.time())
         if self.active:
-            from services.sc_telemetry.service import ScTelemetryService
+            from services.sc_gamelog.service import ScGameLogService
 
-            ScTelemetryService().incapacitated()
+            ScGameLogService().deliver_simulated(events)
 
     def gamelog(self) -> tuple[Optional[dict], list]:
         """The simulated Game.log's state and its recent events, newest first, as ScGameLogService gives them."""
@@ -518,9 +520,13 @@ class SimulatorController:
     async def set_active(self, active: bool) -> None:
         from services.sc_telemetry.service import ScTelemetryService
 
+        from services.sc_gamelog.service import ScGameLogService
+
         if active == self.active:
             return
         self.active = active
+        # The game's log and its telemetry step aside together, and come back together.
+        ScGameLogService().simulate(self if active else None)
         await ScTelemetryService().simulate(self if active else None)
 
     def preview(self) -> dict:

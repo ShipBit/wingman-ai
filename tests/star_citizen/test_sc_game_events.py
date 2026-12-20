@@ -1112,3 +1112,38 @@ def test_every_line_and_answer_says_what_core_reads_the_user_as_doing():
     skill = _skill(wingman)
     answer = asyncio.run(skill.star_citizen_status("pilot"))
     assert answer.startswith("Now: Core reads the user as in a ship's pilot seat, in a fight")
+
+
+def test_the_status_tells_the_simulated_injuries_while_the_simulator_stands_in(telemetry):
+    # The cockpit showed the simulated fight's injuries; the Wingman, reading the game's log, said there were none.
+    from services.sc_gamelog.service import ScGameLogService
+    from services.sc_telemetry.simulator_control import SimulatorController
+
+    ScGameLogService._instance = None
+    controller = SimulatorController()
+    controller.simulator.update(scenario="on-foot-combat", playing=False)
+    clear = next(i for i, (_, _, item, _, _) in enumerate(controller.simulator._line.spans)
+                 if item.label == "Area clear")
+    wingman = FakeWingman()
+    answers = {}
+
+    async def run():
+        skill = _skill(wingman, speak_about_events=False)
+        answers["off"] = await skill.star_citizen_status("overview")
+        await controller.set_active(True)
+        controller.simulator.update(beat=clear)
+        await until(lambda: (wingman.sc_gamelog.state() or {}).get("injuries", {}).keys() >= {"torso", "leftArm"})
+        answers["overview"] = await skill.star_citizen_status("overview")
+        answers["recent"] = await skill.star_citizen_status("recent_events")
+        await controller.set_active(False)
+        answers["after"] = await skill.star_citizen_status("overview")
+        await skill.unload()
+
+    try:
+        asyncio.run(run())
+    finally:
+        ScGameLogService._instance = None
+    assert "switched off" in answers["off"] and "switched off" in answers["after"]
+    overview = answers["overview"].lower()
+    assert "injuries:" in overview and "torso (minor)" in overview and "(severe)" in overview
+    assert "injur" in answers["recent"].lower()
