@@ -14,6 +14,9 @@ What the December recording of a real round showed, and the scenarios follow: th
 (not only in a fight) and QUANTUM_NAVIGATION in NAV, where the shield generators and emitters switch off; the vehicle
 block arrives some 7.5 s after the pilot sits down and is gone some 7 s before they stand up; gear and VTOL pass
 through RETRACTING and DEPLOYING for about 3 s; a ship sits on the pad at a radar altitude of about 3.7 m.
+
+Each beat also carries the Game.log records the game writes in that moment (Beat.log: zones, boarding, injuries, the
+weapon drawn, contracts, rewards, ATC), in the live game's shapes, so the cockpit's log view plays without the game.
 """
 
 from __future__ import annotations
@@ -138,6 +141,10 @@ PLACES = {
 }
 
 
+LANDING_CODES = {"arc_l1": "RR_ARC_L1", "riker": "ARC_Area18", "cru_l1": "RR_CRU_L1"}
+"""The Game.log's location codes (the rules' lookups) of the places a scenario lands at."""
+
+
 # --- the timeline -------------------------------------------------------------------------------------------
 
 START = dict(
@@ -177,10 +184,81 @@ class Beat:
     linear: bool = False
     snap: bool = False
     """Jump to the new values at once (respawning, boarding)."""
+    log: tuple[str, ...] = ()
+    """More Game.log records the game writes as the beat starts (hud(), in_hand(), ...), after the notice."""
+
+    @property
+    def records(self) -> tuple[str, ...]:
+        """The Game.log records of the beat, without their timestamp: the notice first."""
+        return ((hud(self.notice),) if self.notice else ()) + self.log
 
 
-def beat(label: str, length: float = 1.0, *, notice=None, seconds=None, linear=False, snap=False, **to) -> Beat:
-    return Beat(label, length, to, notice, seconds, linear, snap)
+def beat(label: str, length: float = 1.0, *, notice=None, seconds=None, linear=False, snap=False, log=(),
+         **to) -> Beat:
+    return Beat(label, length, to, notice, seconds, linear, snap, tuple(log))
+
+
+# --- the Game.log the game writes meanwhile ---------------------------------------------------------------------
+# The records in the shapes the live game writes them (a two-hour session of 2026-12-20), so the simulated log runs
+# through the same reading rules and state as the game's (simulator_control.SimulatedGameLog).
+
+PLAYER = "MacPilot"
+NO_MISSION = "00000000-0000-0000-0000-000000000000"
+
+
+def hud(text: str, mission: str = NO_MISSION) -> str:
+    """A HUD notification as the game logs it."""
+    return (f'[Notice] <SHUDEvent_OnNotification> Added notification "{text.rstrip(": ")}: " [7] to queue. '
+            f'New queue size: 1, MissionId: [{mission}], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]')
+
+
+def channel(ship: str, owner: str = PLAYER, joined: bool = True) -> str:
+    """Boarding a ship or leaving it: the game puts the player into the ship's channel."""
+    verb = "You have joined channel" if joined else "You have left the channel"
+    return (f'[Notice] <SHUDEvent_OnNotification> Added notification "{verb} \'{ship} : {owner}\'." [7] to queue. '
+            f'New queue size: 1, MissionId: [{NO_MISSION}], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]')
+
+
+def attached(item: str, serial: int, port: str) -> str:
+    return (f"[Notice] <AttachmentReceived> Player[{PLAYER}] Attachment[{item}_{serial}, {item}, {serial}] "
+            f"Status[persistent] Port[{port}] Elapsed[0.8] [Team_CoreGameplayFeatures][Inventory]")
+
+
+def in_hand(item: str, serial: int) -> str:
+    """An item drawn into the player's hand."""
+    return attached(item, serial, "weapon_attach_hand_right")
+
+
+def holster(item: str, serial: int, port: str = "wep_stocked_2") -> str:
+    return attached(item, serial, port)
+
+
+def arrived(location: str) -> str:
+    """The game asks for a location's inventory when the player arrives there (a code of the rules' lookups)."""
+    return (f"[Notice] <RequestLocationInventory> Player[{PLAYER}] requested inventory for Location[{location}] "
+            f"[Team_CoreGameplayFeatures][Inventory]")
+
+
+def injury(severity: str, part: str, tier: int) -> str:
+    return hud(f"{severity} Injury Detected - {part} - Tier {tier} Treatment Required ")
+
+
+def contract_lines(mission: str, name: str, *objectives: str) -> tuple[str, ...]:
+    return (hud(f"Contract Accepted: {name}", mission),
+            *(hud(f"New Objective: {objective}", mission) for objective in objectives))
+
+
+ROUTE_SET = ("[Notice] <Player Selected Quantum Target - Local> [ItemNavigation][CL][1] | NOT AUTH | "
+             "{ship}[1]|CSCItemNavigation::OnPlayerSelectedQuantumTarget|Player has selected point 1 as their "
+             "destination, routing locally [Team_CGP4][QuantumTravel]")
+ARMISTICE_IN = hud("Entering Armistice Zone - Combat Prohibited")
+ARMISTICE_OUT = hud("Leaving Armistice Zone - Caution Advised")
+HANGAR_READY = hud("Hangar Request Completed")
+RIFLE = ("behr_rifle_ballistic_01", 909156700101)
+"""A P4-AR, the rifle the on-foot fights draw."""
+DELIVERY = "5d0c6c1e-3f0a-4c55-9a43-4b8f0d1e2a01"
+"""The mission id of the tracked delivery (CONTRACT)."""
+BOUNTY = "9b7e2f44-1c3d-4e8a-b0f5-77a1c2d3e4f5"
 
 
 def board(key: str, **more) -> dict:
@@ -236,51 +314,57 @@ class Timeline:
 
 def _on_foot() -> list[Beat]:
     return [
-        beat("Walking through Area18"),
-        beat("Browsing the shops on the plaza", hunger=95.0, thirst=92.0, heart=68.0),
+        beat("Walking through Area18", log=(arrived("ARC_Area18"), ARMISTICE_IN)),
+        beat("Browsing the shops on the plaza", hunger=95.0, thirst=92.0, heart=68.0,
+             log=(in_hand("Drink_bottle_cruz_01_dark_a", 909156700102),)),
         beat("Running for the spaceport tram", heart=124.0),
         beat("Sprinting the last stretch", heart=163.0, hunger=94.0, thirst=89.0),
-        beat("Catching breath in the spaceport", 1.5, heart=66.0, place="riker"),
+        beat("Catching breath in the spaceport", 1.5, heart=66.0, place="riker", log=(HANGAR_READY,)),
     ]
 
 
-def _eva() -> list[Beat]:
+def _eva(inside: bool = False) -> list[Beat]:
+    """`inside`: the player is in the station's armistice zone already (the log says so only on entering)."""
     return [
-        beat("In the airlock of ARC-L1", place="arc_l1"),
+        beat("In the airlock of ARC-L1", place="arc_l1", log=() if inside else (arrived("RR_ARC_L1"), ARMISTICE_IN)),
         beat("Outer door open: EVA", locomotion="eva", gravity=0.0, pressure=0.0012, temp=-0.3, breathable=False,
-             place="arc_l1_space", heart=72.0),
+             place="arc_l1_space", heart=72.0, log=(ARMISTICE_OUT,)),
         beat("Drifting along the hull", 1.5, oxygen=0.82, temp=-0.6, heart=78.0),
         beat("Back to the airlock", oxygen=0.74, heart=84.0),
         beat("Inside again", snap=True, locomotion="on_foot", gravity=SHIP_GRAVITY, pressure=1.0, temp=21.0, breathable=True,
-             place="arc_l1", oxygen=1.0, heart=66.0),
+             place="arc_l1", oxygen=1.0, heart=66.0, log=(ARMISTICE_IN,)),
     ]
 
 
 def _take_off(to_orbit: bool) -> list[Beat]:
     beats = [
         beat("Powerplant on", **POWER_ON),
-        beat("Lifting off the pad", landed=False, altitude=338.0, speed=6.0, g=1.1, heart=66.0),
+        # Hovering over the pad with the gear down long enough for the cockpit's "gear still down" warning.
+        beat("Lifting off the pad, gear still down", 1.6, landed=False, altitude=338.0, speed=6.0, g=1.1, heart=66.0),
         beat("Gear up, climbing out", gear="RETRACTED", altitude=1500.0, speed=120.0, heading=118.0, g=1.3,
-             place="arccorp"),
+             place="arccorp", log=(ARMISTICE_OUT,)),
     ]
     if to_orbit:
         return beats + [
             beat("Climbing through the clouds", 1.5, altitude=9000.0, speed=215.0, heading=131.0, g=1.4,
                  hydrogen=0.88),
             beat("Leaving the atmosphere", 1.5, altitude=60000.0, speed=880.0, hydrogen=0.83, g=0.6),
-            beat("In orbit above ArcCorp", planet=False, speed=1020.0, g=0.2, heading=140.0),
+            beat("In orbit above ArcCorp", planet=False, speed=1020.0, g=0.2, heading=140.0,
+                 log=(hud("Entered Monitored Space"),)),
         ]
     return beats + [
         beat("Cruising over the city", 1.5, altitude=2600.0, speed=210.0, heading=152.0, g=1.0, hydrogen=0.89),
         beat("Banking towards the spaceport", altitude=2100.0, speed=180.0, heading=268.0, g=2.4),
-        beat("Approach", altitude=900.0, speed=90.0, heading=274.0, g=1.1, hydrogen=0.87),
+        beat("Approach", altitude=900.0, speed=90.0, heading=274.0, g=1.1, hydrogen=0.87, place="riker",
+             log=(ARMISTICE_IN, HANGAR_READY)),
         beat("Gear down", gear="DEPLOYED", altitude=420.0, speed=25.0, g=1.0),
-        beat("Touchdown", landed=True, altitude=320.0, speed=0.0),
+        beat("Touchdown", landed=True, altitude=320.0, speed=0.0, log=(arrived("ARC_Area18"),)),
         beat("Powerplant off", power=False, operator="INACTIVE", qt="OFF"),
     ]
 
 
-def _transit(destination: str, arrive: str, distance: float, fuel: tuple[float, float]) -> list[Beat]:
+def _transit(destination: str, arrive: str, distance: float, fuel: tuple[float, float],
+             ship: str = "DRAK_Cutter") -> list[Beat]:
     """A jump as a real one went (December recording): NAV spools the drive in about 5 s and a destination
     calibrates in about 7.5 s, both while the drive reports IDLE (the game never sent ALIGNING); TRAVELING carries
     the distance and ETA; after it COOLDOWN for some 3 s while the spool drops and fills again."""
@@ -288,22 +372,26 @@ def _transit(destination: str, arrive: str, distance: float, fuel: tuple[float, 
         beat("NAV mode, quantum drive spooling", seconds=5, linear=True, operator="QUANTUM_NAVIGATION",
              master="NAVIGATION", qt="IDLE", spool=1.0, quantum_fuel=fuel[0]),
         beat("Destination selected, calibrating", seconds=7.5, linear=True, destination=destination,
-             distance=distance, calib=1.0, speed=240.0),
+             distance=distance, calib=1.0, speed=240.0,
+             log=(ROUTE_SET.format(ship=ship), hud(f"Quantum Travel Calibration Started By {PLAYER}"))),
         beat(f"Quantum travel to {destination}", seconds=distance / QUANTUM_SPEED, linear=True, qt="TRAVELING",
              distance=0.0, quantum_fuel=fuel[1], thr="MAJOR_ON", g=0.0, frozen=True, place="stanton"),
         beat("Dropping out of quantum, drive cooling down", seconds=3, qt="COOLDOWN", spool=0.2, calib=0.0,
-             thr="NOMINAL", g=0.4, frozen=False, speed=150.0, place=arrive),
+             thr="NOMINAL", g=0.4, frozen=False, speed=150.0, place=arrive,
+             log=(hud(f"Entered {PLACES[arrive][1]} Jurisdiction"),)),
         beat("Drive ready again", seconds=3, qt="IDLE", spool=1.0, destination=None, speed=90.0),
         beat("Back to SCM", operator="FLIGHT", master="SCM", spool=0.0, speed=70.0, g=0.2),
     ]
 
 
 def _combat(faces: int, decoys: float, noise: float) -> list[Beat]:
+    """A bounty on a hostile scout: accepted on patrol, its objective done when the target goes down."""
     sides = ("front", "back", "left", "right")[:faces]
     def shields(*values):
         return dict(zip(("front", "back", "left", "right"), values))
     return [
-        beat("Combat mode, patrolling", operator="COMBAT", master="SCM", speed=185.0, heading=210.0, g=1.2),
+        beat("Combat mode, patrolling", operator="COMBAT", master="SCM", speed=185.0, heading=210.0, g=1.2,
+             log=contract_lines(BOUNTY, "Bounty: Hostile Scout", "Destroy the hostile scout")),
         beat("Locked on by a hostile", radr="MAJOR_ON", heart=79.0, speed=205.0, heading=236.0),
         beat("Missile inbound, decoys out, boost", misl="MAJOR_FLASHING", decoys=decoys - 8, boosting=True,
              boost=0.42, speed=310.0, g=6.4, heart=94.0, heading=302.0),
@@ -315,15 +403,18 @@ def _combat(faces: int, decoys: float, noise: float) -> list[Beat]:
         beat("Returning fire, shields regenerating", 1.5, hit="NOMINAL", prox="NOMINAL", boost=0.85, g=3.2,
              **shields(0.52, 0.41, 0.47, 0.5)),
         beat("Target destroyed", radr="NOMINAL", firing=False, thr="NOMINAL", heart=78.0, speed=120.0, g=1.0,
-             **shields(0.93, 0.9, 0.92, 0.94)),
+             **shields(0.93, 0.9, 0.92, 0.94),
+             log=(hud("Objective Complete: Destroy the hostile scout", BOUNTY),
+                  hud("Contract Complete: Bounty: Hostile Scout", BOUNTY))),
     ]
 
 
 def _land(place: str) -> list[Beat]:
     return [
-        beat("Landing clearance", operator="FLIGHT", master="SCM", place=place, speed=45.0, heading=12.0),
+        beat("Landing clearance", operator="FLIGHT", master="SCM", place=place, speed=45.0, heading=12.0,
+             log=(ARMISTICE_IN, HANGAR_READY)),
         beat("Gear down", gear="DEPLOYED", speed=8.0),
-        beat("On the pad", landed=True, speed=0.0, g=1.0),
+        beat("On the pad", landed=True, speed=0.0, g=1.0, log=(arrived(LANDING_CODES[place]),)),
     ]
 
 
@@ -336,14 +427,18 @@ def _demo() -> tuple[dict, list[Beat]]:
     but_engines = frozenset(POWER_ORDER) - {"engines"}
     lobby = dict(place="riker", heart=62.0, hydrogen=0.92, contract=True)
     return lobby, [
-        beat("In the lobby of Riker Memorial Spaceport", seconds=8),
-        beat("Walking to the hangar", seconds=16, heart=76.0),
+        beat("In the lobby of Riker Memorial Spaceport", seconds=8,
+             log=(arrived("ARC_Area18"), ARMISTICE_IN,
+                  *contract_lines(DELIVERY, CONTRACT["details"]["title"],
+                                  CONTRACT["details"]["current_objective"]["text"]))),
+        beat("Walking to the hangar", seconds=16, heart=76.0, log=(HANGAR_READY,)),
         beat("Jogging the last bit", seconds=8, heart=98.0),
         beat("Climbing aboard the Drake Cutter", seconds=6, heart=86.0),
         beat("Walking to the cockpit", seconds=6, heart=78.0),
         # Seated, but the game describes the ship only some 7.5 s later, still cold.
         beat("Sitting down, the ship not in the telemetry yet", seconds=7.5, snap=True,
-             **board("cutter", place="riker", heart=74.0, linked=False, front=0.0, back=0.0)),
+             **board("cutter", place="riker", heart=74.0, linked=False, front=0.0, back=0.0),
+             log=(channel("Drake Cutter"),)),
         beat("Ship in the telemetry, powered down", seconds=3, linked=True),
         # A cold start as recorded: the systems within a second, the engines 1.6 s later, the shields charging for
         # some 8 s with their light on (the game says "Shields down").
@@ -363,7 +458,7 @@ def _demo() -> tuple[dict, list[Beat]]:
         beat("Coming about", seconds=14, altitude=2200.0, speed=195.0, heading=395.0, g=1.8, hydrogen=0.895),
         beat("Heading back to the spaceport", seconds=12, altitude=1600.0, speed=150.0, heading=444.0, g=1.0,
              place="riker"),
-        beat("Approach", seconds=12, altitude=900.0, speed=80.0, g=1.1, prox="MINOR_ON"),
+        beat("Approach", seconds=12, altitude=900.0, speed=80.0, g=1.1, prox="MINOR_ON", log=(HANGAR_READY,)),
         beat("Gear deploying", seconds=3.3, gear="DEPLOYING", altitude=600.0, speed=40.0),
         beat("Gear down, close to the pad", seconds=6, gear="DEPLOYED", altitude=330.0, speed=10.0, g=1.0,
              prox="MAJOR_ON"),
@@ -372,7 +467,8 @@ def _demo() -> tuple[dict, list[Beat]]:
         beat("Power off", seconds=2, power=False, powered=None),
         # The game lets go of the ship some 6 s before the pilot stands up.
         beat("Ship gone from the telemetry, still seated", seconds=6, linked=False),
-        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=72.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=72.0,
+             log=(channel("Drake Cutter", joined=False),)),
         beat("Walking out of the ship", seconds=8, heart=74.0),
         beat("Back to the lobby", seconds=10, heart=62.0),
     ]
@@ -406,7 +502,8 @@ def _turret() -> tuple[dict, list[Beat]]:
     flying = dict(planet=False, landed=False, gear="RETRACTED", g=0.4, place="arc_l1_space", speed=150.0,
                   **POWER_ON)
     return {**board("andromeda"), **flying}, [
-        beat("Climbing into the top turret", seconds=7, snap=True, seat="turret", linked=False, heart=72.0),
+        beat("Climbing into the top turret", seconds=7, snap=True, seat="turret", linked=False, heart=72.0,
+             log=(channel("RSI Constellation Andromeda", owner="CaptainVega"),)),
         beat("In the turret, the ship in the telemetry", seconds=6, linked=True, heart=66.0),
         beat("Scanning for targets", 1.5, speed=185.0, heading=210.0, g=0.8),
         beat("Locked on by a hostile", radr="MAJOR_ON", heart=82.0, speed=230.0, heading=244.0, g=2.6),
@@ -416,7 +513,8 @@ def _turret() -> tuple[dict, list[Beat]]:
         beat("Target destroyed", 1.5, hit="NOMINAL", radr="NOMINAL", firing=False, heart=80.0, speed=170.0, g=0.9,
              **dict(zip(("front", "back", "left", "right"), (0.84, 0.9, 0.88, 0.9)))),
         beat("Leaving the turret", seconds=6, linked=False, heart=70.0),
-        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, place="arc_l1", heart=68.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, place="arc_l1", heart=68.0,
+             log=(channel("RSI Constellation Andromeda", owner="CaptainVega", joined=False), ARMISTICE_IN)),
     ]
 
 
@@ -427,12 +525,13 @@ def _hover_bike() -> tuple[dict, list[Beat]]:
     bike = dict(temp=28.0, pressure=1.02, breathable=True, gravity=SHIP_GRAVITY, planet=True, landed=True,
                 gear="DEPLOYED", altitude=321.4, ground=320.0, place="area18", heart=66.0)
     return {**board("dragonfly"), **bike}, [
-        beat("Sitting down on the Dragonfly, not in the telemetry yet", seconds=3, linked=False),
+        beat("Sitting down on the Dragonfly, not in the telemetry yet", seconds=3, linked=False,
+             log=(channel("Drake Dragonfly"),)),
         beat("Bike in the telemetry, powered down", seconds=4, linked=True),
         beat("Power on", seconds=4, **POWER_ON),
         beat("Lifting off the ground", seconds=3.3, landed=False, gear="RETRACTING", altitude=326.0, speed=4.0),
         beat("Riding out of the city", gear="RETRACTED", altitude=328.0, speed=85.0, heading=96.0, g=1.1,
-             place="arccorp", heart=74.0),
+             place="arccorp", heart=74.0, log=(ARMISTICE_OUT,)),
         beat("Full throttle across the dunes", 1.5, boosting=True, boost=0.4, altitude=352.0, ground=344.0,
              speed=188.0, heading=121.0, g=1.4, heart=88.0),
         beat("Weaving through the rocks", boosting=False, boost=0.8, altitude=341.0, ground=333.0, speed=96.0,
@@ -442,7 +541,8 @@ def _hover_bike() -> tuple[dict, list[Beat]]:
         beat("Setting down", seconds=3.3, gear="DEPLOYING", altitude=330.4, speed=0.0),
         beat("Parked", seconds=4, gear="DEPLOYED", landed=True, boost=1.0),
         beat("Power off", seconds=3, power=False, operator="INACTIVE", qt="OFF"),
-        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=70.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=70.0,
+             log=(channel("Drake Dragonfly", joined=False), in_hand(*RIFLE))),
     ]
 
 
@@ -451,13 +551,15 @@ def _on_foot_combat() -> tuple[dict, list[Beat]]:
     it, in steps of hits, and a med pen bringing it back."""
     outside = dict(place="outpost", temp=28.0, pressure=1.02, breathable=True, heart=74.0)
     return outside, [
-        beat("Walking up to the outpost", heart=82.0),
-        beat("Taking fire from the gate", 0.6, health=78.0, heart=112.0),
+        beat("Walking up to the outpost", heart=82.0, log=(in_hand(*RIFLE),)),
+        beat("Taking fire from the gate", 0.6, health=78.0, heart=112.0, log=(injury("Minor", "Torso", 3),)),
         beat("Behind cover, returning fire", heart=128.0),
-        beat("Hit again on the way in", 0.6, health=54.0, heart=146.0),
-        beat("Med pen", health=86.0, heart=132.0),
-        beat("Clearing the last hostile", health=71.0, heart=124.0),
-        beat("Area clear", 2.0, heart=84.0),
+        beat("Hit again on the way in", 0.6, health=54.0, heart=146.0,
+             log=(injury("Severe", "Left arm", 1), hud("Bleeding"))),
+        # The med pen brings health back, not the injuries: those wait for a med bed.
+        beat("Med pen", health=86.0, heart=132.0, log=(holster(*RIFLE),)),
+        beat("Clearing the last hostile", health=71.0, heart=124.0, log=(in_hand(*RIFLE),)),
+        beat("Area clear", 2.0, heart=84.0, log=(holster(*RIFLE),)),
     ]
 
 
@@ -468,21 +570,22 @@ def _tour() -> tuple[dict, list[Beat]]:
     cutter = SHIPS["cutter"]
     return {}, [
         *_on_foot(),
-        beat("Boarding the Drake Cutter", snap=True, **board("cutter")),
+        beat("Boarding the Drake Cutter", snap=True, **board("cutter"), log=(channel("Drake Cutter"),)),
         *_take_off(to_orbit=True),
         *_transit("ARC-L1 Wide Forest Station", "arc_l1_space", 4.6e9, (0.95, 0.87)),
         *_combat(cutter.faces, cutter.decoys, cutter.noise),
         beat("Bounty paid", balance=4_120_374, notice="Awarded 12500 aUEC:"),
         beat("Hydrogen low", hydrogen=0.1, notice="Low Fuel"),
         *_land("arc_l1"),
-        beat("Leaving the ship", snap=True, **LEAVE_SHIP),
-        *_eva()[:3],
-        beat("Suit breach", health=0.0, oxygen=0.12, heart=150.0, notice="Incapacitated"),
-        beat("Incapacitated", 0.5),
+        beat("Leaving the ship", snap=True, **LEAVE_SHIP, log=(channel("Drake Cutter", joined=False),)),
+        *_eva(inside=True)[:3],
+        beat("Suit breach", health=0.0, oxygen=0.12, heart=150.0,
+             log=(injury("Moderate", "Torso", 2), injury("Minor", "Head", 3), hud("Bleeding"))),
+        beat("Incapacitated", 0.5, notice="Incapacitated", log=(hud("Emergency Services Are En Route"),)),
         beat("Respawned in the ARC-L1 med bay", snap=True, health=100.0, oxygen=1.0, heart=64.0, gravity=SHIP_GRAVITY,
              pressure=1.0, temp=21.0, breathable=True, locomotion="on_foot", place="arc_l1", hunger=88.0,
-             thirst=82.0),
-        beat("Walking to the hangar", heart=70.0),
+             thirst=82.0, log=(ARMISTICE_IN,)),
+        beat("Walking to the hangar", heart=70.0, log=(HANGAR_READY,)),
     ]
 
 
@@ -494,7 +597,8 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
     if scenario == "power-restart":
         return ({**board("cutter"), **dict(planet=False, landed=False, gear="RETRACTED", g=0.2, **POWER_ON),
                  "place": "arc_l1_space", "speed": 120.0},
-                [beat("Cutter in flight, all systems on", seconds=4), *_power_restart()])
+                [beat("Cutter in flight, all systems on", seconds=4, log=(channel("Drake Cutter"),)),
+                 *_power_restart()])
     if scenario == "on-foot":
         return {}, _on_foot()
     if scenario == "on-foot-combat":
@@ -506,16 +610,27 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
     if scenario == "eva":
         return {"place": "arc_l1"}, _eva()
     if scenario == "flight":
-        return {**board("cutter"), "place": "riker"}, [beat("In the Drake Cutter on the pad"), *_take_off(False)]
+        return {**board("cutter"), "place": "riker"}, [
+            beat("In the Drake Cutter on the pad", log=(channel("Drake Cutter"), ARMISTICE_IN)), *_take_off(False)]
     if scenario == "combat":
         ship = SHIPS["gladius"]
         return ({**board("gladius"), **space, "place": "arc_l1_space", "speed": 160.0},
-                [beat("Gladius on patrol near ARC-L1"), *_combat(ship.faces, ship.decoys, ship.noise)])
+                [beat("Gladius on patrol near ARC-L1", log=(channel("Aegis Gladius"),)),
+                 *_combat(ship.faces, ship.decoys, ship.noise),
+                 beat("Bounty paid", balance=4_119_874, notice="Awarded 12000 aUEC")])
     if scenario == "transit":
         return ({**board("andromeda"), **space, "place": "arccorp", "speed": 900.0, "contract": True},
-                [beat("Constellation Andromeda in ArcCorp orbit"),
-                 *_transit("ARC-L1 Wide Forest Station", "arc_l1_space", 4.6e9, (0.95, 0.88)),
-                 *_land("arc_l1")])
+                [beat("Constellation Andromeda in ArcCorp orbit",
+                      log=(channel("RSI Constellation Andromeda"),
+                           *contract_lines(DELIVERY, CONTRACT["details"]["title"],
+                                           CONTRACT["details"]["current_objective"]["text"]))),
+                 *_transit("ARC-L1 Wide Forest Station", "arc_l1_space", 4.6e9, (0.95, 0.88),
+                           ship="RSI_Constellation_Andromeda"),
+                 *_land("arc_l1"),
+                 beat("Cargo delivered", balance=4_126_374,
+                      log=(hud(f"Objective Complete: {CONTRACT['details']['current_objective']['text']}", DELIVERY),
+                           hud(f"Contract Complete: {CONTRACT['details']['title']}", DELIVERY),
+                           hud("Awarded 18500 aUEC")))])
     raise ValueError(scenario)
 
 
@@ -604,7 +719,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             "locomotion": f"ACTOR_LOCOMOTION_STATE_{s['locomotion'].upper()}",
             "uec_balance": str(s["balance"]),
             "operator_mode": f"ACTOR_OPERATOR_MODE_{operator_mode(s) if seated else 'INACTIVE'}",
-            "player_name": "MacPilot",
+            "player_name": PLAYER,
             "crime_stat": 0,
             **({"tracked_contract": contract()} if s["contract"] else {}),
             "location": {

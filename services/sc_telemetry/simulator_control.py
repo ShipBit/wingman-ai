@@ -4,12 +4,14 @@ A SimulatedReader stands in for the gRPC TelemetryReader, so the service, its ev
 wingmen see the simulated frames exactly like the game's. The player (Simulator) keeps a scenario's timeline:
 playing, paused, looping, at any speed; a jump to a beat loads that beat's state at once, and one beat can repeat
 over and over, so a situation stays on screen while a cockpit is built for it. The cockpit switches between the
-simulator and the game; it needs neither dev mode nor telemetry switched on.
+simulator and the game; it needs neither dev mode nor telemetry switched on. The beats' Game.log records go
+through the game log's own rules and state (SimulatedGameLog), never into the real reader or its history.
 """
 
 from __future__ import annotations
 
 import threading
+from collections import deque
 from types import SimpleNamespace
 import time
 from functools import lru_cache
@@ -18,6 +20,7 @@ from typing import Any, Callable, Optional
 from services.sc_telemetry.situation import SituationTracker
 from services.sc_telemetry.simulator import (
     CATALOG,
+    PLAYER,
     POWER_ORDER,
     SCENARIOS,
     Timeline,
@@ -52,6 +55,63 @@ UNCHANGED_EVERY_S = 1.0
 stream stays live (service.FRAME_STALE_S) and nothing is decoded for nothing."""
 
 
+LOG_EVENTS = 200
+"""Game.log events the simulated log keeps, as many as the real reader (sc_gamelog.service.RECENT_EVENTS)."""
+
+
+@lru_cache(maxsize=1)
+def _rules():
+    from services.sc_gamelog.reader import Instructions, bundled_bytes
+
+    return Instructions.load(bundled_bytes())
+
+
+class SimulatedGameLog:
+    """The Game.log a scenario writes, read by the same rules and state as the game's (services/sc_gamelog): the
+    cockpit gets the log's view of the simulated moment as it would of the game's."""
+
+    ENVIRONMENT = "SIMULATOR"
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        from services.sc_gamelog.reader import Reader
+        from services.sc_gamelog.state import State
+
+        rules = _rules()
+        self._reader = Reader(rules)
+        self._state = State(rules.data["lookups"])
+        self._recent: deque = deque(maxlen=LOG_EVENTS)
+        self._count = 0
+        self.write(f"User Login Success Handle[{PLAYER}]", time.time(), quiet=True)
+
+    def write(self, record: str, at: float, quiet: bool = False) -> list:
+        """One record written at unix time `at`; the events it makes (none when `quiet`: a login is no news)."""
+        from datetime import UTC, datetime
+
+        from services.sc_gamelog.service import game_events
+
+        stamp = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        event = self._reader.parse(f"<{stamp}> {record}")
+        if event is None or event.errors or event.event_type == "diagnostic":
+            return []
+        self._count += 1
+        rows = self._state.apply(event, f"simulator-{self._count}", "simulator")
+        events = [] if quiet else game_events(rows, event, self.ENVIRONMENT, False)
+        self._recent.extend(events)
+        return events
+
+    def state(self) -> dict:
+        public = self._state.public()
+        public["environment"] = self.ENVIRONMENT
+        return public
+
+    def recent(self, limit: int = LOG_EVENTS) -> list:
+        """Newest first, like ScGameLogService.recent."""
+        return list(reversed(self._recent))[:limit]
+
+
 class Simulator:
     """A scenario's timeline with a play head. Thread-safe: the reader thread renders while the API changes it."""
 
@@ -67,6 +127,11 @@ class Simulator:
         self.repeat: Optional[int] = None
         """The beat that plays over and over, or None to play on."""
         self._settle: Optional[tuple[float, str, Any]] = None
+        self.log = SimulatedGameLog()
+        """The Game.log the scenario writes: each beat's records as the play head enters it."""
+        self.on_log: Optional[Callable[[list], None]] = None
+        """Called with the events of the records just written (the controller tells the handler of a downed pilot)."""
+        self._logged: Optional[int] = None
         self._load(scenario)
 
     def _load(self, scenario: str) -> None:
@@ -80,6 +145,29 @@ class Simulator:
         self.repeat = None
         self.overrides.clear()
         self._settle = None
+        self._logged = None
+
+    def _write_log(self, index: int) -> None:
+        """The records of the beats the play head entered since the last call. Going back (a loop, a jump, a beat
+        played again from an earlier one) starts the log over and writes every beat up to this one, dated when the
+        play head passed it, so the log tells the story the beat is in."""
+        if index == self._logged:
+            return
+        if self._logged is None or index < self._logged:
+            self.log.reset()
+            first = 0
+        else:
+            first = self._logged + 1
+        self._logged = index
+        now = time.time()
+        written = []
+        for i in range(first, index + 1):
+            start, _, item, _, _ = self._line.spans[i]
+            at = now - max(0.0, self._t - start) / (self.speed or 1.0)
+            for record in item.records:
+                written += self.log.write(record, at)
+        if written and self.on_log:
+            self.on_log(written)
 
     # --- the play head ---
 
@@ -120,6 +208,7 @@ class Simulator:
                 self.overrides[key] = value
                 self._settle = None
             index = self._beat_index()
+            self._write_log(index)
             if self._held is not None and self._held != index:
                 self._held = None
             if self._held is not None:
@@ -389,10 +478,39 @@ class SimulatorController:
     """The one simulator of this Core process and whether it feeds the telemetry service."""
 
     def __init__(self) -> None:
+        from services.sc_telemetry.cockpit import CockpitWatch
+        from services.sc_telemetry.handler import Handler
+
         self.simulator = Simulator()
+        self.simulator.on_log = self._logged
         self.active = False
         self._tracker = SituationTracker()
         self._previews = 0
+        # The preview's own handler and watch: the cockpit's log and alerts while the simulator feeds nothing.
+        self._handler = Handler()
+        self._watch = CockpitWatch()
+        self._entries: deque[dict] = deque(maxlen=LOG_EVENTS)
+        self._scenario = self.simulator.scenario
+
+    def _logged(self, events: list) -> None:
+        """The simulated Game.log said the pilot is incapacitated: health at 0 now is being downed, as with the
+        game's log (ScTelemetryService.incapacitated)."""
+        if not any(event.type == "incapacitated" for event in events):
+            return
+        self._handler.mark_downed(time.time())
+        if self.active:
+            from services.sc_telemetry.service import ScTelemetryService
+
+            ScTelemetryService().incapacitated()
+
+    def gamelog(self) -> tuple[Optional[dict], list]:
+        """The simulated Game.log's state and its recent events, newest first, as ScGameLogService gives them."""
+        with self.simulator._lock:
+            return self.simulator.log.state(), self.simulator.log.recent()
+
+    def cockpit(self) -> tuple[list[dict], list[dict]]:
+        """(the preview's telemetry and cockpit entries, oldest first; its alerts now)."""
+        return list(self._entries), list(self._watch.alerts)
 
     def reader(self, on_message, on_state, on_error) -> SimulatedReader:
         return SimulatedReader(self.simulator, on_message, on_state, on_error)
@@ -409,8 +527,20 @@ class SimulatorController:
         """The simulator's frame now, with the mode and situation it brings, for the cockpit while the game sends
         nothing. Unlike set_active it feeds neither the telemetry service nor the Wingmen: they never take a
         simulated situation for the game's."""
+        from services.sc_telemetry.cockpit import CockpitWatch, from_telemetry
+        from services.sc_telemetry.handler import Handler
+
         frame = _clamped(self.simulator.frame())
         self._previews += 1
+        if self.simulator.scenario != self._scenario:
+            # Another story: what the last one raised is no part of it.
+            self._scenario = self.simulator.scenario
+            self._handler, self._watch = Handler(), CockpitWatch()
+            self._entries.clear()
+        now = time.time()
+        events = self._handler.update(frame, now)
+        self._entries.extend(from_telemetry(event) for event in events)
+        self._entries.extend(self._watch.update(self._handler.latest, now, self._handler))
         situation = self._tracker.update(frame, time.monotonic())
         return {"frame": frame, "mode": situation.mode, "situation": situation.situation, "frames": self._previews}
 

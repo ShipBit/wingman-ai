@@ -379,6 +379,10 @@ class ScTelemetryService:
         events = self._data.events if self._data else None
         self._handler = Handler(events)
         self._situation = SituationTracker()
+        from services.sc_telemetry.cockpit import CockpitWatch
+
+        self._cockpit = CockpitWatch()
+        self._cockpit_recent: deque[dict] = deque(maxlen=RECENT_EVENTS)
         self._player: dict = {}
         self._history.clear()
         if events:
@@ -397,6 +401,13 @@ class ScTelemetryService:
             if self._state is None:
                 return Situation()
             return replace(self._situation.state)
+
+    def cockpit(self) -> tuple[list[dict], list[dict]]:
+        """(the cockpit's own log entries, oldest first; the alerts that hold now, empty while no frame comes)
+        (services/sc_telemetry/cockpit.py CockpitWatch)."""
+        with self._lock:
+            alerts = copy.deepcopy(self._cockpit.alerts) if self._state is not None and self._fresh() else []
+            return copy.deepcopy(list(self._cockpit_recent)), alerts
 
     def player_state(self) -> Optional[dict]:
         """The player's state as Core detects it, the same for the cockpit, the skills and the Wingmen's events:
@@ -656,6 +667,7 @@ class ScTelemetryService:
                 events += self._data.events.evaluate(self._handler.latest, raw_frame(self._message), t)
             state = self._handler.latest
             self._state = state
+            self._cockpit_recent.extend(self._cockpit.update(state, t, self._handler))
             if not self._history or t - self._history[-1]["time"] >= 1:
                 vehicle = state.get("vehicle") or {}
                 instruments = vehicle.get("instruments", {})

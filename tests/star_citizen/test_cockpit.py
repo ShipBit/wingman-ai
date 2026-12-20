@@ -1,0 +1,166 @@
+"""The cockpit's Game.log section, event log and alerts (services/sc_telemetry/cockpit.py), from the game and from the
+simulator."""
+
+from datetime import UTC, datetime
+from types import MappingProxyType
+
+from services.sc_gamelog.service import GameEvent
+from services.sc_telemetry.cockpit import CockpitWatch, from_gamelog, from_telemetry, gamelog_section, merge
+from services.sc_telemetry.events import make_event
+from services.sc_telemetry.handler import Handler
+from services.sc_telemetry.simulator import SCENARIOS, render, timeline
+from services.sc_telemetry.simulator_control import SimulatedGameLog, Simulator
+
+T0 = 1_800_000_000.0
+
+
+def log_event(kind: str, at: float, status: str = "observed", **data) -> GameEvent:
+    return GameEvent(type=kind, status=status, time=datetime.fromtimestamp(at, UTC), environment="LIVE",
+                     data=MappingProxyType(data), catching_up=False)
+
+
+def hand(at: float, item: str, entity: str, port: str = "weapon_attach_hand_right") -> GameEvent:
+    return log_event("attachment_received", at, player_name="TestPilot", port=port, item_short_name=item,
+                     entity_id=entity)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_log_events_read_as_lines_for_the_cockpit():
+    lines = from_gamelog([
+        log_event("injury", T0, body_part="Left arm", severity="Moderate", tier=2),
+        log_event("armistice_zone", T0 + 1, action="exited"),
+        log_event("reward_earned", T0 + 2, status="confirmed", amount_auec=12500.0),
+        log_event("shop_buy", T0 + 3, status="requested", item_name="burrito"),  # not confirmed yet
+        log_event("user_login", T0 + 4, player_name="TestPilot"),
+    ], "TestPilot")
+
+    assert [(line["kind"], line["tone"], line["text"]) for line in lines] == [
+        ("injury", "danger", "Moderate injury: left arm – tier 2"),
+        ("armistice_zone_exited", "warning", "Left armistice zone – caution advised"),
+        ("reward_earned", "good", "Reward +12,500 aUEC"),
+    ]
+    assert lines[0]["data"] == {"part": "left_arm", "severity": "moderate", "tier": 2}
+    assert lines[2]["data"]["amount"] == 12500.0 and lines[0]["source"] == "log"
+
+
+def test_a_fight_drawing_one_weapon_over_and_over_is_one_draw_and_one_holster():
+    rifle = "behr_rifle_ballistic_01"
+    lines = from_gamelog([
+        hand(T0, rifle, "1"),
+        hand(T0 + 6, rifle, "1", "wep_stocked_2"),
+        hand(T0 + 9, rifle, "1"),
+        hand(T0 + 20, rifle, "1", "wep_stocked_2"),
+        hand(T0 + 22, "Drink_bottle_cruz_01_dark_a", "2"),
+        hand(T0 + 23, rifle, "3", "wep_stocked_3"),  # a loadout filling its ports: never drawn, no holster
+        GameEvent("attachment_received", "observed", datetime.fromtimestamp(T0 + 24, UTC), "LIVE",
+                  MappingProxyType({"player_name": "SomeoneElse", "port": "weapon_attach_hand_right",
+                                    "item_short_name": rifle, "entity_id": "9"}), False),
+    ], "TestPilot")
+
+    assert [(line["kind"], line["text"]) for line in lines] == [
+        ("weapon_drawn", "Drew P4-AR Rifle"),
+        ("weapon_holstered", "Holstered P4-AR Rifle"),
+        ("item_in_hand", "In hand: CRUZ Dark"),
+    ]
+    assert lines[1]["at"] == T0 + 20
+
+
+def test_one_moment_both_sources_report_keeps_the_log_s_line():
+    log = from_gamelog([log_event("jurisdiction_change", T0, jurisdiction="ArcCorp")], "TestPilot")
+    same = from_telemetry(make_event("jurisdiction_changed", T0 + 2, place="ArcCorp"))
+    later = from_telemetry(make_event("jurisdiction_changed", T0 + 300, place="Crusader Security"))
+    shields = from_telemetry(make_event("shields_down", T0 + 1))
+
+    events = merge(log, [same, later, shields])
+
+    assert [(e["source"], e["kind"]) for e in events] == [
+        ("telemetry", "jurisdiction_changed"), ("telemetry", "shields_down"), ("log", "jurisdiction_change")]
+    assert events[0]["text"] == "Entered Crusader Security jurisdiction" and events[1]["tone"] == "danger"
+    assert len(merge([from_telemetry(make_event("landed", T0 + i)) for i in range(30)])) == 20
+
+
+def test_the_log_state_reads_as_the_cockpit_s_section_and_a_respawn_heals():
+    state = {
+        "environment": "LIVE", "player_name": "TestPilot", "armistice": False, "restricted": None,
+        "monitored": True, "jurisdiction": "ArcCorp", "location_name": "ARC-L1", "location_status": "departed",
+        "system": "Stanton", "ship": "Drake Cutter", "own_ship": True,
+        "injuries": {"torso": {"severity": "Minor", "tier": 3}, "head": {"severity": "Severe", "tier": None}},
+        "active_missions": {"m1": {"mission_id": "m1", "name": "Delivery", "objectives": ["Deliver the box"]}},
+        "observations": {},
+    }
+    events = [log_event("injury", T0 + 5, body_part="Torso", severity="Minor", tier=3),
+              log_event("injury", T0, body_part="Head", severity="Severe")]
+
+    section = gamelog_section(state, events)
+    assert section["injuries"] == [{"part": "head", "severity": "severe", "tier": None, "since": T0},
+                                   {"part": "torso", "severity": "minor", "tier": 3, "since": T0 + 5}]
+    assert section["location"] is None  # departed: no longer there
+    assert section["contracts"] == [{"id": "m1", "name": "Delivery", "objectives": ["Deliver the box"]}]
+    assert (section["armistice"], section["monitored"], section["own_ship"]) == (False, True, True)
+    # The telemetry saw a respawn after the head injury: a new body, only the later injury is left.
+    assert [i["part"] for i in gamelog_section(state, events, cleared_at=T0 + 2)["injuries"]] == ["torso"]
+    assert gamelog_section(None, [])["available"] is False
+
+
+def play(scenario: str, seconds: float, step: float = 0.25):
+    """The scenario's frames through a handler and the cockpit's watch: (entries, alerts at each step)."""
+    line = timeline(scenario, 8.0)
+    handler, watch = Handler(), CockpitWatch()
+    entries, alerts = [], []
+    t = 0.0
+    while t < min(seconds, line.duration):
+        handler.update(render(line.at(t), t), T0 + t)
+        entries += watch.update(handler.latest, T0 + t, handler)
+        alerts.append((t, [alert["id"] for alert in watch.alerts]))
+        t += step
+    return line, entries, alerts
+
+
+def test_gear_left_down_after_take_off_warns_once_and_an_approach_with_it_down_does_not():
+    line, entries, alerts = play("flight", 1e9)
+    assert [e["kind"] for e in entries] == ["gear_down_airborne"]
+    took_off = next(start for start, item in line.beat_starts() if item.label.startswith("Lifting off"))
+    assert entries[0]["at"] - T0 >= took_off + 10
+    warned = [t for t, ids in alerts if "gear_down_airborne" in ids]
+    approach = next(start for start, item in line.beat_starts() if item.label == "Approach")
+    assert warned and max(warned) < approach  # gone with the gear up, not back on the approach
+
+
+def test_a_missile_inbound_is_a_critical_alert_ahead_of_the_rest():
+    line, entries, alerts = play("combat", 60)
+    assert "missile_inbound" in [e["kind"] for e in entries]
+    assert next(e for e in entries if e["kind"] == "missile_inbound")["tone"] == "critical"
+    during = next(ids for _, ids in alerts if "missile_inbound" in ids)
+    assert during[0] == "missile_inbound" and "locked_on" in during
+    assert "missile_inbound" not in alerts[-1][1]
+
+
+def test_every_record_a_scenario_writes_is_read_by_the_game_log_rules():
+    for scenario in SCENARIOS:
+        log = SimulatedGameLog()
+        for _, _, item, _, _ in timeline(scenario, 8.0).spans:
+            for record in item.records:
+                assert log.write(record, T0), (scenario, item.label, record)
+
+
+def test_the_simulated_fight_on_foot_leaves_injuries_and_a_jump_back_rewrites_the_log():
+    simulator = Simulator("on-foot-combat", clock=Clock())
+    index = next(i for i, (_, _, item, _, _) in enumerate(simulator._line.spans) if item.label == "Area clear")
+    simulator.jump(index)
+    simulator.state()
+    section = gamelog_section(simulator.log.state(), simulator.log.recent())
+    assert [(i["part"], i["severity"], i["tier"]) for i in section["injuries"]] == [
+        ("torso", "minor", 3), ("left_arm", "severe", 1)]
+    kinds = [line["kind"] for line in from_gamelog(reversed(simulator.log.recent()), "MacPilot")]
+    assert kinds[0] == "weapon_drawn" and kinds[-1] == "weapon_holstered" and "bleeding" in kinds
+
+    simulator.jump(1)  # taking fire from the gate: only the first hit so far
+    simulator.state()
+    assert list(simulator.log.state()["injuries"]) == ["torso"]

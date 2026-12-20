@@ -239,6 +239,12 @@ class Handler:
         self._state = state
         return fired
 
+    def holding(self, name: str) -> bool:
+        """Whether a ship hold (events.json "holds": shields_down, lock, hit, prox, ...) holds right now, with the
+        same smoothing its events have: for the cockpit's alerts, which must agree with the events."""
+        hold = self._holds.get(name)
+        return bool(hold and hold.value)
+
     def mark_downed(self, t: float) -> None:
         """The Game.log said the player is incapacitated: health at 0 near this time is being downed, not dead."""
         self._downed_hint = t
