@@ -12,11 +12,13 @@ the simulator is active, the skills read that log and get its events in place of
 
 from __future__ import annotations
 
+import json
 import threading
 from collections import deque
 from types import SimpleNamespace
 import time
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from services.sc_telemetry.situation import SituationTracker
@@ -43,6 +45,13 @@ SET_ACTIONS = ("v_deploy_landing_system", "v_retract_landing_system", "v_vtol_on
 ACTIONS = ("v_toggle_landing_system", "v_vtol_toggle", "v_lights", "v_ifcs_vector_decoupling_toggle",
            "v_power_toggle", *POWER_ACTIONS, *SET_ACTIONS)
 """The game actions the default Wingmen send (templates/configs/Star Citizen), which the simulator carries out."""
+LISTED = json.loads(Path(__file__).with_name("simulator_actions.json").read_bytes())
+"""Every action Star Citizen lists as triggerable, with the game's category and whether it can be held (LIVE 5.0,
+2026-12-20), so the command editor offers on the simulator what it offers on the game. Without the three Wingman
+never sends (service.NEVER_SENT). One the simulator does not carry out is accepted and changes nothing, as the game
+does with some of its own."""
+_LISTED_NAMES = frozenset(action["action_name"] for action in LISTED)
+_HOLDABLE = frozenset(action["action_name"] for action in LISTED if action["holdable"])
 GEAR_SECONDS = 3.3
 """How long the gear takes to move, measured in a real round."""
 
@@ -260,7 +269,7 @@ class Simulator:
                 systems = POWER_ACTIONS[name]
                 powered = powered - systems if systems <= powered else powered | systems
                 self.overrides["powered"] = None if powered >= set(POWER_ORDER) else frozenset(powered)
-            else:
+            elif name not in _LISTED_NAMES:
                 return "UNKNOWN_ACTION"
             return "OK"
 
@@ -406,7 +415,7 @@ class SimulatedReader:
     protobuf messages built the way the game's arrive, and takes the default Wingmen's game actions. A frame
     equal to the last is sent again only now and then, under its old sequence number, as the game repeats one."""
 
-    actions = tuple(SimpleNamespace(action_name=name, category="Simulator", holdable=False) for name in ACTIONS)
+    actions = tuple(SimpleNamespace(**action) for action in LISTED)
 
     def __init__(self, simulator: Simulator, on_message: Callable[[object], None],
                  on_state: Callable[[str, Optional[str]], None], on_error: Callable[[Exception], None]) -> None:
@@ -436,7 +445,7 @@ class SimulatedReader:
 
         if not player_initiated():
             return "PLAYER_REQUIRED"
-        if hold_ms:
+        if hold_ms and name not in _HOLDABLE:
             return "HOLD_NOT_ALLOWED"
         return self._simulator.act(name)
 

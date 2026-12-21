@@ -220,7 +220,7 @@ def test_showing_a_mode_repeats_the_beat_that_shows_it():
 
 
 def test_the_simulator_carries_out_the_default_wingmens_game_actions():
-    from services.sc_telemetry.simulator_control import ACTIONS, Simulator
+    from services.sc_telemetry.simulator_control import ACTIONS, SimulatedReader, Simulator
 
     clock = [0.0]
     sim = Simulator("demo", clock=lambda: clock[0])
@@ -241,6 +241,11 @@ def test_the_simulator_carries_out_the_default_wingmens_game_actions():
     assert not vehicle()["power"]["shield_generators"] and vehicle()["power"]["engines"]
     assert sim.act("v_power_toggle_shields") == "OK" and vehicle()["power"]["shield_generators"]
     assert sim.act("v_self_destruct") == "UNKNOWN_ACTION"
+    # It lists what the game lists, under the game's categories, so the command editor shows the same choice. An
+    # action it has nothing to show for is accepted, as the game accepts some and does nothing.
+    listed = {action.action_name: action.category for action in SimulatedReader.actions}
+    assert set(ACTIONS) <= set(listed) and listed["emote_wave"] == "player_emotes"
+    assert sim.act("emote_wave") == "OK"
 
     sim.jump(0)  # on foot: no ship to act on
     sim.overrides.clear()
