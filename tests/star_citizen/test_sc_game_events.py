@@ -227,6 +227,39 @@ def test_the_tool_answers_in_short_lines(reader, tmp_path):
     assert all(len(answer) < 600 for answer in answers.values())
 
 
+def test_an_emote_is_one_tool_that_the_pilot_calls_by_saying_emote(monkeypatch):
+    """29 gestures as commands were 29 everyday words the model could act on ("laugh", "point", "come"). As one
+    tool they need the word "emote", and a build without telemetry does not get the tool at all."""
+    from services.action_origin import player_action
+    from services.sc_telemetry.service import ScTelemetryService
+
+    sent = []
+
+    async def trigger(self, name, hold_ms=None):
+        sent.append(name)
+        return "OK" if name != "emote_sit" else "MAP_INACTIVE"
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    skill = _skill(FakeWingman())
+    (tool,) = [schema for name, schema in skill.get_tools() if name == "star_citizen_emote"]
+    assert '"emote"' in tool["function"]["description"]
+
+    async def run():
+        with player_action():
+            await skill.on_add_user_message("That was hilarious, I laughed so hard.")
+            unasked = await skill.star_citizen_emote("laugh")
+            await skill.on_add_user_message("Emote at ease, then emote sit.")
+            return unasked, await skill.star_citizen_emote("at_ease"), await skill.star_citizen_emote("sit")
+
+    unasked, done, refused = asyncio.run(run())
+    # A model that calls it for a sentence without the word plays nothing.
+    assert "Not played" in unasked and sent == ["emote_atease", "emote_sit"]
+    assert "at ease" in done and "MAP_INACTIVE" not in refused and "on foot" in refused
+
+    monkeypatch.setattr(SkillScTelemetry, "released", property(lambda self: False))
+    assert [name for name, _ in _skill(FakeWingman()).get_tools()] == ["star_citizen_status"]
+
+
 def test_the_lines_go_into_the_history_as_a_note_before_the_user_speaks(reader, tmp_path):
     """As the Wingman's own messages they came back appended to its answers."""
     log = write_game_log(tmp_path, FIRST, LOGIN)
