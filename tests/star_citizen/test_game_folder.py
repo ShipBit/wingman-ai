@@ -49,7 +49,7 @@ def test_the_first_candidate_with_the_game_wins(tmp_path, monkeypatch):
     game = tmp_path / "StarCitizen"
     (game / "LIVE").mkdir(parents=True)
     candidates = [str(tmp_path / "missing"), str(tmp_path), str(game)]
-    monkeypatch.setattr(game_folder, "_candidates", lambda: iter(candidates))
+    monkeypatch.setattr(game_folder, "_candidates", lambda: (("test", c) for c in candidates))
     assert find_game_folder() == str(game)
 
 

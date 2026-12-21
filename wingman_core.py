@@ -1405,24 +1405,42 @@ class WingmanCore(WebSocketUser):
         """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
         game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
         has, so a game set up before goes on working; `actions` defaults to the setting."""
-        from services.sc_telemetry.setup import Setup
+        from services.sc_telemetry.setup import Setup, set_up_in
         from services.star_citizen.game_folder import inspect_game_folder
+
+        def log(message: str, color: LogType = LogType.INFO) -> None:
+            self.printr.print(f"[SC Telemetry setup] {message}", color=color, server_only=True)
 
         settings = self.settings_service.settings
         if not telemetry_on(settings):
+            log("refused: telemetry is off", LogType.WARNING)
             raise HTTPException(409, "Enable telemetry first")
         game_path = settings.star_citizen.game_path
         if environments is None:
-            environments = inspect_game_folder(game_path).environments
+            folder = inspect_game_folder(game_path)
+            environments = folder.environments
+            log(
+                f"game folder {game_path or '(none set)'}: "
+                + (f"versions {', '.join(environments)}" if environments
+                   else "exists, but holds no game version" if folder.exists else "not found")
+            )
         if actions is None:
             actions = settings.sc_telemetry.actions
         async with self._sc_setup_lock:
             key = "sc_telemetry_passphrase"
             previous = self.secret_keeper.secrets.get(key)
+            # Why it runs: the client asks when a version lacks Wingman's passphrase, or the actions changed.
+            ready = await asyncio.to_thread(set_up_in, game_path, previous or "")
+            missing = [env for env in environments if env not in ready]
+            log(
+                f"setting up {', '.join(environments) or 'nothing'}: "
+                + (f"not set up yet in {', '.join(missing)}" if missing else "set up already, checking the actions")
+                + f"; passphrase {'kept' if previous else 'new'}, actions {'on' if actions else 'off'}"
+            )
             setup = None
             try:
                 setup = Setup(game_path, environments, actions, previous or "")
-                await asyncio.to_thread(setup.write)
+                await asyncio.to_thread(setup.run)
                 self.secret_keeper.secrets[key] = setup.secret
                 if not await self.secret_keeper.save():
                     raise OSError("Cannot save passphrase")
@@ -1433,7 +1451,17 @@ class WingmanCore(WebSocketUser):
                     self.secret_keeper.secrets[key] = previous
                 if setup:
                     await asyncio.to_thread(setup.rollback)
+                log(f"failed: {error!r}", LogType.ERROR)
+                await self.printr.print_async(
+                    "Star Citizen telemetry could not be set up in the game: check the game folder in "
+                    "Settings > Star Citizen.",
+                    color=LogType.ERROR,
+                )
                 raise HTTPException(400, "Check the selected folders and write permissions") from error
+        if missing:
+            await self.printr.print_async(
+                f"Star Citizen telemetry set up in {', '.join(missing)}.", color=LogType.INFO
+            )
         return list(dict.fromkeys(environments))
 
     async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:

@@ -1,4 +1,5 @@
-"""Explicit setup for selected, installed environments. Never read or return a secret for preview."""
+"""Explicit setup for selected, installed environments. Never read or return a secret for preview, and never log
+one: the log says only that a passphrase is set and how long it is."""
 
 from __future__ import annotations
 
@@ -7,7 +8,21 @@ from pathlib import Path
 import secrets
 import tempfile
 
+from api.enums import LogType
+from services.printr import Printr
 from services.star_citizen.game_folder import ENVIRONMENTS
+
+printr = Printr()
+
+KEYS = (
+    "server.game.telemetry.enabled",
+    "server.game.telemetry.passphrase",
+    "server.game.telemetry.trigger.actions.enabled",
+)
+
+
+def _log(message: str, color: LogType = LogType.INFO) -> None:
+    printr.print(f"[SC Telemetry setup] {message}", color=color, server_only=True)
 
 BACKUP_NAME = "user.cfg.before-wingman.bak"
 
@@ -93,19 +108,47 @@ class Setup:
             self.paths.append(path)
 
     def write(self):
+        """Writes each user.cfg that does not hold the settings yet. A file that does stays untouched: setting up
+        again (a retry, a second client) changes nothing in a game that is set up."""
         for path in self.paths:
+            env = path.parent.name
             original = path.read_bytes() if path.exists() else None
+            content = updated(original or b"", self.secret, self.actions)
+            if original == content:
+                _log(f"{env}: {path} holds the settings already, unchanged")
+                continue
             # One backup per folder: the file as it was before Wingman first changed it. A new one on every
             # setup would pile up copies of old passphrases in the game folder.
             backup = path.with_name(BACKUP_NAME)
-            if original is not None and not backup.exists():
+            backed_up = original is not None and not backup.exists()
+            if backed_up:
                 _replace(backup, original)
-            _replace(path, updated(original or b"", self.secret, self.actions))
             self.saved[path] = original
+            _replace(path, content)
+            _log(
+                f"{env}: wrote {path} ({'new file' if original is None else 'updated'}; "
+                f"backup {'created' if backed_up else 'kept' if backup.exists() else 'none, there was no file'}): "
+                f"{KEYS[0]} = 1, {KEYS[1]} set ({len(self.secret)} characters), "
+                f"{KEYS[2]} = {1 if self.actions else 0}"
+            )
+
+    def run(self):
+        """write(), undone as a whole when one file fails: no game version is left half set up."""
+        try:
+            self.write()
+        except OSError as error:
+            _log(f"writing failed: {error!r}; restoring {len(self.saved)} file(s)", LogType.ERROR)
+            self.rollback()
+            raise
 
     def rollback(self):
         for path, original in self.saved.items():
-            if original is None:
-                path.unlink(missing_ok=True)
-            else:
-                _replace(path, original)
+            try:
+                if original is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _replace(path, original)
+                _log(f"{path.parent.name}: restored {path}")
+            except OSError as error:
+                _log(f"{path.parent.name}: cannot restore {path}: {error!r}", LogType.ERROR)
+        self.saved = {}

@@ -60,6 +60,10 @@ def _log(message: str, color: LogType = LogType.WARNING) -> None:
     printr.print(f"[SC Telemetry] {message}", color=color, server_only=True)
 
 
+def _name(state: Any) -> str:
+    return getattr(state, "value", str(state))
+
+
 class _StateSubscriber:
     """Gets the latest state at most once per interval, and None once when telemetry stops being live. Polls the
     frame counter on the event loop, so the reader thread never wakes a skill 20 times a second."""
@@ -585,6 +589,16 @@ class ScTelemetryService:
         status = self.status()
         if not force and status == self._published:
             return
+        before = self._published
+        if before is None or before.state != status.state or before.set_up_in != status.set_up_in:
+            # Every step the reader takes, for support: waiting, connected, live, a wrong passphrase, the game
+            # running without telemetry, and in which game versions Wingman's passphrase is.
+            _log(
+                f"state {_name(before.state) if before else 'none'} -> {_name(status.state)}"
+                + (f", set up in {', '.join(status.set_up_in)}" if status.set_up_in else ", set up in no game version")
+                + (f" ({status.detail})" if status.detail and status.state != ScTelemetryState.LIVE else ""),
+                LogType.INFO,
+            )
         self._published = status
         if self.status_callback:
             try:

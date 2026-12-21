@@ -21,7 +21,11 @@ import re
 from pathlib import Path
 from typing import Iterable, Optional
 
+from api.enums import LogType
 from api.interface import StarCitizenGameFolder
+from services.printr import Printr
+
+printr = Printr()
 
 DEFAULT_GAME_PATH = "C:\\Program Files\\Roberts Space Industries\\StarCitizen"
 ENVIRONMENTS = ("LIVE", "PTU", "EPTU", "HOTFIX", "TECH-PREVIEW")
@@ -87,27 +91,37 @@ def looks_like_game_folder(game_path: str) -> bool:
 
 
 def find_game_folder() -> Optional[str]:
-    """The first folder that has at least one environment in it, or None."""
-    for candidate in _candidates():
+    """The first folder that has at least one environment in it, or None. Says in the log which way found it."""
+    tried = 0
+    for method, candidate in _candidates():
+        tried += 1
         try:
-            if looks_like_game_folder(candidate):
-                return candidate
+            found = inspect_game_folder(candidate).environments
         except Exception:
             continue
+        if found:
+            _log(f"found {candidate} ({method}): {', '.join(found)}")
+            return candidate
+    _log(f"not found on {platform.system()} ({tried} places looked at)")
     return None
 
 
-def _candidates() -> Iterable[str]:
+def _log(message: str) -> None:
+    printr.print(f"[Star Citizen folder] {message}", color=LogType.INFO, server_only=True)
+
+
+def _candidates() -> Iterable[tuple[str, str]]:
     system = platform.system()
     if system == "Windows":
-        yield from _launcher_log_folders(os.environ.get("APPDATA"))
+        for folder in _launcher_log_folders(os.environ.get("APPDATA")):
+            yield "RSI Launcher log", folder
         for drive in _fixed_drives():
             for folder in _USUAL_FOLDERS:
-                yield f"{drive}:\\{folder}"
+                yield "usual folder", f"{drive}:\\{folder}"
     elif system == "Linux":
         home = Path.home()
         for folder in _LINUX_FOLDERS:
-            yield str(home / folder)
+            yield "Wine prefix", str(home / folder)
 
 
 def _launcher_log_folders(appdata: Optional[str]) -> list[str]:
