@@ -1225,6 +1225,11 @@ class WingmanCore(WebSocketUser):
             await self._apply_sc_telemetry_settings(self.settings_service.settings)
 
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
+        # Switched off by the player: the simulator that stood in for the game stops with it.
+        was_on = ScTelemetryService().enabled
+        if was_on and not telemetry_on(settings) and self._sc_simulator().active:
+            self.printr.print("[SC Telemetry] switched off: the simulator stops too", server_only=True)
+            await self._sc_simulator().set_active(False)
         await ScTelemetryService().apply_settings(
             telemetry_on(settings), settings.star_citizen.game_path,
             port=settings.sc_telemetry.port,

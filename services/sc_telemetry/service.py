@@ -167,6 +167,11 @@ class ScTelemetryService:
     # --- lifecycle ----------------------------------------------------------
 
     @property
+    def enabled(self) -> bool:
+        """Switched on in the settings (the simulator aside)."""
+        return self._enabled
+
+    @property
     def running(self) -> bool:
         return self._reader is not None
 

@@ -411,3 +411,33 @@ def test_the_simulated_incapacitated_notice_tells_the_telemetry_once(telemetry, 
     finally:
         ScGameLogService._instance = None
     assert len(told) == 1 and told[0].type == "incapacitated" and told[0].environment == "SIMULATOR"
+
+
+def test_switching_the_telemetry_off_stops_the_simulator_that_stood_in_for_the_game(telemetry):
+    from wingman_core import WingmanCore
+
+    class Controller:
+        active = True
+
+        async def set_active(self, active):
+            self.active = active
+
+    controller = Controller()
+    settings = SimpleNamespace(
+        sc_telemetry=SimpleNamespace(enabled=False, port=2942, actions=False),
+        star_citizen=SimpleNamespace(plays=True, game_path=""),
+    )
+    core = SimpleNamespace(
+        _sc_simulator=lambda: controller,
+        printr=SimpleNamespace(print=lambda *args, **kwargs: None),
+        secret_keeper=SimpleNamespace(secrets={}),
+    )
+
+    telemetry._enabled = True
+    asyncio.run(WingmanCore._apply_sc_telemetry_settings(core, settings))
+    assert controller.active is False
+
+    # Already off: a simulator started for a look stays on.
+    controller.active = True
+    asyncio.run(WingmanCore._apply_sc_telemetry_settings(core, settings))
+    assert controller.active is True
