@@ -26,6 +26,20 @@ def test_telemetry_starts_off_so_everyone_is_asked_once(migration, before):
     assert migrated == {"enabled": False, "port": 2942, "confirmation_seconds": 15, "actions": False}
 
 
+@pytest.mark.parametrize("step", ["migrate_defaults", "migrate_wingman"])
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("google/gemini-2.5-flash", "google/gemini-3.5-flash-lite"),
+        ("google/gemini-2.5-flash-lite", "google/gemini-2.5-flash-lite"),
+    ],
+)
+def test_only_the_model_openrouter_dropped_is_replaced(migration, step, before, after):
+    migrated = getattr(migration, step)({"openrouter": {"conversation_model": before}})
+
+    assert migrated["openrouter"]["conversation_model"] == after
+
+
 def _computer() -> dict:
     import copy
     from pathlib import Path
