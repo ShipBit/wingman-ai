@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from api.enums import LogType
 from api.interface import ErrorReportingState, SystemCore, SystemInfo
 
-LOCAL_VERSION = "3.3.0"
+LOCAL_VERSION = "3.3.1"
 
 
 class SystemManager:
