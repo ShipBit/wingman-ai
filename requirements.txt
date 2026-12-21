@@ -85,6 +85,7 @@ jeepney>=0.8; sys_platform == 'linux'
 
 # Pocket-TTS
 pocket-tts==4.0.1
+tokenizers==0.23.3 # pocket-tts 4.0.1 calls get_vocab_size, which tokenizers 1.0 removed
 num2words==0.5.14 # numbers spelled out before Pocket TTS reads them (services/spoken_numbers.py)
 torch==2.8.0 # don't upgrade!
 torchaudio==2.8.0 # don't upgrade!
