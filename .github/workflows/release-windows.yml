@@ -51,7 +51,9 @@ jobs:
         run: |
           .\venv\Scripts\Activate
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          # Rebuild of a shipped release: resolve the unpinned dependencies as on its
+          # original build day, so nothing newer (tokenizers 1.0 broke PocketTTS) slips in.
+          pip install --uploaded-prior-to 2026-11-26T11:00:00Z -r requirements.txt
           # PowerShell only fails the step on the last command's exit code.
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Fails when onnxruntime-gpu and the bundled CUDA runtime don't match,
