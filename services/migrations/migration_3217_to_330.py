@@ -17,7 +17,10 @@ spoken phrases, more steps or another kind of input stays as it is, and so does 
 already named like the new ones.
 
 The shipped commands that are game actions only (flight assists, gun sight, doors, helmet) are added. They are
-offered to the model once game actions are allowed."""
+offered to the model once game actions are allowed.
+
+OpenRouter dropped google/gemini-2.5-flash, our default there, on 2026-12-01. Configs that still name it get the
+successor Google recommends; any other model stays."""
 
 from copy import deepcopy
 
@@ -36,6 +39,9 @@ STATED = {
 }
 """The Computer's toggles up to 3.2.17 and the two shipped commands that replace each."""
 
+RETIRED_OPENROUTER_MODEL = "google/gemini-2.5-flash"
+OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
+
 
 class Migration3217To330(BaseMigration):
     """Migration from 3.2.17 to 3.3.0."""
@@ -50,7 +56,18 @@ class Migration3217To330(BaseMigration):
         old["sc_telemetry"].setdefault("actions", False)
         return old
 
+    def migrate_defaults(self, old: dict) -> dict:
+        self._replace_retired_openrouter_model(old)
+        return old
+
+    def _replace_retired_openrouter_model(self, config: dict) -> None:
+        openrouter = config.get("openrouter")
+        if isinstance(openrouter, dict) and openrouter.get("conversation_model") == RETIRED_OPENROUTER_MODEL:
+            openrouter["conversation_model"] = OPENROUTER_MODEL
+            self.log(f"- OpenRouter model {RETIRED_OPENROUTER_MODEL} is gone, now {OPENROUTER_MODEL}")
+
     def migrate_wingman(self, old: dict) -> dict:
+        self._replace_retired_openrouter_model(old)
         for command in old.get("commands") or []:
             for action in command.get("actions") or []:
                 if isinstance(action, dict):

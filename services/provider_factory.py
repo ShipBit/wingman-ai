@@ -303,6 +303,9 @@ class ProviderFactory:
         because OpenRouter would reject the whole request. When the check
         itself fails, tools are sent: a network hiccup at startup must not
         leave the wingman without its skills for the whole session.
+
+        An alias like ``~google/gemini-flash-latest`` has no endpoints of its
+        own. OpenRouter's model list states the same two facts for it.
         """
         import asyncio
         import requests
@@ -311,23 +314,30 @@ class ProviderFactory:
         if not model:
             return False, None
 
-        def _fetch():
-            return requests.get(
-                f"https://openrouter.ai/api/v1/models/{model}/endpoints",
+        def _get(path: str):
+            response = requests.get(
+                f"https://openrouter.ai/api/v1/models{path}",
                 headers={"Authorization": f"Bearer {api_key}"},
                 timeout=10,
             )
+            response.raise_for_status()
+            return response.json().get("data")
+
+        def _fetch() -> list[dict]:
+            endpoints = (_get(f"/{model}/endpoints") or {}).get("endpoints")
+            return endpoints or [m for m in _get("") or [] if m.get("id") == model]
 
         try:
-            response = await asyncio.to_thread(_fetch)
-            response.raise_for_status()
-            endpoints = response.json().get("data", {}).get("endpoints", [])
+            endpoints = await asyncio.to_thread(_fetch)
         except Exception as e:
             printr.print(
                 f"Could not check tool support of OpenRouter model {model}, sending tools anyway: {e}",
                 color=LogType.WARNING,
                 server_only=True,
             )
+            return True, None
+
+        if not endpoints:
             return True, None
 
         supports_tools = any(

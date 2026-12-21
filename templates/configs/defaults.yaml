@@ -127,7 +127,7 @@ cerebras:
 google:
   conversation_model: gemini-flash-latest
 openrouter:
-  conversation_model: google/gemini-2.5-flash
+  conversation_model: google/gemini-3.5-flash-lite
   endpoint: https://openrouter.ai/api/v1
 local_llm:
   endpoint: http://localhost:11434/v1 # Ollama

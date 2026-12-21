@@ -3722,6 +3722,11 @@ class WingmanCore(WebSocketUser):
                 url=f"https://openrouter.ai/api/v1/models/{model_id}/endpoints",
                 timeout=10,
             )
+            if response.status_code == 404:
+                self.printr.toast_error(
+                    f"OpenRouter does not offer the model {model_id} (anymore). Please select another one."
+                )
+                return None
             response.raise_for_status()
             content = response.json()
             result = OpenRouterEndpointResult(**content.get("data", {}))
