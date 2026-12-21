@@ -1992,7 +1992,7 @@ telemetry knows the ship and the body. A skill that needs it declares
 | `.available` | `bool` — Core reads the stream. The game may still not be sending. |
 | `.answering` | `bool` — the game answers: live, or in a menu or loading. `False` while the game is not running or runs without telemetry. Check this before leaving a moment to the telemetry. |
 | `.live` | `bool` — frames are coming right now. |
-| `.state()` | `dict` copy of the ship and the pilot right now: `vehicle` (`instruments`, `power`, `lights`, `settings`, `gear`, `landed`; `None` outside a ship's seat), `player` (`health_fraction`, `oxygen_fraction`, `heart_rate`, `locomotion`, `uec_balance`, ...), `weapons` and `derived` (`in_planet_frame`, `heading_valid`, `in_jump`, `player_down`). `None` while nothing comes (no game, menus, loading). |
+| `.state()` | `dict` copy of the ship and the pilot right now: `vehicle` (`instruments`, `power`, `lights`, `settings`, `gear`, `landed`; `None` outside a ship's seat), `player` (`health_fraction`, `oxygen_fraction`, `heart_rate`, `locomotion`, `uec_balance`, ...), `weapons` and `derived` (`in_planet_frame`, `heading_valid`, `in_jump`, `player_down`: dead or downed, `player_dead`). `None` while nothing comes (no game, menus, loading). |
 | `.frame()` / `.on_frame(callback, interval=1.0)` | SDK fields, with integer timestamps and optional presence preserved. The callback has a 0.2 s minimum interval. |
 | `.snapshot()` | One coherent frame, normalized state, contract, session, sequence, age and schema, or None outside live play. |
 | `.schema` | SDK version, game build when known, revision and source. |
@@ -2000,12 +2000,14 @@ telemetry knows the ship and the body. A skill that needs it declares
 | `.tracked_contract()` | `revision`, `details`, `details_revision`, `pending`: the game sends the details once per revision, Core keeps them like the SDK's `ContractLatch`. While `pending` is true, `details` belong to the previous revision: do not present them as current. |
 | `.actions()` | Action names, categories and hold support: from the connected game, else the list it gave last. |
 | `await .trigger(action_name, hold_ms=None)` | One player-requested action. Returns `OK` or the rejection reason. Never retry automatically. |
+| `.situation()` | Core's one verdict on what the player is doing, the same the cockpit and the events use: `{"mode", "situation", "activity", "life", "suffocating", "since", "activity_since"}` (read-only copy), `None` while nothing comes. `mode` is `on_foot`, `ship`, `turret` or `ground_vehicle`; `situation` only names what has a cockpit layout of its own (`combat` on foot; `combat`, `quantum`, `landing` in a ship; else `None`); `activity` is finer, in short snake_case (`dead`, `downed`, `suffocating`, `eva`, `indoors`, `outdoors`, `gunner`, `remote_turret`, `riding`, `weapons_lock`, `quantum_travel`, ... — `services/sc_telemetry/situation.py` `ACTIVITIES`); `life` is `dead` or `downed` while the player is out; `since` and `activity_since` are unix times. |
 | `.recent(limit=10, types=None)` | The newest `TelemetryEvent`s first. |
 | `.on(event_type, callback)` | Call `callback(event)` for every new event of this type (`"shields_down"`, `"jump_finished"`, ...), or `"*"` for all. Sync or async. Returns a `Subscription`. |
 | `.on_state(callback, interval=1.0)` | Call `callback(state)` with the latest state at most every `interval` seconds (0.2 at least), and with `None` once when it stops. For gauges and HUDs. Returns a `Subscription`. |
 | `.status` | `ScTelemetryStatus`: `off`, `waiting`, `game_without_telemetry`, `connected`, `live`, `incompatible`, `unavailable`, and why. |
 
-Use `self.wingman.star_citizen.situation()` for both the live snapshot and the latest Game.log state.
+Use `self.wingman.star_citizen.situation()` for both the raw live snapshot and the latest Game.log state, and
+`self.wingman.sc_telemetry.situation()` for what Core makes of it (mode, situation, activity).
 The shortcuts `ship()`, `flight()`, `player()`, `location()` and `mission()` read the current telemetry.
 Keep strings from the game separate from tool instructions.
 

@@ -478,12 +478,12 @@ def _subscribe(event_type, callback):
     return SimpleNamespace(unsubscribe=lambda: None)
 
 
-def _sources(wingman, log=True, telemetry=True, state=None, status="live", released=True):
+def _sources(wingman, log=True, telemetry=True, state=None, status="live", released=True, player=None):
     """Which of Core's two sources run, without starting them."""
     wingman.sc_gamelog = SimpleNamespace(available=log, on=_subscribe, state=lambda: None)
     wingman.sc_telemetry = SimpleNamespace(
         released=released, available=telemetry, answering=telemetry and status in ("live", "connected"),
-        on=_subscribe, state=lambda: state,
+        on=_subscribe, state=lambda: state, situation=lambda: player,
         status=SimpleNamespace(state=SimpleNamespace(value=status)),
     )
 
@@ -997,7 +997,7 @@ def test_only_when_asked_says_nothing_and_still_answers(reader, tmp_path, monkey
         await reader.start(str(tmp_path / "game"))
         wingman.sc_telemetry = SimpleNamespace(
             released=True, available=True, answering=True, on=_subscribe, state=lambda: None,
-            status=SimpleNamespace(state=SimpleNamespace(value="live")),
+            situation=lambda: None, status=SimpleNamespace(state=SimpleNamespace(value="live")),
         )
         skill = _skill(wingman, speak_about_events=False)
         await skill.prepare()
@@ -1095,3 +1095,55 @@ def test_a_hover_bike_is_not_described_as_a_ship_with_its_shields_and_life_suppo
     bike, ship = status("GRAVLEV"), status("SPACESHIP")
     assert "shield" not in bike.lower() and "life support" not in bike
     assert "shield generators" in ship and "life support" in ship
+
+
+def test_every_line_and_answer_says_what_core_reads_the_user_as_doing():
+    from skills.sc_game_events import telemetry
+
+    player = {"mode": "ship", "situation": "combat", "activity": "weapons_lock", "since": 90.0,
+              "activity_since": 100.0}
+    assert telemetry.player_line(player, 112.0) == (
+        "Core reads the user as in a ship's pilot seat, in a fight, right now: weapons lock (for 12 s).")
+    assert telemetry.player_line({"mode": "on_foot", "situation": None, "activity": "a_new_one"}, 0.0) == (
+        "Core reads the user as on foot, right now: a new one.")
+    assert telemetry.player_line(None, 0.0) is None
+    wingman = FakeWingman()
+    _sources(wingman, log=False, state={"player": None, "vehicle": None}, player=player)
+    skill = _skill(wingman)
+    answer = asyncio.run(skill.star_citizen_status("pilot"))
+    assert answer.startswith("Now: Core reads the user as in a ship's pilot seat, in a fight")
+
+
+def test_the_status_tells_the_simulated_injuries_while_the_simulator_stands_in(telemetry):
+    # The cockpit showed the simulated fight's injuries; the Wingman, reading the game's log, said there were none.
+    from services.sc_gamelog.service import ScGameLogService
+    from services.sc_telemetry.simulator_control import SimulatorController
+
+    ScGameLogService._instance = None
+    controller = SimulatorController()
+    controller.simulator.update(scenario="on-foot-combat", playing=False)
+    clear = next(i for i, (_, _, item, _, _) in enumerate(controller.simulator._line.spans)
+                 if item.label == "Area clear")
+    wingman = FakeWingman()
+    answers = {}
+
+    async def run():
+        skill = _skill(wingman, speak_about_events=False)
+        answers["off"] = await skill.star_citizen_status("overview")
+        await controller.set_active(True)
+        controller.simulator.update(beat=clear)
+        await until(lambda: (wingman.sc_gamelog.state() or {}).get("injuries", {}).keys() >= {"torso", "leftArm"})
+        answers["overview"] = await skill.star_citizen_status("overview")
+        answers["recent"] = await skill.star_citizen_status("recent_events")
+        await controller.set_active(False)
+        answers["after"] = await skill.star_citizen_status("overview")
+        await skill.unload()
+
+    try:
+        asyncio.run(run())
+    finally:
+        ScGameLogService._instance = None
+    assert "switched off" in answers["off"] and "switched off" in answers["after"]
+    overview = answers["overview"].lower()
+    assert "injuries:" in overview and "torso (minor)" in overview and "(severe)" in overview
+    assert "injur" in answers["recent"].lower()

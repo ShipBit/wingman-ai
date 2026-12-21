@@ -7,6 +7,7 @@ ids, seat names and a UEC balance, no player names.
 
 import gzip
 import json
+import os
 import threading
 from concurrent import futures
 from os import path
@@ -34,6 +35,21 @@ def replay(frames: list):
         events.extend(handler.update(frame, t))
         states.append((t, handler.state))
     return handler, events, states
+
+
+def leaf_paths(value, path: str = "") -> set[str]:
+    """Every field path of a frame, a list's items as `name[]`, as in the fake game's LIVE_PATHS."""
+    if isinstance(value, dict):
+        return set().union(*(leaf_paths(item, f"{path}.{key}" if path else key) for key, item in value.items()))
+    if isinstance(value, list):
+        return set().union(*(leaf_paths(item, path + "[]") for item in value))
+    return {path}
+
+
+def recorded_paths() -> set[str]:
+    """Every field path in the recordings of the live game."""
+    names = [name[:-3] for name in os.listdir(FIXTURES) if name.endswith(".jsonl.gz")]
+    return set().union(*(leaf_paths(frame) for name in names for _, frame in load_frames(name)))
 
 
 def ids(events) -> list[str]:

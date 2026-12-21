@@ -220,7 +220,7 @@ def test_the_fake_game_script_flies_a_session_with_every_moment(monkeypatch):
     found = ids(events)
     for expected in ("powerplant_online", "took_off", "gear_retracted", "locked_on", "under_fire", "shields_down",
                      "shields_restored", "jump_started", "jump_finished", "uec_changed", "hydrogen_low", "landed",
-                     "gear_deployed", "player_down", "respawned"):
+                     "gear_deployed", "player_died", "respawned"):
         assert expected in found, expected
     assert found.index("jump_started") < found.index("jump_finished")
     assert not [event for event in events if event.time < 1_000_010.0]  # the baseline is quiet
@@ -279,3 +279,37 @@ def test_duplicate_frames_and_menu_do_not_report_leaving_ship(telemetry, game):
             await telemetry.stop()
 
     asyncio.run(run())
+
+
+def test_the_simulator_steps_aside_when_the_game_starts_sending(telemetry, game):
+    from services.sc_telemetry.simulator_control import controller
+
+    async def run():
+        await telemetry.apply_settings(True, "", passphrase="test")
+        await controller.set_active(True)
+        try:
+            await until(lambda: telemetry.frame() is not None)
+            assert controller.active
+            await until(lambda: game.calls)
+            await _stream(game, _ship(), 1.0)
+            await until(lambda: not controller.active)
+            await _stream(game, _ship(), 0.5)
+            await until(lambda: telemetry.status().vehicle == "DRAK Cutter")
+        finally:
+            await controller.set_active(False)
+            await telemetry.stop()
+
+    asyncio.run(run())
+
+
+def test_the_game_logs_incapacitated_notice_makes_health_at_zero_downed(telemetry):
+    # The handler decides, and the service's situation follows its verdict.
+    from services.sc_telemetry.situation import life_of
+
+    telemetry.incapacitated()
+    walker = {"actor": {"state": {"locomotion": "ACTOR_LOCOMOTION_STATE_ON_FOOT"},
+                        "vitals": {"health": {"max": 100.0}}}}
+    now = time.time()
+    for step in range(5):
+        telemetry._handler.update(walker, now + step)
+    assert life_of(telemetry._handler.latest) == "downed"

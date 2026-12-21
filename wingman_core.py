@@ -36,7 +36,11 @@ from api.enums import (
 )
 from api.interface import (
     ScGameLogStatus,
+    ScTelemetryCatalogField,
     ScTelemetryLive,
+    ScTelemetryPanel,
+    ScSimulatorStatus,
+    ScSimulatorUpdate,
     ScTelemetryStatus,
     StarCitizenActionInfo,
     SettingsConfig,
@@ -251,8 +255,20 @@ class WingmanCore(WebSocketUser):
         self.router.add_api_route("/sc-telemetry/actions", self.get_sc_actions, methods=["GET"],
                                   response_model=list[StarCitizenActionInfo], tags=tags)
         self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
+        self.router.add_api_route("/sc-telemetry/panels", self.get_sc_telemetry_panels, methods=["GET"],
+                                  response_model=list[ScTelemetryPanel], tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator", self.get_sc_simulator, methods=["GET"],
+                                  response_model=ScSimulatorStatus, tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator", self.update_sc_simulator, methods=["POST"],
+                                  response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/simulator/live", self.get_sc_simulator_live, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/preview", self.get_sc_telemetry_preview, methods=["GET"],
+                                  response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/sc-telemetry/fields", self.get_sc_telemetry_fields, methods=["GET"],
+                                  response_model=list[ScTelemetryCatalogField], tags=tags)
         self.router.add_api_route("/sc-telemetry/setup", self.setup_sc_telemetry, methods=["POST"], tags=tags)
         self.router.add_api_route("/action-confirmation", self.answer_action, methods=["POST"], tags=tags)
         self._sc_setup_lock = asyncio.Lock()
@@ -1209,6 +1225,11 @@ class WingmanCore(WebSocketUser):
             await self._apply_sc_telemetry_settings(self.settings_service.settings)
 
     async def _apply_sc_telemetry_settings(self, settings: SettingsConfig):
+        # Switched off by the player: the simulator that stood in for the game stops with it.
+        was_on = ScTelemetryService().enabled
+        if was_on and not telemetry_on(settings) and self._sc_simulator().active:
+            self.printr.print("[SC Telemetry] switched off: the simulator stops too", server_only=True)
+            await self._sc_simulator().set_active(False)
         await ScTelemetryService().apply_settings(
             telemetry_on(settings), settings.star_citizen.game_path,
             port=settings.sc_telemetry.port,
@@ -1236,14 +1257,145 @@ class WingmanCore(WebSocketUser):
         service = ScTelemetryService()
         frame = service.frame()
         status = service.status()
+        player = service.player_state() or {}
+        contract = service.tracked_contract()
+        if frame is not None and contract and contract.get("details"):
+            # Its details come once per revision; the service keeps them between frames.
+            frame.setdefault("actor", {}).setdefault("state", {})["tracked_contract"] = {
+                "revision": contract["revision"], "details": contract["details"]}
         return ScTelemetryLive(
             live=frame is not None,
             vehicle=status.vehicle,
             frames=service.frames,
             age_seconds=service.last_frame_age,
             groups=view(frame),
+            mode=player.get("mode"),
+            situation=player.get("situation"),
+            activity=player.get("activity") if frame else None,
             frame=frame if raw else None,
+            **self._sc_cockpit(service),
         )
+
+    def _sc_cockpit(self, service) -> dict:
+        """The cockpit's Game.log, event log and alerts while the telemetry service reads the game, or the
+        simulator in its place (whose Game.log then is the simulator's)."""
+        from services.sc_gamelog.service import ScGameLogService
+        from services.sc_telemetry.cockpit import from_telemetry, view
+
+        own, alerts = service.cockpit()
+        entries = [from_telemetry(event) for event in service.recent(limit=200)] + own
+        controller = self._sc_simulator()
+        if controller.active:
+            log_state, log_events = controller.gamelog()
+            source = "simulator"
+        else:
+            log = ScGameLogService()
+            log_state, log_events, source = log.state(), log.recent(limit=200), "game"
+        return view(entries, alerts, log_state, log_events, source)
+
+    # GET /sc-telemetry/simulator/live
+    def get_sc_simulator_live(self, raw: bool = False) -> ScTelemetryLive:
+        """The simulator's values now, shaped like the live view, for the cockpit while the game sends nothing.
+        Feeds neither the telemetry service nor the Wingmen; for that the simulator is switched active."""
+        from services.sc_telemetry.live import view as live_view
+        from services.sc_telemetry.situation import Situation, activity
+
+        from services.sc_telemetry.cockpit import view as cockpit_view
+
+        controller = self._sc_simulator()
+        preview = controller.preview()
+        frame = preview["frame"]
+        vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        entries, alerts = controller.cockpit()
+        log_state, log_events = controller.gamelog()
+        return ScTelemetryLive(
+            live=True,
+            vehicle=vehicle.get("class_name") or None,
+            frames=preview["frames"],
+            age_seconds=0.0,
+            groups=live_view(frame),
+            mode=preview["mode"],
+            situation=preview["situation"],
+            activity=activity(frame, Situation(preview["mode"], preview["situation"])),
+            frame=frame if raw else None,
+            **cockpit_view(entries, alerts, log_state, log_events, "simulator"),
+        )
+
+    # GET /sc-telemetry/preview
+    def get_sc_telemetry_preview(self, mode: str, situation: Optional[str] = None) -> ScTelemetryLive:
+        """Sample values for one mode and situation, shaped like the live game's, for building cockpits without the
+        game (services/sc_telemetry/preview.py). `live` is False: nothing comes from the game."""
+        from services.sc_telemetry import preview
+        from services.sc_telemetry.situation import Situation, activity
+        from services.sc_telemetry.live import view as live_view
+
+        from services.sc_telemetry.cockpit import CockpitWatch, view as cockpit_view
+        from services.sc_telemetry.normalize import normalize
+
+        try:
+            frame = preview.frame(mode, situation)
+            log_state, log_events = preview.gamelog(mode, situation)
+        except ValueError as error:
+            raise HTTPException(404, str(error)) from None
+        vehicle = ((frame.get("vehicle") or {}).get("state") or {})
+        # One frame: the alerts it shows by itself (a missile light, thin air), without the holds of a stream.
+        watch = CockpitWatch()
+        watch.update(normalize(frame), time.time())
+        return ScTelemetryLive(
+            live=False,
+            vehicle=vehicle.get("class_name") or None,
+            frames=0,
+            age_seconds=None,
+            groups=live_view(frame),
+            mode=mode,
+            situation=situation or None,
+            activity=activity(frame, Situation(mode, situation or None)),
+            frame=None,
+            **cockpit_view([], watch.alerts, log_state, log_events, "preview"),
+        )
+
+    # GET /sc-telemetry/fields
+    def get_sc_telemetry_fields(self) -> list[ScTelemetryCatalogField]:
+        """Every value the live view can show, with its group and names."""
+        from services.sc_telemetry.live import catalog
+
+        return [ScTelemetryCatalogField(id=f["id"], group=f["group"], label=f["label"],
+                                        long_label=f.get("long_label") or f["label"]) for f in catalog()]
+
+    # GET /sc-telemetry/panels
+    def get_sc_telemetry_panels(self) -> list[ScTelemetryPanel]:
+        """Every panel of the live view: for each mode and situation, the groups that matter in their order."""
+        from services.sc_telemetry.situation import panels
+
+        return [ScTelemetryPanel(**panel) for panel in panels()]
+
+    def _sc_simulator(self):
+        """The telemetry simulator, which the cockpit switches to instead of the game."""
+        from services.sc_telemetry.simulator_control import controller
+
+        return controller
+
+    # GET /sc-telemetry/simulator
+    def get_sc_simulator(self) -> ScSimulatorStatus:
+        return ScSimulatorStatus(**self._sc_simulator().status())
+
+    # POST /sc-telemetry/simulator
+    async def update_sc_simulator(self, update: ScSimulatorUpdate) -> ScSimulatorStatus:
+        """Starts or stops the simulator in place of the game and moves its play head. With `mode` it first picks
+        the scenario and beat that show that mode and situation and repeats that beat."""
+        controller = self._sc_simulator()
+        try:
+            if update.mode is not None:
+                controller.show(update.mode, update.situation)
+            controller.simulator.update(
+                scenario=update.scenario, playing=update.playing, loop=update.loop, speed=update.speed,
+                beat=update.beat, seek=update.seek, repeat=update.repeat,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if update.active is not None:
+            await controller.set_active(update.active)
+        return ScSimulatorStatus(**controller.status())
 
     def get_sc_actions(self):
         return ScTelemetryService().actions()
@@ -1258,24 +1410,42 @@ class WingmanCore(WebSocketUser):
         """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
         game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
         has, so a game set up before goes on working; `actions` defaults to the setting."""
-        from services.sc_telemetry.setup import Setup
+        from services.sc_telemetry.setup import Setup, set_up_in
         from services.star_citizen.game_folder import inspect_game_folder
+
+        def log(message: str, color: LogType = LogType.INFO) -> None:
+            self.printr.print(f"[SC Telemetry setup] {message}", color=color, server_only=True)
 
         settings = self.settings_service.settings
         if not telemetry_on(settings):
+            log("refused: telemetry is off", LogType.WARNING)
             raise HTTPException(409, "Enable telemetry first")
         game_path = settings.star_citizen.game_path
         if environments is None:
-            environments = inspect_game_folder(game_path).environments
+            folder = inspect_game_folder(game_path)
+            environments = folder.environments
+            log(
+                f"game folder {game_path or '(none set)'}: "
+                + (f"versions {', '.join(environments)}" if environments
+                   else "exists, but holds no game version" if folder.exists else "not found")
+            )
         if actions is None:
             actions = settings.sc_telemetry.actions
         async with self._sc_setup_lock:
             key = "sc_telemetry_passphrase"
             previous = self.secret_keeper.secrets.get(key)
+            # Why it runs: the client asks when a version lacks Wingman's passphrase, or the actions changed.
+            ready = await asyncio.to_thread(set_up_in, game_path, previous or "")
+            missing = [env for env in environments if env not in ready]
+            log(
+                f"setting up {', '.join(environments) or 'nothing'}: "
+                + (f"not set up yet in {', '.join(missing)}" if missing else "set up already, checking the actions")
+                + f"; passphrase {'kept' if previous else 'new'}, actions {'on' if actions else 'off'}"
+            )
             setup = None
             try:
                 setup = Setup(game_path, environments, actions, previous or "")
-                await asyncio.to_thread(setup.write)
+                await asyncio.to_thread(setup.run)
                 self.secret_keeper.secrets[key] = setup.secret
                 if not await self.secret_keeper.save():
                     raise OSError("Cannot save passphrase")
@@ -1286,7 +1456,17 @@ class WingmanCore(WebSocketUser):
                     self.secret_keeper.secrets[key] = previous
                 if setup:
                     await asyncio.to_thread(setup.rollback)
+                log(f"failed: {error!r}", LogType.ERROR)
+                await self.printr.print_async(
+                    "Star Citizen telemetry could not be set up in the game: check the game folder in "
+                    "Settings > Star Citizen.",
+                    color=LogType.ERROR,
+                )
                 raise HTTPException(400, "Check the selected folders and write permissions") from error
+        if missing:
+            await self.printr.print_async(
+                f"Star Citizen telemetry set up in {', '.join(missing)}.", color=LogType.INFO
+            )
         return list(dict.fromkeys(environments))
 
     async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:

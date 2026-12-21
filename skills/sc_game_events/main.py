@@ -101,7 +101,7 @@ MAX_WAITING = 16
 LEAD_EVENTS = frozenset({
     "location_arrived", "location_departed", "qt_arrived", "jump_finished",
     "mission_accepted", "mission_complete", "mission_failed",
-    "injury", "incapacitated", "player_down", "health_low", "under_fire",
+    "injury", "incapacitated", "player_down", "player_died", "health_low", "under_fire",
 })
 """What a line is about when several reports wait: where the user now is, a
 mission's turn, danger to life. They go first and the prompt calls the first
@@ -522,8 +522,9 @@ class ScGameEvents(Skill):
         if state:
             parts.append("Situation:\n" + self._situation(state, ship_known=where is not None))
         # Always, unlike the situation: without it every line assumed a ship.
-        if where:
-            parts.append("Now: " + where)
+        now_line = " ".join(part for part in (where, self._player_line()) if part)
+        if now_line:
+            parts.append("Now: " + now_line)
         if self._recent_lines:
             # Only how each line started: whole lines fed stale facts back
             # ("Powerplant dead" a minute after the power was back on).
@@ -545,6 +546,13 @@ class ScGameEvents(Skill):
         else:
             line = await self.wingman.ai.generate(text, system=system)
         return line.strip().strip('"').strip()[:REACTION_CHARS]
+
+    def _player_line(self) -> str | None:
+        """Mode, situation and activity as Core detects them, from the live telemetry; None without it."""
+        source = self.wingman.sc_telemetry
+        if not source.available or not source.answering:
+            return None
+        return telemetry.player_line(source.situation(), time.time())
 
     def _whereabouts(self) -> str | None:
         """On foot or aboard, from the live telemetry; None without it."""
@@ -572,7 +580,9 @@ class ScGameEvents(Skill):
             "zones and injuries (overview), the active missions, the latest "
             "events (recent_events: check it before saying what just happened). From the live telemetry: the ship the pilot sits in "
             "(speed, altitude, power, shields, warnings, weapons, fuel) or the "
-            "pilot (health, hunger, thirst, oxygen, wallet). Report its values, "
+            "pilot (health, hunger, thirst, oxygen, wallet). Every answer starts "
+            "with what the user is doing right now (on foot, in a ship, a turret "
+            "or a ground vehicle, in a fight, dead, ...). Report its values, "
             "never estimate them."
         )
     )
@@ -583,6 +593,12 @@ class ScGameEvents(Skill):
         """Args:
         topic: overview, missions or recent_events (game log), ship or pilot (telemetry).
         """
+        now = self._player_line()
+        answer = self._status_answer(topic)
+        # On every answer, so the Wingman knows what the user is doing whatever it asked for.
+        return f"Now: {now}\n{answer}" if now else answer
+
+    def _status_answer(self, topic: str) -> str:
         if topic in ("ship", "pilot"):
             return self._telemetry_answer(topic)
         log = self.wingman.sc_gamelog

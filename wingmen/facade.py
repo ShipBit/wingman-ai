@@ -1668,7 +1668,9 @@ class SkillStarCitizen:
         return object.__getattribute__(self, "_wingman").settings.star_citizen
 
     def situation(self) -> dict:
-        """Local sources kept distinct so old log entries cannot override live data."""
+        """Local sources kept distinct so old log entries cannot override live data: the raw telemetry snapshot
+        and the Game.log state. For Core's verdict on what the player is doing (mode, situation, activity) use
+        `sc_telemetry.situation()`."""
         log = SkillScGameLog()
         return {"telemetry": SkillScTelemetry().snapshot(), "log": log.state() if log.available else None}
 
@@ -1748,8 +1750,10 @@ class SkillScGameLog:
 
     @property
     def available(self) -> bool:
-        """The reader runs. It may still be waiting for the game."""
-        return self._service().running
+        """The reader runs (it may still be waiting for the game), or the
+        telemetry simulator stands in for the game: then state, recent and
+        the subscriptions are its simulated log's, never mixed with the game's."""
+        return self._service().available
 
     @property
     def status(self):
@@ -1851,6 +1855,28 @@ class SkillScTelemetry:
         planet's frame, heading valid, in a jump, player down). A copy; None
         while telemetry is not live."""
         return self._service().state()
+
+    def situation(self) -> Optional[dict]:
+        """What the player is doing, as Core detects it once for the cockpit, every
+        skill and the Wingmen's events (services/sc_telemetry/situation.py).
+        A read-only copy, None while no frame comes:
+
+            {"mode": "ship",            # on_foot, ship, turret, ground_vehicle
+             "situation": "combat",     # the cockpit's layouts: combat on foot;
+                                        # combat, quantum, landing in a ship; else None
+             "activity": "weapons_lock",  # finer, see situation.ACTIVITIES:
+                                        # dead, downed, suffocating, eva, indoors,
+                                        # gunner, riding, quantum_travel, ...
+             "life": None,              # dead or downed while the player is out
+             "suffocating": False,
+             "since": 1797758000.2,     # unix time mode and situation began
+             "activity_since": 1797758010.7}
+
+        The situation is only what needs a cockpit layout of its own; the
+        activity is everything finer Core knows. Unlike
+        `star_citizen.situation()` (the raw telemetry snapshot next to the
+        Game.log state), this is Core's verdict."""
+        return self._service().player_state()
 
     def recent(self, limit: int = 10, types: Optional[set] = None) -> list:
         """The newest TelemetryEvents first, optionally only these types."""

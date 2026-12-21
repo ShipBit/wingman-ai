@@ -38,7 +38,7 @@ SWITCHES: dict[str, tuple[str, tuple[str, ...]]] = {
     "tm_gear": (FLIGHT, ("gear_deployed", "gear_retracted")),
     "tm_quantum_mode": (FLIGHT, ("quantum_mode_on", "quantum_mode_off")),
     "tm_health": (SURVIVAL, ("health_low",)),
-    "tm_down": (SURVIVAL, ("player_down", "respawned")),
+    "tm_down": (SURVIVAL, ("player_down", "player_died", "respawned")),
     "tm_oxygen": (SURVIVAL, ("oxygen_low", "not_breathable")),
     "tm_exhausted": (BODY, ("exhausted",)),
     "tm_hunger_thirst": (BODY, ("hunger_low", "thirst_low")),
@@ -65,7 +65,8 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     "source_fuel": (LOG, frozenset({"fuel_low"}), frozenset({"hydrogen_low"})),
     # The telemetry sees the jump start and end to the second; the log only the arrival.
     "source_quantum_arrival": (TELEMETRY, frozenset({"qt_arrived"}), frozenset({"jump_started", "jump_finished"})),
-    # The telemetry sees going down and the respawn, both tested live.
+    # The telemetry sees a death and the respawn, both tested live; it tells being downed only from the log's
+    # Incapacitated notice, so a death (player_died) is not in this pair and always comes from the telemetry.
     "source_location": (LOG, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
     "source_jurisdiction": (LOG, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
     "source_crime_stat": (LOG, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
@@ -109,6 +110,7 @@ REPORTS: dict[str, str] = {
     "ground_vehicle_entered": "The user is now in {vehicle}.",
     "health_low": "The user's health is low: {percent} percent.",
     "player_down": "The user is down and needs help. They are NOT stable or healed.",
+    "player_died": "The user has died. They are NOT down or waiting for help: they will respawn.",
     "respawned": "The user has respawned.",
     "oxygen_low": "The user's oxygen is low: {percent} percent.",
     "not_breathable": "The air around the user is not breathable. This is the outside air, not a ship system.",
@@ -146,6 +148,29 @@ def ship_name(vehicle: dict) -> str:
     if maker and name.split(" ", 1)[0].upper() == name.split(" ", 1)[0]:
         name = name.split(" ", 1)[1] if " " in name else name
     return f"{name} ({maker})" if maker else name
+
+
+MODE_WORDS = {"on_foot": "on foot", "ship": "in a ship's pilot seat", "turret": "in a turret",
+              "ground_vehicle": "on a ground vehicle"}
+SITUATION_WORDS = {"combat": "in a fight", "quantum": "in NAV mode or quantum travel",
+                   "landing": "taking off or landing"}
+
+
+def player_line(player: dict | None, now: float) -> str | None:
+    """Core's verdict on what the user is doing (sc_telemetry.situation()), as one sentence for every line and
+    answer; None without one. An activity Core adds later still reads, as plain words."""
+    if not player or not player.get("mode"):
+        return None
+    words = [MODE_WORDS.get(player["mode"], str(player["mode"]).replace("_", " "))]
+    if player.get("situation"):
+        words.append(SITUATION_WORDS.get(player["situation"], str(player["situation"]).replace("_", " ")))
+    line = "Core reads the user as " + ", ".join(words)
+    if player.get("activity"):
+        line += ", right now: " + str(player["activity"]).replace("_", " ")
+        since = player.get("activity_since")
+        if since is not None and now - since >= 1:
+            line += f" (for {round(now - since)} s)"
+    return line + "."
 
 
 def ship_status(state: dict) -> str:

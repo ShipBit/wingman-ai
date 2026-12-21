@@ -60,6 +60,10 @@ def _log(message: str, color: LogType = LogType.WARNING) -> None:
     printr.print(f"[SC Telemetry] {message}", color=color, server_only=True)
 
 
+def _name(state: Any) -> str:
+    return getattr(state, "value", str(state))
+
+
 class _StateSubscriber:
     """Gets the latest state at most once per interval, and None once when telemetry stops being live. Polls the
     frame counter on the event loop, so the reader thread never wakes a skill 20 times a second."""
@@ -123,6 +127,11 @@ class ScTelemetryService:
         self._updates = None
         self._reader = None
         self._connection = (None, "")
+        self._enabled = False
+        self._simulation = None
+        # While the simulator plays, a second reader waits for the game: its first frame ends the simulation.
+        self._game_watch = None
+        """The dev-mode simulator (simulator_control.SimulatorController) while it stands in for the game."""
         self.actions_allowed = False
         """Game actions only after the player allowed them in the settings (apply_settings)."""
         self._generation = 0
@@ -153,8 +162,14 @@ class ScTelemetryService:
         self._publishing: set[asyncio.Future] = set()
         self._logged_at: dict[str, float] = {}
         self._to_dict: Callable[[Any], dict] = lambda message: {}
+        self._downed_off: Optional[Callable[[], None]] = None
 
     # --- lifecycle ----------------------------------------------------------
+
+    @property
+    def enabled(self) -> bool:
+        """Switched on in the settings (the simulator aside)."""
+        return self._enabled
 
     @property
     def running(self) -> bool:
@@ -174,16 +189,27 @@ class ScTelemetryService:
             self._game_path = game_path
             await asyncio.to_thread(self._clean_legacy_variable)
             connection = (port, passphrase if enabled else "")
-            if self.running and connection != self._connection:
+            self._enabled = enabled
+            # While the dev-mode simulator plays, it stays on whatever the settings say about the game.
+            if self.running and connection != self._connection and self._simulation is None:
                 await self._stop()
             self._connection = connection
-            if enabled and not self.running:
+            if (enabled or self._simulation is not None) and not self.running:
                 await self._start()
                 if self.running and update_data:
                     self._updates = asyncio.create_task(self._data.refresh())
-            elif not enabled:
+            elif not enabled and self._simulation is None:
                 await self._stop()
                 self._unavailable = None
+            await self._publish_status(force=True)
+
+    async def simulate(self, simulation) -> None:
+        """Read from the simulator instead of the game (simulation), or from the game again (None)."""
+        async with self._switching:
+            self._simulation = simulation
+            await self._stop()
+            if simulation is not None or self._enabled:
+                await self._start()
             await self._publish_status(force=True)
 
     async def stop(self) -> None:
@@ -193,6 +219,12 @@ class ScTelemetryService:
 
     async def _start(self) -> None:
         self._loop = asyncio.get_running_loop()
+        if self._downed_off is None:
+            # The only word that a player at health 0 is downed and not dead (situation.py); it costs nothing while
+            # the log reader is off.
+            from services.sc_gamelog.service import ScGameLogService
+
+            self._downed_off = ScGameLogService().subscribe("incapacitated", self.incapacitated)
         try:
             from services.sc_telemetry import reader
             from services.sc_telemetry.schema import message_classes, to_dict
@@ -220,6 +252,18 @@ class ScTelemetryService:
             self._detail = None
         port, passphrase = self._connection
         address = reader.ADDRESS if port is None else f"127.0.0.1:{port}"
+        if self._simulation is not None:
+            self._reader = self._simulation.reader(
+                on_message=lambda message: self._on_message(generation, message),
+                on_state=lambda state, detail: self._on_reader_state(generation, state, detail),
+                on_error=lambda error: self._on_frame_error(generation, error),
+            )
+            self._reader.start()
+            self._monitor_task = self._loop.create_task(self._monitor())
+            _log("playing the simulator instead of the game", LogType.INFO)
+            if self._enabled:
+                self._watch_for_game(reader, address, passphrase, generation)
+            return
         self._reader = reader.TelemetryReader(
             passphrase=passphrase,
             on_message=lambda message: self._on_message(generation, message),
@@ -231,7 +275,36 @@ class ScTelemetryService:
         self._monitor_task = self._loop.create_task(self._monitor())
         _log(f"waiting for the game on {address}", LogType.INFO)
 
+    def _watch_for_game(self, reader, address: str, passphrase: str, generation: int) -> None:
+        """Waits for the game behind the simulator; when it sends its first frame, the simulator steps aside, so
+        the game and the simulator never feed the Wingmen at the same time. Only with telemetry switched on."""
+        loop = self._loop
+
+        def game_sent(_message) -> None:
+            if generation == self._generation and self._game_watch is not None:
+                asyncio.run_coroutine_threadsafe(self._game_returned(generation), loop)
+
+        self._game_watch = reader.TelemetryReader(
+            passphrase=passphrase,
+            on_message=game_sent,
+            on_state=lambda state, detail: None,
+            on_error=lambda error: None,
+            address=address,
+        )
+        self._game_watch.start()
+
+    async def _game_returned(self, generation: int) -> None:
+        if generation != self._generation or self._simulation is None:
+            return
+        from services.sc_telemetry.simulator_control import controller
+
+        _log("the game sends telemetry: the simulator steps aside", LogType.INFO)
+        await controller.set_active(False)
+
     async def _stop(self) -> None:
+        if self._game_watch is not None:
+            watch, self._game_watch = self._game_watch, None
+            await asyncio.to_thread(watch.stop)
         if self._reader is None:
             return
         if self._updates:
@@ -310,12 +383,55 @@ class ScTelemetryService:
         return {"source": "bundled", "sdk_release": "sc-5.0.4", "game_build": None, "revision": 1}
 
     def _reset_handler(self):
+        from services.sc_telemetry.situation import SituationTracker
+
         events = self._data.events if self._data else None
         self._handler = Handler(events)
+        self._situation = SituationTracker()
+        from services.sc_telemetry.cockpit import CockpitWatch
+
+        self._cockpit = CockpitWatch()
+        self._cockpit_recent: deque[dict] = deque(maxlen=RECENT_EVENTS)
+        self._player: dict = {}
         self._history.clear()
         if events:
             for rule in events.rules:
                 rule.reset()
+
+    def situation(self):
+        """Which mode fits what the player is doing (on_foot, ship, turret, ground_vehicle), its situation and
+        whether the player is dead, downed or suffocating; empty while no frame has said
+        (services/sc_telemetry/situation.py)."""
+        from dataclasses import replace
+
+        from services.sc_telemetry.situation import Situation
+
+        with self._lock:
+            if self._state is None:
+                return Situation()
+            return replace(self._situation.state)
+
+    def cockpit(self) -> tuple[list[dict], list[dict]]:
+        """(the cockpit's own log entries, oldest first; the alerts that hold now, empty while no frame comes)
+        (services/sc_telemetry/cockpit.py CockpitWatch)."""
+        with self._lock:
+            alerts = copy.deepcopy(self._cockpit.alerts) if self._state is not None and self._fresh() else []
+            return copy.deepcopy(list(self._cockpit_recent)), alerts
+
+    def player_state(self) -> Optional[dict]:
+        """The player's state as Core detects it, the same for the cockpit, the skills and the Wingmen's events:
+        mode, situation, activity, life, suffocating and since when each holds (unix time). None while no frame
+        comes."""
+        with self._lock:
+            if self._state is None or not self._fresh():
+                return None
+            return dict(self._player)
+
+    def incapacitated(self, _event=None) -> None:
+        """The Game.log's Incapacitated notice: health at 0 around now is being downed, not dead. The handler
+        decides, and the situation follows it (_on_message)."""
+        with self._lock:
+            self._handler.mark_downed(time.time())
 
     def snapshot(self) -> Optional[dict]:
         """One frame and all its views, even if a newer one arrives during conversion."""
@@ -448,7 +564,8 @@ class ScTelemetryService:
         return ScTelemetryStatus(
             state=state,
             released=released(SC_TELEMETRY),
-            vehicle=vehicle if state == ScTelemetryState.LIVE else None,
+            # The simulator's vehicle too while it plays with the telemetry off.
+            vehicle=vehicle if state in (ScTelemetryState.LIVE, ScTelemetryState.OFF) else None,
             detail=self._unavailable or self._detail or (
                 f"{self.schema['sdk_release']} ({self.schema['source']})" if self.answering else None
             ),
@@ -458,7 +575,8 @@ class ScTelemetryService:
     def _current_state(self) -> ScTelemetryState:
         if self._unavailable:
             return ScTelemetryState.UNAVAILABLE
-        if not self.running:
+        # Off in the settings is off, also while the simulator plays: the player has not switched it on.
+        if not self.running or not self._enabled:
             return ScTelemetryState.OFF
         from services.sc_telemetry import reader
 
@@ -478,6 +596,16 @@ class ScTelemetryService:
         status = self.status()
         if not force and status == self._published:
             return
+        before = self._published
+        if before is None or before.state != status.state or before.set_up_in != status.set_up_in:
+            # Every step the reader takes, for support: waiting, connected, live, a wrong passphrase, the game
+            # running without telemetry, and in which game versions Wingman's passphrase is.
+            _log(
+                f"state {_name(before.state) if before else 'none'} -> {_name(status.state)}"
+                + (f", set up in {', '.join(status.set_up_in)}" if status.set_up_in else ", set up in no game version")
+                + (f" ({status.detail})" if status.detail and status.state != ScTelemetryState.LIVE else ""),
+                LogType.INFO,
+            )
         self._published = status
         if self.status_callback:
             try:
@@ -543,6 +671,11 @@ class ScTelemetryService:
                 self._last_frame_at = 0.0
                 return
             events = self._handler.update(frame, t)
+            from services.sc_telemetry.situation import life_of
+
+            # One verdict on death and being downed: the handler's, with its holds and respawn rules.
+            situation = self._situation.update(frame, time.monotonic(), life=life_of(self._handler.latest))
+            self._follow_player(situation, self._situation.activity(frame), t)
             previous = self._state or {}
             current = self._handler.latest
             for section, key in (("vehicle", "name"), ("player", "seat")):
@@ -555,6 +688,7 @@ class ScTelemetryService:
                 events += self._data.events.evaluate(self._handler.latest, raw_frame(self._message), t)
             state = self._handler.latest
             self._state = state
+            self._cockpit_recent.extend(self._cockpit.update(state, t, self._handler))
             if not self._history or t - self._history[-1]["time"] >= 1:
                 vehicle = state.get("vehicle") or {}
                 instruments = vehicle.get("instruments", {})
@@ -570,6 +704,16 @@ class ScTelemetryService:
             self._log_limited("broken", f"part of a frame left out, a game patch may have changed it: {broken[0]}")
         if events:
             self._call_soon(self._deliver, generation, events)
+
+    def _follow_player(self, situation, activity: Optional[str], t: float) -> None:
+        """The player state for player_state(), with since when its mode and situation and its activity hold."""
+        previous = self._player
+        layout = (situation.mode, situation.situation)
+        since = previous["since"] if (previous.get("mode"), previous.get("situation")) == layout else t
+        activity_since = previous["activity_since"] if previous.get("activity") == activity else t
+        self._player = {"mode": situation.mode, "situation": situation.situation, "activity": activity,
+                        "life": situation.life, "suffocating": situation.suffocating, "since": since,
+                        "activity_since": activity_since}
 
     def _absorb_contract(self, frame: dict) -> None:
         """The tracked contract, kept between frames like the SDK's ContractLatch (contract.rs): its details arrive

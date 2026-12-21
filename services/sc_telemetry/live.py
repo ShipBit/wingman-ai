@@ -10,7 +10,9 @@ The client polls `view()` while the live view is open; nothing is computed while
 
 from __future__ import annotations
 
+import json
 import math
+import time
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -20,29 +22,60 @@ CATALOG = Path(__file__).with_name("proto") / "fields.toml"
 NO_DATA = "—"
 
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    # (group id, the catalog paths and extractors that belong to it, first match wins)
-    ("flight", ("vehicle.state.flight.instruments", "vehicle.state.flight.state")),
-    ("ship", ("vehicle.state.hull", "vehicle.state.shields", "ShieldFace", "vehicle.state.master_mode",
-              "vehicle.state.name", "vehicle.state.class_name", "vehicle.state.type", "vehicle.state.manufacturer",
-              "vehicle.state.lights", "vehicle.state.doors", "vehicle.state")),
-    ("quantum", ("vehicle.state.quantum_travel",)),
+    # (group id, the catalog paths and extractors that belong to it, longest prefix wins). A group is one thing a
+    # player looks at, so the client can give each its own instrument and a panel can show or leave out whole
+    # groups for what the player is doing (services/sc_telemetry/situation.py).
+    ("flight", ("vehicle.state.flight.instruments.speed", "vehicle.state.flight.instruments.heading", "vehicle.state.flight.instruments.g_meter", "vehicle.state.flight.instruments.boost", "vehicle.state.flight.state",
+                "vehicle.state.master_mode")),
+    ("altitude", ("vehicle.state.flight.instruments.altitude", "vehicle.state.flight.instruments.radar_altitude", "vehicle.state.flight.instruments.vertical_speed_indicator",
+                  "vehicle.state.flight.instruments.atmospheric_density")),
+    ("fuel", ("vehicle.state.flight.instruments.hydrogen_fuel", "vehicle.state.flight.instruments.quantum_fuel", "vehicle.state.flight.instruments.boost.reserves")),
+    # Can the ship take it: hull, shields and the lights that say something is hitting it.
+    ("defense", ("vehicle.state.health", "vehicle.state.shields", "ShieldFace", "vehicle.state.annunciators.shld",
+                 "vehicle.state.annunciators.hit", "vehicle.state.annunciators.misl",
+                 "vehicle.state.annunciators.prox")),
+    ("systems", ("vehicle.state.annunciators",)),
     ("power", ("vehicle.state.power", "AllPowerOn")),
-    ("warnings", ("vehicle.state.annunciators",)),
-    ("flight_settings", ("vehicle.state.flight.settings", "FirstPresent")),
+    ("quantum", ("vehicle.state.quantum_travel",)),
     ("weapons", ("weapons", "CountermeasureAmount", "ReadyWeaponCount", "TotalWeaponCount", "ActivePresetName")),
-    ("pilot", ("actor.vitals",)),
-    ("situation", ("actor.state", "LocationLocal", "LocationSystem", "LocationJurisdiction")),
-    ("environment", ("actor.environment",)),
+    ("assists", ("vehicle.state.flight.settings", "FirstPresent")),
+    # Which vehicle, its lights and doors: for the header, not an instrument.
+    ("vehicle", ("vehicle.state",)),
+    ("vitals", ("actor.vitals",)),
+    # The wire format puts gravity and pressure in vitals; they describe the surroundings.
+    ("environment", ("actor.environment", "actor.vitals.gravity", "actor.vitals.pressure")),
+    ("location", ("LocationLocal", "LocationSystem", "LocationJurisdiction", "actor.state.location",
+                  "actor.state.crime_stat")),
+    # The tracked contract: Wingman's own fields (OWN_FIELDS), the catalog has none for it.
+    ("contract", ("actor.state.tracked_contract", "ContractProgress", "ContractTimeLeft")),
+    # Who and how: name, wallet, seat, locomotion and operator mode.
+    ("player", ("actor.state",)),
 )
 """The groups of the view in their order. Force feedback and the game's debug statistics are left out:
 they mean nothing to a player and stay in the raw frame."""
 
 
+OWN_FIELDS: tuple[dict, ...] = (
+    {"id": "contract_title", "path": "actor.state.tracked_contract.details.title", "label": "CONTRACT",
+     "long_label": "Tracked Contract", "kind": "Enum"},
+    {"id": "contract_giver", "path": "actor.state.tracked_contract.details.giver_name", "label": "GIVER",
+     "long_label": "Contract Giver", "kind": "Enum"},
+    {"id": "contract_objective", "path": "actor.state.tracked_contract.details.current_objective.text",
+     "label": "OBJECTIVE", "long_label": "Current Objective", "kind": "Enum"},
+    {"id": "contract_progress", "extract": "ContractProgress", "label": "PROGRESS", "long_label": "Objectives Done",
+     "kind": "Enum"},
+    {"id": "contract_left", "extract": "ContractTimeLeft", "label": "TIME LEFT", "long_label": "Contract Time Left",
+     "kind": "Scalar", "summarize": "duration"},
+)
+"""Fields the SDK sends that CIG's catalog (proto/fields.toml, kept unchanged) does not list: the tracked contract.
+Same shape as a catalog entry."""
+
+
 @lru_cache(maxsize=1)
 def catalog() -> list[dict]:
-    """The catalog's fields that belong to a group, each with its group."""
+    """The catalog's fields that belong to a group, each with its group, and Wingman's own (OWN_FIELDS)."""
     fields = []
-    for field in tomllib.loads(CATALOG.read_text(encoding="utf-8"))["field"]:
+    for field in [*tomllib.loads(CATALOG.read_text(encoding="utf-8"))["field"], *OWN_FIELDS]:
         group = group_of(field)
         if group:
             fields.append({**field, "group": group})
@@ -58,6 +91,10 @@ def group_of(field: dict) -> Optional[str]:
             if source == prefix or source.startswith(prefix + ".") or source.startswith(prefix + "("):
                 best = max(best, (len(prefix), group), key=lambda item: item[0])
     return best[1]
+
+
+FULL_HEALTH = 100.0
+"""The game's own health gauge reads out of 100, whatever maximum an injury leaves (normalize.py does the same)."""
 
 
 # --- reading values ------------------------------------------------------------------------------------------
@@ -126,7 +163,20 @@ def _jurisdiction(frame: dict) -> Optional[str]:
     return name or None
 
 
+def _contract_progress(frame: dict) -> Optional[str]:
+    details = at(frame, "actor.state.tracked_contract.details") or {}
+    total = int(details.get("objectives_total") or 0)
+    return f"{int(details.get('objectives_completed') or 0)} / {total}" if total else None
+
+
+def _contract_left(frame: dict) -> Optional[float]:
+    ends = at(frame, "actor.state.tracked_contract.details.ends_at_unix_ms")
+    return max(0.0, int(ends) / 1000 - time.time()) if ends else None
+
+
 EXTRACTORS: dict[str, Callable[[dict], Any]] = {
+    "ContractProgress": _contract_progress,
+    "ContractTimeLeft": _contract_left,
     "ShieldFace(FRONT)": _shield(0),
     "ShieldFace(BACK)": _shield(1),
     "ShieldFace(LEFT)": _shield(2),
@@ -143,6 +193,40 @@ EXTRACTORS: dict[str, Callable[[dict], Any]] = {
     "FirstPresent(turret.light_amplification, vehicle.state.flight.settings.flight_light_amplification)":
         _light_amplification,
 }
+
+
+SOURCES: dict[str, str] = {
+    "ContractProgress": "actor.state.tracked_contract.details.objectives_completed / objectives_total",
+    "ContractTimeLeft": "actor.state.tracked_contract.details.ends_at_unix_ms, minus now",
+    "ShieldFace(FRONT)": "vehicle.state.shields.faces[0]",
+    "ShieldFace(BACK)": "vehicle.state.shields.faces[1]",
+    "ShieldFace(LEFT)": "vehicle.state.shields.faces[2]",
+    "ShieldFace(RIGHT)": "vehicle.state.shields.faces[3]",
+    "LocationLocal": "actor.state.location.hierarchy[-1].display_name",
+    "LocationSystem": "actor.state.location.hierarchy[0].display_name",
+    "LocationJurisdiction": "actor.state.location.jurisdiction.display_name",
+    "CountermeasureAmount(DECOY)": "sum of weapons.countermeasures[type=COUNTERMEASURE_TYPE_DECOY].amount",
+    "CountermeasureAmount(NOISE)": "sum of weapons.countermeasures[type=COUNTERMEASURE_TYPE_NOISE].amount",
+    "ReadyWeaponCount": "count of weapons.weapons[ready_to_fire]",
+    "TotalWeaponCount": "count of weapons.weapons",
+    "ActivePresetName": "weapons.preset_name",
+    "AllPowerOn": "all of vehicle.state.power",
+    "FirstPresent(turret.light_amplification, vehicle.state.flight.settings.flight_light_amplification)":
+        "turret.light_amplification, else vehicle.state.flight.settings.flight_light_amplification",
+}
+"""What each extractor reads, in the frame's own names, so the view can say where a derived value comes from."""
+
+
+def source_of(field: dict) -> str:
+    """The frame path of a field, or what its extractor reads."""
+    if "extract" in field:
+        return SOURCES.get(field["extract"], field["extract"])
+    return field["path"]
+
+
+def raw_of(value: Any) -> str:
+    """The value as the frame carries it, in JSON."""
+    return json.dumps(value, ensure_ascii=False, default=str)
 
 
 def value_of(field: dict, frame: dict) -> Any:
@@ -275,6 +359,8 @@ def view(frame: Optional[dict]) -> list[dict]:
             "level": level(field, value),
             "number": number,
             "ratio": ratio,
+            "source": source_of(field),
+            "raw": raw_of(value),
         })
     return [{"id": group, "fields": fields} for group, fields in groups.items() if fields]
 
@@ -296,6 +382,10 @@ def numbers(field: dict, value: Any) -> tuple[Optional[float], Optional[float]]:
     if field.get("kind") == "Ratio01":
         return shown, min(max(float(current), 0.0), 1.0)
     if isinstance(maximum, (int, float)) and maximum:
+        # An injury lowers the maximum health the game sends (95.16 with an injured arm); its own gauge still
+        # reads out of 100, so 51.8 is 51%, not 54%.
+        if source_of(field) == "actor.vitals.health" and 0 < maximum < FULL_HEALTH:
+            maximum = FULL_HEALTH
         return shown, min(max(float(current) / float(maximum), 0.0), 1.0)
     return shown, None
 

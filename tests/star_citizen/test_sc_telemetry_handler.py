@@ -115,12 +115,32 @@ def test_combat_reports_hits_shields_engines_lock_and_powerplant():
 
 
 def test_grenade_then_respawn():
+    # Health at 0 with no word from the Game.log that the player is only downed: a death.
     _, events, _ = replay(load_frames("grenade_respawn_2026-10-28.jsonl"))
     found = ids(events)
     assert found.count("health_low") == 1
-    assert found.count("player_down") == 1
+    assert found.count("player_died") == 1 and "player_down" not in found
     assert found.count("respawned") == 1
-    assert found.index("health_low") < found.index("player_down") < found.index("respawned")
+    assert found.index("health_low") < found.index("player_died") < found.index("respawned")
+
+
+def test_health_at_zero_is_downed_only_when_the_game_log_says_incapacitated():
+    def pilot(health: float) -> dict:
+        return {"actor": {"vitals": {"health": {"max": 100.0} | ({"current": health} if health else {})}}}
+
+    frames = [(0.0, pilot(100.0)), (2.0, pilot(0.0)), (9.0, pilot(0.0)), (30.0, pilot(100.0)), (31.0, pilot(100.0))]
+    handler = Handler()
+    died = [event.type for t, frame in frames for event in handler.update(frame, t)]
+    assert died == ["player_died", "respawned"]
+    handler = Handler()
+    downed = []
+    for t, frame in frames:
+        if t == 2.0:
+            handler.mark_downed(3.0)  # the log line comes a moment after the health reached 0
+        downed += [event.type for event in handler.update(frame, t)]
+        if t == 9.0:
+            assert handler.state["derived"]["player_down"] and not handler.state["derived"]["player_dead"]
+    assert downed == ["player_down", "respawned"]
 
 
 def test_countermeasure_burst_size_is_learnt():
@@ -385,7 +405,7 @@ def test_a_pilot_who_is_down_is_not_told_the_air_is_not_breathable():
         return {"actor": {"vitals": vitals, "environment": {"breathable_atmosphere": True} if breathable else {}}}
 
     fired = _replayed([(0.0, pilot(100.0, True)), (2.0, pilot(0.0, False)), (8.0, {})])
-    assert fired == ["player_down"]
+    assert fired == ["player_died"]
     assert _replayed([(0.0, pilot(100.0, True)), (2.0, pilot(80.0, False)), (8.0, {})]) == ["not_breathable"]
 
 
@@ -402,3 +422,33 @@ def test_a_hover_bike_has_no_landing_gear_to_report():
 
     assert events_of("GRAVLEV") == []
     assert events_of("SPACESHIP") == ["gear_retracted", "gear_deployed"]
+
+
+def test_a_hover_bike_neither_lands_nor_takes_off():
+    """A hover bike sets down on every stop: five rides gave eight landings and take-offs (recorded 2026-12-20)."""
+    def craft(kind: str, landed: bool) -> dict:
+        return {"vehicle": {"state": {"name": "DRAK_Dragonfly_1", "type": f"VEHICLE_TYPE_{kind}",
+                                      "flight": {"state": {"is_landed": landed}}}}}
+
+    def events_of(kind: str) -> list[str]:
+        return _replayed([(0.0, craft(kind, True)), (3.0, craft(kind, False)), (8.0, craft(kind, True)),
+                          (12.0, {})])
+
+    assert events_of("GRAVLEV") == []
+    assert events_of("SPACESHIP") == ["took_off", "landed"]
+
+
+def test_downed_then_the_games_dead_event_is_a_death():
+    def pilot(events=()) -> dict:
+        frame = {"actor": {"vitals": {"health": {"max": 100.0}}}}
+        if events:
+            frame["events"] = {"events": [{"type": f"GAME_EVENT_TYPE_{event}"} for event in events]}
+        return frame
+
+    handler = Handler()
+    handler.update({"actor": {"vitals": {"health": {"current": 100.0, "max": 100.0}}}}, 0.0)
+    handler.mark_downed(1.0)
+    fired = [event.type for t in (1.0, 5.0) for event in handler.update(pilot(), t)]
+    fired += [event.type for event in handler.update(pilot(("ACTOR_DEAD",)), 20.0)]
+    assert fired == ["player_down", "player_died"]
+    assert handler.state["derived"]["player_dead"]

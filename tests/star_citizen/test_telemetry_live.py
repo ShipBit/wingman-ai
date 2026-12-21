@@ -41,13 +41,46 @@ def test_the_view_groups_what_the_frame_carries_and_reads_repeated_fields():
     groups = {group["id"]: {f["id"]: f["value"] for f in group["fields"]} for group in live.view(frame)}
 
     assert groups["power"]["pwr_plants"] == "ON" and groups["power"]["pwr_all"] == "OFF"
-    assert groups["ship"]["shield_front"] == "90%" and "shield_left" not in groups["ship"]
+    assert groups["defense"]["shield_front"] == "90%" and "shield_left" not in groups["defense"]
     assert groups["weapons"]["wpn_decoys"] == "24"
-    assert groups["situation"]["location"] == "Port Olisar"
-    assert groups["situation"]["location_system"] == "Stanton"
-    assert groups["situation"]["jurisdiction"] == "Crusader"
-    assert list(groups) == ["flight", "ship", "power", "weapons", "situation"]
+    assert groups["location"]["location"] == "Port Olisar"
+    assert groups["location"]["location_system"] == "Stanton"
+    assert groups["location"]["jurisdiction"] == "Crusader"
+    assert list(groups) == ["flight", "defense", "power", "weapons", "location"]
     assert live.view(None) == []
+
+
+def test_each_value_says_where_in_the_frame_it_comes_from_and_what_the_game_sent():
+    frame = {
+        "vehicle": {"state": {
+            "shields": {"faces": [0.9]},
+            "annunciators": {"pwr": "ANNUNCIATOR_STATE_MINOR_FLASHING"},
+            "flight": {"instruments": {"speed": 10.25}},
+        }},
+    }
+
+    fields = {f["id"]: f for g in live.view(frame) for f in g["fields"]}
+
+    assert (fields["speed"]["source"], fields["speed"]["raw"]) == ("vehicle.state.flight.instruments.speed", "10.25")
+    assert fields["ann_pwr"]["raw"] == '"ANNUNCIATOR_STATE_MINOR_FLASHING"'
+    assert (fields["shield_front"]["source"], fields["shield_front"]["raw"]) == (
+        "vehicle.state.shields.faces[0]", "0.9")
+
+
+def test_every_extractor_names_what_it_reads():
+    assert set(live.SOURCES) == set(live.EXTRACTORS)
+
+
+def test_ambient_readings_are_grouped_with_the_environment_even_when_sent_as_vitals():
+    frame = {"actor": {
+        "vitals": {"heart_rate": 78, "gravity": 0.9, "pressure": 1.0},
+        "environment": {"external_temperature": 24.0},
+    }}
+
+    groups = {g["id"]: {f["id"] for f in g["fields"]} for g in live.view(frame)}
+
+    assert groups["vitals"] == {"heart_rate"}
+    assert groups["environment"] == {"gravity", "pressure", "ext_temp"}
 
 
 def test_every_catalog_field_lands_in_a_group_or_is_left_out_on_purpose():
@@ -64,3 +97,27 @@ def test_dials_get_the_number_shown_and_bars_their_ratio():
     assert live.numbers(field("health"), {"current": 50.0, "max": 100.0}) == (50.0, 0.5)
     assert live.numbers(field("alt"), 3.4e38) == (None, None)  # in space: no number to draw
     assert live.numbers(field("gear"), "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED") == (None, None)
+
+
+def test_the_tracked_contract_reads_as_its_own_group():
+    import time
+
+    frame = {"actor": {"state": {"tracked_contract": {"revision": 2, "details": {
+        "title": "Medical supplies", "giver_name": "Covalex", "current_objective": {"text": "Deliver 4 SCU"},
+        "objectives_completed": 1, "objectives_total": 3, "ends_at_unix_ms": int((time.time() + 600) * 1000)}}}}}
+
+    contract = {f["id"]: f["value"] for g in live.view(frame) if g["id"] == "contract" for f in g["fields"]}
+
+    assert contract["contract_title"] == "Medical supplies"
+    assert contract["contract_objective"] == "Deliver 4 SCU"
+    assert contract["contract_progress"] == "1 / 3"
+    assert contract["contract_left"] in ("10:00", "9:59")
+
+
+def test_health_reads_out_of_100_after_an_injury_lowered_the_maximum():
+    from services.sc_telemetry.live import view
+
+    frame = {"actor": {"vitals": {"health": {"current": 51.8, "max": 95.16}}}}
+    health = next(f for g in view(frame) for f in g["fields"] if f["source"] == "actor.vitals.health")
+    assert round(health["ratio"], 3) == 0.518
+

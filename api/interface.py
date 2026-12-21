@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, Union
 from typing_extensions import Annotated, TypedDict
 from pydantic import (
     Base64Str,
@@ -1949,13 +1949,143 @@ class ScTelemetryLiveField(BaseModel):
     """The value in the units shown, for dials and tapes; None for words."""
     ratio: Optional[float] = None
     """0 to 1 for a ratio or a gauge (current of max), for bars."""
+    source: str
+    """Where in the game's frame the value comes from: its path, or for a derived value what it reads."""
+    raw: str
+    """The value as the game sends it (for a derived value: as read from the frame), in JSON."""
 
 
 class ScTelemetryLiveGroup(BaseModel):
-    """Flight, ship, quantum, power, warnings, flight_settings, weapons, pilot, situation or environment."""
+    """One thing a player looks at: flight, altitude, fuel, defense, systems, power, quantum, weapons, assists,
+    vehicle, vitals, environment, location or player (services/sc_telemetry/live.py GROUPS)."""
 
     id: str
     fields: list[ScTelemetryLiveField]
+
+
+class ScTelemetryCatalogField(BaseModel):
+    """One value the live view can show, whether the game sends it right now or not: for picking values in the
+    cockpit editor (services/sc_telemetry/live.py catalog)."""
+
+    id: str
+    group: str
+    label: str
+    long_label: str
+
+
+class ScTelemetryPanelSlot(BaseModel):
+    group: str
+    size: str
+    """regular or compact: how the group shows when it is not the panel's main instrument."""
+
+
+class ScTelemetryPanel(BaseModel):
+    """The groups that matter for one mode and situation, in the order they matter; the first the frame can fill
+    is the main instrument."""
+
+    mode: str
+    situation: Optional[str]
+    """None: the mode's own panel, without a situation."""
+    groups: list[ScTelemetryPanelSlot]
+
+
+class ScCockpitInjury(BaseModel):
+    """One injured body part as the Game.log reported it (services/sc_telemetry/cockpit.py)."""
+
+    part: str
+    """head, torso, left_arm, right_arm, left_leg or right_leg."""
+    severity: str
+    """minor, moderate or severe, in the game's words, lower case."""
+    tier: Optional[int]
+    """The treatment tier the game asks for: 1 needs the best med bed, 3 the least. None: the log named none."""
+    since: Optional[float]
+    """Unix time the log reported it; None when that is not known."""
+
+
+class ScCockpitContract(BaseModel):
+    """A contract the Game.log saw accepted and not yet ended."""
+
+    id: str
+    name: str
+    objectives: list[str]
+    """The open objectives, the latest last."""
+
+
+class ScCockpitMoney(BaseModel):
+    """The latest change of money, from the log (reward, fine, purchase) or the telemetry's wallet."""
+
+    amount: float
+    """aUEC, negative when money went out."""
+    at: float
+    text: str
+
+
+class ScCockpitGameLog(BaseModel):
+    """What Star Citizen's Game.log knows now and the telemetry does not, for the cockpit. Values are the last the
+    log reported, not continuous readings."""
+
+    available: bool
+    """False while no Game.log was read (reader off, no game): every value below is then empty."""
+    source: str
+    """game, simulator or preview."""
+    environment: Optional[str]
+    """LIVE, PTU, ... (SIMULATOR for the simulator); None without a log."""
+    injuries: list[ScCockpitInjury]
+    """Injured body parts, head to foot. Healed in a med bed or by a respawn, they are gone."""
+    armistice: Optional[bool]
+    """Inside an armistice zone (combat prohibited); None: the log has not said."""
+    restricted: Optional[bool]
+    """Inside a restricted area; None: the log has not said."""
+    monitored: Optional[bool]
+    """In monitored space (comm array up); None: the log has not said."""
+    jurisdiction: Optional[str]
+    location: Optional[str]
+    """Where the player arrived last (a station, a city), None once they left or when unknown."""
+    system: Optional[str]
+    ship: Optional[str]
+    """The ship the player is aboard, as the game names it; None when not aboard one."""
+    own_ship: Optional[bool]
+    """Whether that ship is the player's own; None when not known."""
+    contracts: list[ScCockpitContract]
+    crime_stat_raised_at: Optional[float]
+    """Unix time the log last said the CrimeStat went up; None when it has not."""
+    last_money: Optional[ScCockpitMoney]
+    """None until money moved."""
+
+
+class ScCockpitEvent(BaseModel):
+    """One line of the cockpit's event log: from the Game.log, the telemetry or the cockpit's own watch."""
+
+    id: str
+    """Stable for the same event, for keys and to tell new lines from old."""
+    at: float
+    """Unix time it happened."""
+    kind: str
+    """What happened, in snake_case, to translate or give an icon: the telemetry's event ids (shields_down,
+    jump_started, ...), the log's (injury, mission_accepted, armistice_zone_entered, weapon_drawn, hangar_ready, ...)
+    and the cockpit's (missile_inbound, gear_down_airborne)."""
+    text: str
+    """The line in English, ready to show, e.g. "Minor injury: torso – tier 3"."""
+    tone: str
+    """info, good, warning, danger or critical."""
+    source: str
+    """log, telemetry or cockpit."""
+    data: dict[str, Union[str, int, float, bool]]
+    """The values behind the text a client may want (part, tier, amount, item, ...)."""
+
+
+class ScCockpitAlert(BaseModel):
+    """Something that holds right now, worst first in the list: a missile inbound is critical, the cockpit may turn
+    red for it."""
+
+    id: str
+    """missile_inbound, locked_on, under_fire, shields_down, proximity, low_fuel, gear_down_airborne, suit_oxygen,
+    health_low, downed or dead."""
+    tone: str
+    """warning, danger or critical."""
+    text: str
+    since: float
+    """Unix time it began."""
 
 
 class ScTelemetryLive(BaseModel):
@@ -1969,8 +2099,98 @@ class ScTelemetryLive(BaseModel):
     age_seconds: Optional[float] = None
     """Seconds since the last frame; None before the first."""
     groups: list[ScTelemetryLiveGroup]
+    mode: Optional[str]
+    """The mode that fits what the player does: on_foot, ship, turret (a gunner's seat or a small ship's remote
+    turret) or ground_vehicle (hover bikes, rovers) (services/sc_telemetry/situation.py MODES); None before the
+    first frame."""
+    situation: Optional[str]
+    """What the moment is about within the mode: combat on foot; combat, quantum or landing in a ship; turret and
+    ground_vehicle have none. None for the mode's own panel."""
+    activity: Optional[str]
+    """What the player is doing right now, finer than mode and situation, in short snake_case
+    (services/sc_telemetry/situation.py ACTIVITIES, e.g. dead, downed, suffocating, eva, indoors, gunner, riding,
+    weapons_lock): for the cockpit to show; it switches nothing."""
     frame: Optional[dict] = None
     """The raw frame as the game sent it, only when asked for (raw=true)."""
+    gamelog: ScCockpitGameLog
+    """What the Game.log knows now: injuries, zones, the ship aboard, contracts, money."""
+    events: list[ScCockpitEvent]
+    """The latest events of the log, the telemetry and the cockpit, newest first, at most 20."""
+    alerts: list[ScCockpitAlert]
+    """What holds right now, worst first; empty while no frame comes."""
+
+
+class ScSimulatorBeat(BaseModel):
+    """One step of a simulator scenario: what the player does, when and how long (seconds)."""
+
+    index: int
+    label: str
+    start: float
+    duration: float
+    mode: Optional[str]
+    """The mode the live detection shows for the most of this beat (on_foot, ship, turret or ground_vehicle);
+    None only before the first frame."""
+    situation: Optional[str]
+    """The situation it shows within that mode; None for the mode's own panel."""
+
+
+class ScSimulatorScenario(BaseModel):
+    """One situation of the game in the simulator's catalog (services/sc_telemetry/simulator.py CATALOG)."""
+
+    id: str
+    mode: str
+    """on_foot, ship, turret or ground_vehicle: the mode of the live telemetry it is built for. Each beat says
+    what it really shows."""
+    situations: list[str]
+    """The situations it brings on screen within that mode; an empty string is the mode's own panel."""
+    recordings: list[str]
+    """The recordings of the live game it rests on (tests/star_citizen/sc_telemetry_fixtures)."""
+    video: bool
+    """Whether a video of a recorded session was handed over too."""
+    playable: bool
+    """Built: offered in the controller. Otherwise it is still to build."""
+    duration: float
+    beats: list[ScSimulatorBeat]
+
+
+class ScSimulatorStatus(BaseModel):
+    """The telemetry simulator: whether it stands in for the game and where its play head is."""
+
+    active: bool
+    scenario: str
+    playing: bool
+    loop: bool
+    speed: float
+    speeds: list[float]
+    time: float
+    duration: float
+    beat: int
+    progress: float
+    """How far into the current beat, 0 to 1."""
+    repeat: Optional[int]
+    """The beat that plays over and over; None plays on."""
+    scenarios: list[ScSimulatorScenario]
+
+
+class ScSimulatorUpdate(BaseModel):
+    """A change to the simulator. Every field is optional: None leaves that part as it is."""
+
+    active: Optional[bool] = None
+    scenario: Optional[str] = None
+    playing: Optional[bool] = None
+    loop: Optional[bool] = None
+    speed: Optional[float] = None
+    beat: Optional[int] = None
+    """Jump to this beat and load its state at once."""
+    seek: Optional[float] = None
+    """Jump to this second of the scenario."""
+    repeat: Optional[int] = None
+    """Play this beat over and over; -1 plays on into the next beat when it ends."""
+    mode: Optional[str] = None
+    """Show this mode (with `situation`): loads the scenario and repeats the beat that shows it best, before the
+    other fields apply. 400 for a mode and situation the cockpit does not have."""
+    situation: Optional[str] = None
+    """With `mode`: the situation to show; None for the mode's own panel."""
 
 
 class ScTelemetryStatus(BaseModel):
