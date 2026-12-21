@@ -240,6 +240,12 @@ def test_the_simulator_carries_out_the_default_wingmens_game_actions():
     assert sim.act("v_power_toggle_shields") == "OK"
     assert not vehicle()["power"]["shield_generators"] and vehicle()["power"]["engines"]
     assert sim.act("v_power_toggle_shields") == "OK" and vehicle()["power"]["shield_generators"]
+    # A command that names the state sets it, also twice in a row.
+    for _ in range(2):
+        assert sim.act("v_power_set_shields_off") == "OK" and not vehicle()["power"]["shield_emitters"]
+    assert sim.act("v_power_set_shields_on") == "OK" and vehicle()["power"]["shield_emitters"]
+    for _ in range(2):
+        assert sim.act("v_lights_on") == "OK" and vehicle()["lights_enabled"] is True
     assert sim.act("v_self_destruct") == "UNKNOWN_ACTION"
     # It lists what the game lists, under the game's categories, so the command editor shows the same choice. An
     # action it has nothing to show for is accepted, as the game accepts some and does nothing.
@@ -251,8 +257,9 @@ def test_the_simulator_carries_out_the_default_wingmens_game_actions():
     sim.overrides.clear()
     assert sim.act("v_toggle_landing_system") == "FILTERED"
     templates = (Path(REPO_ROOT) / "templates" / "configs" / "Star Citizen" / "Computer.template.yaml").read_text()
+    # The Computer sends nothing the simulator does not list.
     assert {line.split("action_name:")[1].strip() for line in templates.splitlines() if "action_name:" in line} \
-        <= set(ACTIONS)
+        <= set(listed)
 
 
 def test_the_cockpit_preview_plays_the_simulator_without_feeding_the_game_s_telemetry():
