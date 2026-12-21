@@ -42,6 +42,11 @@ jobs:
         with:
           python-version: '3.11.7'
 
+      # Core on Windows downloads llama-server signed from R2. Without the
+      # copies the build would ship a Core whose local AI cannot start.
+      - name: Check signed llama-server on R2
+        run: python scripts/mirror_llama_server.py check
+
       - name: Create and activate venv
         run: |
           python -m venv venv

@@ -14,6 +14,12 @@ import requests
 
 from api.enums import LogType
 from api.interface import LlamaCppSettings
+from services.llama_server_assets import (
+    LLAMA_SERVER_ASSETS,
+    LLAMA_SERVER_CUDA_RUNTIME,
+    LLAMA_SERVER_VERSION,
+    download_url,
+)
 from services.printr import Printr
 
 printr = Printr()
@@ -67,36 +73,6 @@ EMBED_MODELS: dict[str, dict] = {
 }
 
 DEFAULT_EMBED_MODEL = EMBED_MODELS["nomic-embed-text-v1.5.f16.gguf"]
-
-# llama-server binary release — update this to get newer llama.cpp features.
-# NOTE on disabling Qwen3.5 thinking: older builds (b8400) honored the
-# `--reasoning-budget 0` launch flag, but newer builds (verified b9488) ignore
-# it for this model and require `chat_template_kwargs={"enable_thinking": false}`
-# in the request body instead (see llama_cpp_provider.support / llama_cpp_remote).
-# Both mechanisms are now sent, so this is safe to keep current.
-LLAMA_SERVER_VERSION = "b9488"
-
-# Platform + backend → release asset name
-# On Windows, multiple backends are available; macOS/Linux use one universal build.
-LLAMA_SERVER_ASSETS: dict[str, dict[str, str]] = {
-    "Darwin_arm64": {
-        "default": f"llama-{LLAMA_SERVER_VERSION}-bin-macos-arm64.tar.gz",
-    },
-    "Darwin_x86_64": {
-        "default": f"llama-{LLAMA_SERVER_VERSION}-bin-macos-x64.tar.gz",
-    },
-    "Windows_AMD64": {
-        "vulkan": f"llama-{LLAMA_SERVER_VERSION}-bin-win-vulkan-x64.zip",
-        "cuda": f"llama-{LLAMA_SERVER_VERSION}-bin-win-cuda-12.4-x64.zip",
-        "cpu": f"llama-{LLAMA_SERVER_VERSION}-bin-win-cpu-x64.zip",
-    },
-    "Linux_x86_64": {
-        "default": f"llama-{LLAMA_SERVER_VERSION}-bin-ubuntu-x64.tar.gz",
-    },
-}
-
-# CUDA runtime DLLs asset (needed alongside the CUDA llama-server binary on Windows)
-LLAMA_SERVER_CUDA_RUNTIME = f"cudart-llama-bin-win-cuda-12.4-x64.zip"
 
 
 class LocalModelManager:
@@ -465,9 +441,17 @@ class LocalModelManager:
         return self.settings.gpu_backend or "cpu"
 
     def get_llama_server_dir(self, backend: Optional[str] = None) -> str:
-        """Return the directory containing the extracted llama-server binary for a backend."""
+        """Return the directory containing the extracted llama-server binary for a backend.
+
+        On Windows the folder carries "-signed": installs from before the signed
+        mirror sit in the folder without it, and Smart App Control blocks their
+        binaries. A new folder makes each of them download the signed copy once.
+        """
         bk = backend or self._get_active_backend()
-        return path.join(self.models_dir, f"llama-server-{LLAMA_SERVER_VERSION}-{bk}")
+        signed = "-signed" if platform.system() == "Windows" else ""
+        return path.join(
+            self.models_dir, f"llama-server-{LLAMA_SERVER_VERSION}-{bk}{signed}"
+        )
 
     def get_llama_server_path(self, backend: Optional[str] = None) -> str:
         """Return the full path to the llama-server binary, searching recursively."""
@@ -556,7 +540,7 @@ class LocalModelManager:
                 )
                 return False
 
-            url = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_SERVER_VERSION}/{asset_name}"
+            url = download_url(asset_name, platform.system())
             server_dir = self.get_llama_server_dir(bk)
             # Stage into a sibling dir and swap it in only once everything
             # (binary + CUDA runtime DLLs) is extracted — a failure or crash
@@ -581,7 +565,9 @@ class LocalModelManager:
 
                 # CUDA backend on Windows also needs the CUDA runtime DLLs
                 if bk == "cuda" and platform.system() == "Windows":
-                    cudart_url = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_SERVER_VERSION}/{LLAMA_SERVER_CUDA_RUNTIME}"
+                    cudart_url = download_url(
+                        LLAMA_SERVER_CUDA_RUNTIME, platform.system()
+                    )
                     cudart_temp = path.join(
                         self.models_dir, LLAMA_SERVER_CUDA_RUNTIME + ".part"
                     )
@@ -598,6 +584,7 @@ class LocalModelManager:
                 if path.isdir(server_dir):
                     shutil.rmtree(server_dir)
                 os.rename(staging_dir, server_dir)
+                self._remove_unsigned_install(bk)
 
                 # Make binary executable on Unix
                 binary_path = self.get_llama_server_path(bk)
@@ -629,6 +616,20 @@ class LocalModelManager:
                     except OSError:
                         pass
                 return False
+
+    def _remove_unsigned_install(self, backend: str):
+        """Delete the unsigned install of the same version that the signed one replaces.
+
+        Up to 600 MB for CUDA. A binary still running from it (Windows locks it)
+        keeps the folder until the next install; that is harmless.
+        """
+        if platform.system() != "Windows":
+            return
+        old_dir = path.join(
+            self.models_dir, f"llama-server-{LLAMA_SERVER_VERSION}-{backend}"
+        )
+        if path.isdir(old_dir):
+            shutil.rmtree(old_dir, ignore_errors=True)
 
     def _download_and_extract(
         self, url: str, temp_path: str, target_dir: str, label: str
