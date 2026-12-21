@@ -1,0 +1,111 @@
+name: Mirror llama-server
+
+# Puts signed copies of the Windows llama-server builds of LLAMA_SERVER_VERSION
+# (services/llama_server_assets.py) on R2, where Core on Windows downloads them.
+# Run it once after changing that version, before a Windows build: the build
+# fails while a copy is missing. Copies already on R2 are skipped.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Replace copies that are already on R2"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: mirror-llama-server
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # The Artifact Signing action supports the GitHub-hosted windows-2022 and
+    # windows-2025 images.
+    runs-on: windows-2022
+    # The Azure login is tied to this environment (docs/ci-cd.md).
+    environment: signing
+    permissions:
+      id-token: write  # Azure login without a stored secret (OIDC)
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.7'
+
+      - name: Find missing copies
+        id: plan
+        shell: bash
+        run: python scripts/mirror_llama_server.py plan ${{ inputs.force && '--force' || '' }} >> "$GITHUB_OUTPUT"
+
+      - name: Download and extract
+        if: steps.plan.outputs.assets != ''
+        shell: bash
+        run: python scripts/mirror_llama_server.py fetch llama-mirror/src ${{ steps.plan.outputs.assets }}
+
+      # Files their vendor signed (NVIDIA's CUDA runtime) keep that signature.
+      - name: Find unsigned binaries
+        if: steps.plan.outputs.assets != ''
+        id: unsigned
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath llama-mirror/src -Recurse -File -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' } |
+            ForEach-Object { [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $_.FullName) })
+          Write-Host "$($files.Count) unsigned binaries to sign"
+          "count=$($files.Count)" >> $env:GITHUB_OUTPUT
+          $delimiter = "FILES_$([guid]::NewGuid().ToString('N'))"
+          "files<<$delimiter" >> $env:GITHUB_OUTPUT
+          $files >> $env:GITHUB_OUTPUT
+          $delimiter >> $env:GITHUB_OUTPUT
+
+      - name: Sign
+        if: steps.plan.outputs.assets != '' && steps.unsigned.outputs.count != '0'
+        uses: ./.github/actions/code-sign
+        with:
+          files: ${{ steps.unsigned.outputs.files }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE_NAME }}
+
+      # Nothing goes up unless every binary, ours and the vendor's, has a valid
+      # signature.
+      - name: Verify every binary is signed
+        if: steps.plan.outputs.assets != ''
+        shell: pwsh
+        run: |
+          $binaries = @(Get-ChildItem -LiteralPath llama-mirror/src -Recurse -File -Include *.exe, *.dll)
+          $bad = @($binaries | ForEach-Object {
+            $signature = Get-AuthenticodeSignature -LiteralPath $_.FullName
+            if ($signature.Status -ne 'Valid') { "$($_.FullName): $($signature.Status)" }
+          })
+          if ($bad.Count -gt 0) { throw "Not validly signed:`n$($bad -join "`n")" }
+          Write-Host "$($binaries.Count) binaries, all validly signed"
+
+      - name: Pack
+        if: steps.plan.outputs.assets != ''
+        shell: bash
+        run: python scripts/mirror_llama_server.py pack llama-mirror/src llama-mirror/out
+
+      - name: Upload to R2
+        if: steps.plan.outputs.assets != ''
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          pip install awscli
+          python scripts/mirror_llama_server.py upload llama-mirror/out
+
+      - name: Check the mirror is complete
+        shell: bash
+        run: python scripts/mirror_llama_server.py check
