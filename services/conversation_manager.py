@@ -406,11 +406,13 @@ class ConversationManager:
     async def add_forced_assistant_command_calls(
         self,
         commands: list["CommandConfig"],
+        results: dict[str, str] | None = None,
     ):
         """Adds forced assistant command calls to the conversation history.
 
         Args:
             commands (list[CommandConfig]): The commands to add.
+            results: What a command reported instead of its usual result, by command name.
         """
 
         if not commands:
@@ -481,7 +483,7 @@ class ConversationManager:
         for tool_call in message.tool_calls:
             command = tool_id_to_command[tool_call.id]
             await self.update_tool_response(
-                tool_call.id, command.additional_context or "OK"
+                tool_call.id, (results or {}).get(command.name) or command.additional_context or "OK"
             )
 
     # ------------------------------------------------------------------

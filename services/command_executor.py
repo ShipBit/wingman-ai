@@ -21,8 +21,9 @@ printr = Printr()
 
 
 POWER_CUTS = frozenset({"v_power_set_off", "v_power_set_thrusters_off"})
-"""Game actions a sequence of several steps sends only to a ship that is on the ground: nobody watches each step,
-and a hovering ship without power falls."""
+"""Game actions that are not sent to a ship in the air: a hovering ship without power falls. A sequence of several
+steps sends them only to a ship on the ground, because nobody watches each step. A command of its own may also cut
+power in space, where a ship goes dark and drifts, but not above a planet."""
 INPUT_FALLBACK = frozenset({"NOT_ALLOWED", "DISCONNECTED", "UNKNOWN_ACTION", "UNAVAILABLE", "UNAUTHENTICATED"})
 """Results of a Star Citizen action after which the key or mouse input of the same step runs instead: the game could
 not be asked at all (game actions off, no connection, the passphrase refused, gone in a patch). Not after the game said no
@@ -51,6 +52,15 @@ def _command_has_effective_actions(command: CommandConfig) -> bool:
         ):
             return True
     return False
+
+
+def _needs_game_actions(command: CommandConfig) -> bool:
+    """True if a step is a Star Citizen action without a key or click to fall back on. Such a command only runs
+    with game actions allowed, see execute_action."""
+    return any(
+        action and action.sc_action is not None and action.keyboard is None and action.mouse is None
+        for action in command.actions or []
+    )
 
 
 def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
@@ -90,6 +100,18 @@ def _play_strokes(config: CommandKeyboardConfig) -> None:
 
 class ActionFailure(str):
     """A tool result that must never produce an executed history entry."""
+
+
+class KeyFallback(str):
+    """The tool result of a command that names a state but was done with its key, because the game could not be
+    asked. The key may only toggle, so the model is told not to claim the state. The history carries this text
+    instead of "OK"."""
+
+
+KEY_FALLBACK_NOTE = (
+    "Sent as a key press, not as the game's own action. The key may only toggle, so whether it is on or off now "
+    "is not known: say that it was switched, not which state it is in."
+)
 
 
 class ActionRejected(Exception):
@@ -146,9 +168,9 @@ class CommandExecutor:
     async def try_instant_activation(self, transcript: str) -> tuple[str, bool]:
         result = await self._execute_instant_activation_command(transcript)
         if result:
-            commands, instant_responses = result
+            commands, instant_responses, results = result
             if commands and self.on_add_forced_commands is not None:
-                await self.on_add_forced_commands(commands)
+                await self.on_add_forced_commands(commands, results)
             # execute_command already folds the skill_action instant_response (or the command's
             # static response) into its returned instant_response, so use that here. This lets a
             # @command_action's spoken result play on instant activation (no LLM roundtrip).
@@ -167,7 +189,7 @@ class CommandExecutor:
 
     async def _execute_instant_activation_command(
         self, transcript: str
-    ) -> tuple[list[CommandConfig], list[str]] | None:
+    ) -> tuple[list[CommandConfig], list[str], dict[str, str]] | None:
         if not self.config.commands:
             return None
         try:
@@ -204,13 +226,16 @@ class CommandExecutor:
             commands = commands_by_phrase[phrase]
             instant_responses = []
             completed = []
+            results = {}
             for command in commands:
                 instant_resp, _func_resp = await self.execute_command(command, True)
                 if not isinstance(_func_resp, ActionFailure):
                     completed.append(command)
+                if isinstance(_func_resp, KeyFallback):
+                    results[command.name] = _func_resp
                 instant_responses.append(instant_resp)
 
-            return completed, instant_responses
+            return completed, instant_responses, results
         except Exception as e:
             await printr.print_async(
                 f"Error during instant activation in Wingman '{self.wingman_name}': {str(e)}",
@@ -229,13 +254,14 @@ class CommandExecutor:
 
         try:
             skill_results: list[tuple[str, str]] = []
+            by_key = False
             if len(command.actions or []) == 0:
                 await printr.print_async(
                     f"No actions found for command: {command.name}",
                     color=LogType.WARNING,
                 )
             else:
-                skill_results = await self.execute_action(command)
+                skill_results, by_key = await self._play(command)
                 await printr.print_async(
                     f"Executed {'instant' if is_instant else 'AI'} command: {command.name}",
                     color=LogType.COMMAND,
@@ -260,6 +286,8 @@ class CommandExecutor:
                 if skill_func_responses
                 else (command.additional_context or "OK")
             )
+            if by_key:
+                function_response = KeyFallback(f"{function_response} {KEY_FALLBACK_NOTE}")
             return instant_response, function_response
         except ActionRejected as error:
             await printr.print_async(str(error), color=LogType.WARNING)
@@ -288,16 +316,21 @@ class CommandExecutor:
 
         A force-instant command is the user saying "only on that exact phrase"
         and must never be chosen by meaning; one without effective actions has
-        nothing to trigger. Shared with the System One path so the two can
-        never be offered different lists.
+        nothing to trigger, and one that needs Star Citizen's game actions
+        could only be refused while they are switched off. Shared with the
+        System One path so the two can never be offered different lists.
         """
         if not self.config.commands:
             return []
+        from services.sc_telemetry.service import ScTelemetryService
+
+        game_actions = ScTelemetryService().actions_possible
         return [
             command
             for command in self.config.commands
             if (not command.force_instant_activation)
             and _command_has_effective_actions(command)
+            and (game_actions or not _needs_game_actions(command))
         ]
 
     def get_tool_definition(self) -> dict | None:
@@ -336,10 +369,16 @@ class CommandExecutor:
                 # the system prompt's ACTIONS rules the default model fired a
                 # command on 0 of 27 such sentences instead of 3, gpt-4.1-mini
                 # on 9 instead of 13, and every real order still went through.
+                # The last sentence, measured 2026-12-21 on gpt-4.1-mini with the
+                # Star Citizen commands that name a state: "Power down the ship"
+                # ran Main Power Off alone in 8 of 8 turns instead of 3 of 8 (the
+                # others added Shields, Thrusters and Weapons Off), and "Shields
+                # up, weapons hot" still ran both in 16 of 16.
                 "description": (
                     "Presses the keys of one of the commands below. Only when the user "
                     "asks for this action now, never for a plan, a destination or "
-                    "something already done."
+                    "something already done. One command per request, unless the "
+                    "user names several things to do."
                 ),
                 "parameters": {
                     "type": "object",
@@ -358,8 +397,13 @@ class CommandExecutor:
     # ───────────────── Action dispatch ────────────────────────── #
 
     async def execute_action(self, command: CommandConfig) -> list[tuple[str, str]]:
+        return (await self._play(command))[0]
+
+    async def _play(self, command: CommandConfig) -> tuple[list[tuple[str, str]], bool]:
+        """Runs the steps. Returns what skill actions answered, and whether a step that sets a state in the game
+        was done with its key instead (KeyFallback)."""
         if not command or not command.actions:
-            return []
+            return [], False
 
         from services.action_origin import player_initiated
 
@@ -371,6 +415,7 @@ class CommandExecutor:
                 raise ActionRejected("Waiting for player confirmation.", "PROPOSED")
             raise ActionRejected("This command needs a deliberate player request.", "PLAYER_REQUIRED")
         collected: list[tuple[str, str]] = []
+        by_key = False
 
         def contains_numpad_key(hotkey: str) -> bool:
             if not hotkey:
@@ -382,9 +427,11 @@ class CommandExecutor:
             use_inputs = True
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
-                if len(command.actions) > 1 and action.sc_action.action_name in POWER_CUTS:
-                    ship = (ScTelemetryService().state() or {}).get("vehicle")
-                    if ship is not None and not ship["landed"]:
+                if action.sc_action.action_name in POWER_CUTS:
+                    state = ScTelemetryService().state() or {}
+                    ship = state.get("vehicle")
+                    over_planet = bool((state.get("derived") or {}).get("in_planet_frame"))
+                    if ship is not None and not ship["landed"] and (len(command.actions) > 1 or over_planet):
                         raise ActionRejected("The ship is not on the ground.", "NOT_LANDED")
                 result = await ScTelemetryService().trigger(action.sc_action.action_name, action.sc_action.hold_ms)
                 if result == "OK":
@@ -397,6 +444,8 @@ class CommandExecutor:
                         "using its fallback input instead.",
                         server_only=True,
                     )
+                    # An action that toggles says so in the command's name. One that sets a state does not.
+                    by_key = by_key or "toggle" not in action.sc_action.action_name
                 else:
                     raise ActionRejected(f"Star Citizen refused {action.sc_action.action_name}: {result}", result)
             if not use_inputs:
@@ -480,7 +529,7 @@ class CommandExecutor:
                         f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: mouse actions on Linux need root or uinput access.",
                         color=LogType.ERROR,
                     )
-                    return collected
+                    return collected, by_key
 
             if action.write:
                 keyboard.write(action.write)
@@ -501,4 +550,4 @@ class CommandExecutor:
                 )
                 collected.append((func_resp, instant_resp))
 
-        return collected
+        return collected, by_key

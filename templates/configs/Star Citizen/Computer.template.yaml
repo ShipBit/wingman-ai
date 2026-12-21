@@ -213,24 +213,44 @@ commands:
           action_name: v_ifcs_vector_decoupling_toggle
         keyboard:
           hotkey: c
-  - name: Toggle Landing System
-    description: The landing gear alone. Lower it or raise it. Nothing else happens, the ship is not landed and no autopilot is engaged.
+  - name: Landing Gear Down
+    description: 'Lower the landing gear, nothing else: the ship is not landed and no autopilot is engaged.'
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_toggle_landing_system
+          action_name: v_deploy_landing_system
         keyboard:
           hotkey: n
-  - name: Toggle VToL
+  - name: Landing Gear Up
+    description: Raise the landing gear, nothing else.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_retract_landing_system
+        keyboard:
+          hotkey: n
+  - name: VToL On
     description: Swivel the thrusters for vertical take-off and landing.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_vtol_toggle
+          action_name: v_vtol_on
+        keyboard:
+          hotkey: k
+  - name: VToL Off
+    description: Swivel the thrusters back to forward flight.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_vtol_off
         keyboard:
           hotkey: k
   - name: Cycle Configuration
@@ -262,13 +282,26 @@ commands:
     actions:
       - keyboard:
           hotkey: alt+n
-  - name: Toggle Quantum or Navigation or SCM or Master Mode
-    description: 'Switch the ship between its master modes: quantum travel, navigation and combat. For a speaker asking to change mode generally, not for a specific system like shields or weapons.'
+  - name: Switch to NAV Mode
+    description: Master mode for cruising and quantum travel.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_master_mode_set_nav
+        keyboard:
+          hotkey: b
+          hold: 2.0
+  - name: Switch to SCM Mode
+    description: Master mode for combat and manoeuvring.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_master_mode_set_scm
+        keyboard:
           hotkey: b
           hold: 2.0
   - name: Open Jump Gate
@@ -397,13 +430,25 @@ commands:
     actions:
       - keyboard:
           hotkey: s
-  - name: Toggle Weapon Gimbals
-    description: Switch the guns between gimballed aim, which follows the target, and fixed aim. About how the guns aim, not about powering them.
+  - name: Lock Weapon Gimbals
+    description: Fix the guns straight ahead. About how the guns aim, not about powering them.
     category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_weapon_gimbals_state_set_locked
+        keyboard:
+          hotkey: g
+  - name: Unlock Weapon Gimbals
+    description: Let the guns swivel to follow the target.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_gimbals_state_set_unlocked
+        keyboard:
           hotkey: g
   - name: Cycle Weapon Aim Mode
     description: Step through the aiming modes of the weapons.
@@ -483,55 +528,104 @@ commands:
     actions:
       - keyboard:
           hotkey: j
-  - name: Toggle Main Power On or Off
-    description: The ship's main power, everything at once. Not one of the individual systems.
-    additional_context: Vehicles power generators turned off. Vehicle is without power now.
+  - name: Main Power On
+    description: The ship's main power on. The engines stay off; Flight Ready starts everything.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle
+          action_name: v_power_set_on
         keyboard:
           hotkey: u
-  - name: Toggle Thrusters
-    description: Power to the thrusters, on or off. One of four separate power switches, and the one about moving.
+  - name: Main Power Off
+    description: The ship's main power off, everything at once. Not one of the individual systems.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_thrusters
+          action_name: v_power_set_off
+        keyboard:
+          hotkey: u
+  - name: Thrusters On
+    description: Power to the thrusters on. One of four separate power switches, the one about moving.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_thrusters_on
         keyboard:
           hotkey: i
-  - name: Toggle Shields
-    description: Power to the shields, on or off.
+  - name: Thrusters Off
+    description: Power to the thrusters off.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_shields
+          action_name: v_power_set_thrusters_off
+        keyboard:
+          hotkey: i
+  - name: Shields On
+    description: Power to the shields on.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_shields_on
         keyboard:
           hotkey: o
-  - name: Toggle Weapons
-    description: Power to the weapons, on or off. Arming the guns, not firing them and not changing how they aim.
+  - name: Shields Off
+    description: Power to the shields off.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_weapons
+          action_name: v_power_set_shields_off
+        keyboard:
+          hotkey: o
+  - name: Weapons On
+    description: Power to the weapons on. Arming the guns, not firing them and not changing how they aim.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_weapons_on
         keyboard:
           hotkey: p
-  - name: Toggle Headlights
-    description: The ship's exterior lights, on or off.
+  - name: Weapons Off
+    description: Power to the weapons off.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_weapons_off
+        keyboard:
+          hotkey: p
+  - name: Headlights On
+    description: The ship's exterior lights on.
     category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_lights
+          action_name: v_lights_on
+        keyboard:
+          hotkey: l
+  - name: Headlights Off
+    description: The ship's exterior lights off.
+    category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_lights_off
         keyboard:
           hotkey: l
   - name: Open Inner Thought Menu
@@ -737,3 +831,227 @@ commands:
     actions:
       - keyboard:
           hotkey: m
+  - name: G-Safe On
+    description: The G-force safety that keeps the pilot from blacking out.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_gsafe_on
+  - name: G-Safe Off
+    description: 'The G-force safety off: the ship may turn hard enough to black the pilot out.'
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_gsafe_off
+  - name: Gravity Compensation On
+    description: The flight computer holds the ship up against gravity.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_gravity_compensation_on
+  - name: Gravity Compensation Off
+    description: The flight computer no longer holds the ship up against gravity.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_gravity_compensation_off
+  - name: Proximity Assist On
+    description: Gentle handling near the ground and other ships.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_proximity_assist_on
+  - name: Proximity Assist Off
+    description: Normal handling near the ground and other ships.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_proximity_assist_off
+  - name: Speed Limiter On
+    description: Cap the ship's speed at the set limit.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_speed_limiter_on
+  - name: Speed Limiter Off
+    description: No cap on the ship's speed.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_ifcs_speed_limiter_off
+  - name: Open All Doors
+    description: Open every door of the ship, the canopy or ramp included.
+    category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_open_all_doors
+  - name: Lock Ports
+    description: Lock the ship's component ports, so nothing fitted to it can be changed.
+    category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_lock_all_ports
+  - name: Unlock Ports
+    description: Unlock the ship's component ports, so what is fitted to it can be changed.
+    category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_unlock_all_ports
+  - name: Precision Lines On
+    description: Show the precision lines of the gun sight.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_prec_line_on
+  - name: Precision Lines Off
+    description: Hide the precision lines of the gun sight.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_prec_line_off
+  - name: Show Lead Pips
+    description: Aim markers show where to shoot, ahead of the target.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_set_lead
+  - name: Show Lag Pips
+    description: Aim markers show where the shots land, to lay over the target.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_set_lag
+  - name: Fade Pips On
+    description: Let the aim markers fade when they are not needed.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_fade_on
+  - name: Fade Pips Off
+    description: Keep the aim markers fully visible.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_fade_off
+  - name: Single Pip per Weapon
+    description: One aim marker for each gun.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_combination_type_set_single
+  - name: Combined Pip per Weapon Group
+    description: One aim marker for each weapon group.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_pip_combination_type_set_combined_weapon_group
+  - name: Magnify Weapon Symbology On
+    description: Enlarge the weapon symbols on the HUD.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_ui_scale_on
+  - name: Magnify Weapon Symbology Off
+    description: Weapon symbols on the HUD back to normal size.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_ui_scale_off
+  - name: Staggered Fire On
+    description: The guns fire one after another.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_staggered_fire_on
+  - name: Staggered Fire Off
+    description: The guns fire together.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_staggered_fire_off
+  - name: Advanced HUD On
+    description: Show the advanced flight HUD.
+    category_id: 03a87693-6612-4e26-b12a-9a5e373e3908
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_flight_advanced_hud_on
+  - name: Advanced HUD Off
+    description: Hide the advanced flight HUD.
+    category_id: 03a87693-6612-4e26-b12a-9a5e373e3908
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_flight_advanced_hud_off
+  - name: Toggle Helmet
+    description: Put the helmet on or take it off, on foot. Never take it off where there is no air.
+    category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: toggleEquipHelmet
+  - name: Toggle Flashlight
+    description: The player's own helmet light, on foot. Not the ship's headlights.
+    category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: toggle_flashlight
+  - name: Open or Close mobiGlas
+    description: The wrist computer, on foot.
+    category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: mobiglas

@@ -179,6 +179,27 @@ def test_shipped_sequences_set_a_state_and_never_flip_one():
             assert not [name for name in names if "toggle" in name], command["name"]
 
 
+def test_shipped_commands_that_name_a_state_set_that_state():
+    """'Shields On' on a ship whose shields are up must leave them up. A toggle behind such a name switches
+    them off, and an eject must never be reachable by a spoken command at all."""
+    import yaml
+
+    from services.sc_telemetry.service import NEVER_SENT
+
+    template = path.join(path.dirname(__file__), "..", "..", "templates", "configs", "Star Citizen",
+                         "Computer.template.yaml")
+    with open(template, encoding="utf-8") as handle:
+        commands = yaml.safe_load(handle)["commands"]
+    stated = [c for c in commands
+              if c["name"].endswith((" On", " Off", " Up", " Down")) and not c["name"].startswith("Toggle")]
+    assert stated
+    for command in commands:
+        names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
+        assert not NEVER_SENT.intersection(names), command["name"]
+        if command in stated:
+            assert names and not [name for name in names if "toggle" in name], command["name"]
+
+
 def _sequence_with_power_off(landed: bool | None):
     """Runs gear down, then power off, against a game that says whether the ship is on the ground."""
     from services.sc_telemetry.service import ScTelemetryService
@@ -217,6 +238,110 @@ def test_a_sequence_does_not_cut_power_while_the_ship_is_in_the_air():
     assert sent[-1] == "v_power_set_off" and not isinstance(result, ActionFailure)
     # Without a ship readout nothing is known, and the sequence runs as it always did.
     assert _sequence_with_power_off(landed=None)[0][-1] == "v_power_set_off"
+
+
+def test_a_power_cut_of_its_own_is_refused_above_a_planet_but_not_in_space(monkeypatch):
+    """"Thrusters off" on a ship hovering over a planet drops it. In space the ship goes dark and drifts, which
+    players do on purpose."""
+    from services.sc_telemetry.service import ScTelemetryService
+
+    sent = []
+
+    async def trigger(self, name, hold_ms=None):
+        sent.append(name)
+        return "OK"
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    command = CommandConfig(name="Thrusters Off", actions=[{"sc_action": {"action_name": "v_power_set_thrusters_off"}}])
+
+    def run(over_planet: bool):
+        state = {"vehicle": {"landed": False}, "derived": {"in_planet_frame": over_planet}}
+        monkeypatch.setattr(ScTelemetryService, "state", lambda self: state)
+
+        async def go():
+            with player_action():
+                return await CommandExecutor(None, AsyncMock(), "Test", None).execute_command(command)
+
+        return asyncio.run(go())[1]
+
+    result = run(over_planet=True)
+    assert isinstance(result, ActionFailure) and "not on the ground" in result and sent == []
+    assert not isinstance(run(over_planet=False), ActionFailure) and sent == ["v_power_set_thrusters_off"]
+
+
+def _executor_with(monkeypatch, commands, game_answers: str, **kwargs):
+    """An executor whose keys go nowhere, against a game that answers every action with `game_answers`."""
+    import services.command_executor as executor_module
+    from services.sc_telemetry.service import ScTelemetryService
+
+    pressed = []
+
+    async def trigger(self, name, hold_ms=None):
+        return game_answers
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    monkeypatch.setattr(ScTelemetryService, "state", lambda self: None)
+    monkeypatch.setattr(executor_module, "keyboard", SimpleNamespace(
+        press=pressed.append, release=lambda code: None, direct_event=lambda *a: None))
+    monkeypatch.setattr(executor_module.time, "sleep", lambda _s: None)
+    executor = CommandExecutor(SimpleNamespace(commands=commands), AsyncMock(), "Test", None, **kwargs)
+    return executor, pressed
+
+
+def test_a_command_that_needs_game_actions_is_only_offered_while_they_are_allowed(monkeypatch):
+    """Without game actions it could only be refused, and the model would pick it over the key that works."""
+    from services.sc_telemetry.service import ScTelemetryService
+
+    commands = [
+        CommandConfig(name="Speed Limiter On", actions=[{"sc_action": {"action_name": "v_ifcs_speed_limiter_on"}}]),
+        CommandConfig(name="Shields On", actions=[
+            {"sc_action": {"action_name": "v_power_set_shields_on"}, "keyboard": {"hotkey": "o"}}]),
+        CommandConfig(name="Cycle Target", actions=[{"keyboard": {"hotkey": "t"}}]),
+    ]
+    executor, _ = _executor_with(monkeypatch, commands, "NOT_ALLOWED")
+
+    def offered(allowed: bool):
+        monkeypatch.setattr(ScTelemetryService, "actions_possible", property(lambda self: allowed))
+        return executor.get_tool_definition()["function"]["parameters"]["properties"]["command_name"]["enum"]
+
+    assert offered(False) == ["Shields On", "Cycle Target"]
+    assert offered(True) == ["Speed Limiter On", "Shields On", "Cycle Target"]
+
+
+def test_a_state_set_by_its_toggle_key_is_not_reported_as_that_state(monkeypatch):
+    """"Shields on" by key switches them off when they were on. The model is told that only a key was pressed,
+    in its tool result and in the history of a command that ran without it."""
+    from services.command_executor import KeyFallback
+
+    recorded = []
+
+    async def on_add_forced_commands(commands, results):
+        recorded.append(([c.name for c in commands], results))
+
+    shields = CommandConfig(name="Shields On", instant_activation=["Shields on"], actions=[
+        {"sc_action": {"action_name": "v_power_set_shields_on"}, "keyboard": {"hotkey": "o"}}])
+    decoupled = CommandConfig(name="Toggle Decoupled Mode", actions=[
+        {"sc_action": {"action_name": "v_ifcs_vector_decoupling_toggle"}, "keyboard": {"hotkey": "c"}}])
+
+    async def run(game_answers: str):
+        executor, pressed = _executor_with(
+            monkeypatch, [shields, decoupled], game_answers, on_add_forced_commands=on_add_forced_commands)
+        with player_action():
+            by_model = (await executor.execute_command(shields))[1]
+            toggle = (await executor.execute_command(decoupled))[1]
+            await executor.try_instant_activation("Shields on.")
+        return by_model, toggle, pressed
+
+    by_model, toggle, pressed = asyncio.run(run("NOT_ALLOWED"))
+    assert isinstance(by_model, KeyFallback) and "not known" in by_model and pressed == ["o", "c", "o"]
+    # A command that says it toggles claims no state: nothing to add.
+    assert toggle == "OK" and not isinstance(toggle, KeyFallback)
+    assert recorded == [(["Shields On"], {"Shields On": by_model})]
+
+    recorded.clear()
+    by_model, _, pressed = asyncio.run(run("OK"))
+    assert by_model == "OK" and not isinstance(by_model, KeyFallback) and pressed == []
+    assert recorded == [(["Shields On"], {})]
 
 
 def test_eject_and_self_destruct_are_never_sent_to_the_game(telemetry, game):

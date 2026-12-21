@@ -1893,6 +1893,14 @@ class SkillScTelemetry:
         """Player input only. Returns OK or the rejection reason. Never retry automatically."""
         return await self._service().trigger(action_name, hold_ms)
 
+    @staticmethod
+    def reason(status: str) -> str:
+        """Why `trigger` did not run an action, in words for a tool result. The status itself is a code and never
+        goes to the user."""
+        from services.action_speech import reason_for
+
+        return reason_for(status)
+
     def on_frame(self, callback: Callable, interval: float = 1.0) -> "Subscription":
         return Subscription(self._service().subscribe_state(callback, interval, raw=True))
 

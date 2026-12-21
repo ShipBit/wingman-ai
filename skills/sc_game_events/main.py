@@ -126,6 +126,14 @@ ANGLES = (
 )
 
 
+Emote = Literal[
+    "agree", "angry", "at_ease", "attention", "blah", "bored", "burp", "cheer", "chicken", "clap", "come", "cry",
+    "disagree", "failure", "flex", "flirt", "gasp", "gloat", "greet", "laugh", "launch", "point", "rude", "salute",
+    "sit", "smell", "threaten", "wave", "whistle",
+]
+"""The gestures the game plays when asked (session on LIVE 5.0, 2026-12-20). It accepts dance, sleep, taunt, wait
+and bow as well and does nothing."""
+
 RECENT_TELEMETRY = 8
 RECENT_EVENTS = 10
 """Lines in the status tool's latest events: short, every tool answer is paid for."""
@@ -147,6 +155,11 @@ class ScGameEvents(Skill):
         self, config: SkillConfig, settings: SettingsConfig, wingman: "WingmanContext"
     ) -> None:
         super().__init__(config=config, settings=settings, wingman=wingman)
+        if not wingman.sc_telemetry.released:
+            # A build without telemetry can never send a game action: the model and the tool switches do not get it.
+            self._decorated_tools.pop("star_citizen_emote", None)
+        self._last_said = ""
+        """What the user said last, for the emote: it is played only when they said the word."""
         self._subscription = None
         self._telemetry = None
         self._telemetry_offered: dict[str, float] = {}
@@ -269,6 +282,7 @@ class ScGameEvents(Skill):
         await super().unload()
 
     async def on_add_user_message(self, message: str) -> None:
+        self._last_said = message if isinstance(message, str) else ""
         self._unanswered = 0
         # Called before the user's message is added, so the note lands in
         # front of it. Kept out of the history as the Wingman's own lines:
@@ -593,6 +607,27 @@ class ScGameEvents(Skill):
                     missions += f"\nCurrent objective: {objective}."
             return missions
         return self._overview(state)
+
+    @tool(
+        description=(
+            'Makes the pilot\'s character do a gesture on foot. ONLY when the pilot says the word "emote" and '
+            'names the gesture, as in "emote wave" or "Emote lachen". Never for a feeling, a joke or anything '
+            "said without that word."
+        )
+    )
+    async def star_citizen_emote(self, emote: Emote) -> str:
+        """Args:
+        emote: The gesture the pilot named.
+        """
+        # The description asks for the word, and a model still played "laugh" for "I laughed so hard" (measured
+        # 2026-12-21, one of four models). "emot" also covers "emotes" and what a transcript makes of the word.
+        if "emot" not in self._last_said.lower():
+            return 'Not played: the pilot did not say "emote". Answer what they said instead.'
+        source = self.wingman.sc_telemetry
+        status = await source.trigger("emote_" + emote.replace("_", ""))
+        if status == "OK":
+            return f"The pilot's character does it: {emote.replace('_', ' ')}."
+        return f"It did not run: {source.reason(status)}."
 
     def _telemetry_answer(self, topic: str) -> str:
         source = self.wingman.sc_telemetry
