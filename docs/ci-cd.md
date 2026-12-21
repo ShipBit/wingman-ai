@@ -11,6 +11,7 @@ Wingman AI uses a two-stage build pipeline: **Core** is built first (Python via 
 | `release-windows.yml` | Called by dev-build.yml and by the Client's release run (never by a tag) | Windows build + signing (Azure Artifact Signing) |
 | `release-macos.yml` | Called by dev-build | macOS build |
 | `release-linux.yml` | Called by dev-build | Linux build |
+| `mirror-llama-server.yml` | Manual, once per llama.cpp version | Signed Windows llama-server on R2 |
 
 ### Build Steps
 
@@ -63,6 +64,7 @@ Core version lives in `services/system_manager.py` → `LOCAL_VERSION`. Change i
 - **Windows**: Azure Artifact Signing, signed during Core build (`.github/actions/code-sign`). `WingmanAiInput.exe` is signed too: Windows gives it the UIAccess right only with a valid signature and only when it is installed under Program Files, next to `WingmanAiCore.exe`.
 - **Every unsigned binary**: the build signs every `.exe`, `.dll` and `.pyd` that has no signature, the third-party ones in `_internal/` too (about 270 files). Smart App Control in Windows 11 blocks an unsigned binary that Microsoft's cloud does not know, and a user cannot allow it. Files that their vendor signed, such as Python and the VC runtime, keep that signature.
 - **macOS/Linux**: Code signing happens in the Client pipeline, not here
+- **llama-server**: Core downloads llama-server for local AI on first use. On Windows it comes from `release.wingman-ai.com/llama-server/<version>/`, signed by us, because llama.cpp does not sign its Windows builds and Smart App Control would block them. After changing `LLAMA_SERVER_VERSION` in `services/llama_server_assets.py`, run **Mirror llama-server** once: it downloads the four Windows zips (cpu, vulkan, cuda, CUDA runtime), signs every unsigned `.exe` and `.dll`, adds llama.cpp's license and uploads them. Copies already on R2 are skipped (`force` replaces them). The Windows build fails while a copy is missing. macOS and Linux download the upstream release.
 
 ### Azure Artifact Signing
 
