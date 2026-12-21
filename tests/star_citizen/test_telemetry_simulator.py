@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from api.enums import ScTelemetryState
+
 from services.sc_telemetry.simulator_control import SimulatedReader, Simulator, SimulatorController, scenarios
 from tests.support import REPO_ROOT
 
@@ -143,6 +145,8 @@ def test_the_service_reads_the_simulator_in_place_of_the_game_and_goes_back(tele
         await telemetry.simulate(controller)
         await until(lambda: telemetry.frame() is not None and telemetry.frames > 3)
         assert telemetry.status().vehicle and "Gladius" in telemetry.status().vehicle
+        # Off in the settings stays off for the player, whatever the simulator plays.
+        assert telemetry.status().state == ScTelemetryState.OFF
         await telemetry.simulate(None)  # telemetry is off in the settings: nothing reads after the simulator
         assert not telemetry.running and telemetry.frame() is None
 

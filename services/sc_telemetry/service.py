@@ -559,7 +559,8 @@ class ScTelemetryService:
         return ScTelemetryStatus(
             state=state,
             released=released(SC_TELEMETRY),
-            vehicle=vehicle if state == ScTelemetryState.LIVE else None,
+            # The simulator's vehicle too while it plays with the telemetry off.
+            vehicle=vehicle if state in (ScTelemetryState.LIVE, ScTelemetryState.OFF) else None,
             detail=self._unavailable or self._detail or (
                 f"{self.schema['sdk_release']} ({self.schema['source']})" if self.answering else None
             ),
@@ -569,7 +570,8 @@ class ScTelemetryService:
     def _current_state(self) -> ScTelemetryState:
         if self._unavailable:
             return ScTelemetryState.UNAVAILABLE
-        if not self.running:
+        # Off in the settings is off, also while the simulator plays: the player has not switched it on.
+        if not self.running or not self._enabled:
             return ScTelemetryState.OFF
         from services.sc_telemetry import reader
 
