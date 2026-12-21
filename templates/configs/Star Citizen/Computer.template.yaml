@@ -213,24 +213,44 @@ commands:
           action_name: v_ifcs_vector_decoupling_toggle
         keyboard:
           hotkey: c
-  - name: Toggle Landing System
-    description: The landing gear alone. Lower it or raise it. Nothing else happens, the ship is not landed and no autopilot is engaged. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Landing Gear Down
+    description: 'Lower the landing gear, nothing else: the ship is not landed and no autopilot is engaged.'
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_toggle_landing_system
+          action_name: v_deploy_landing_system
         keyboard:
           hotkey: n
-  - name: Toggle VToL
-    description: Swivel the thrusters for vertical take-off and landing. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Landing Gear Up
+    description: Raise the landing gear, nothing else.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_vtol_toggle
+          action_name: v_retract_landing_system
+        keyboard:
+          hotkey: n
+  - name: VToL On
+    description: Swivel the thrusters for vertical take-off and landing.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_vtol_on
+        keyboard:
+          hotkey: k
+  - name: VToL Off
+    description: Swivel the thrusters back to forward flight.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_vtol_off
         keyboard:
           hotkey: k
   - name: Cycle Configuration
@@ -262,13 +282,26 @@ commands:
     actions:
       - keyboard:
           hotkey: alt+n
-  - name: Toggle Quantum or Navigation or SCM or Master Mode
-    description: 'Switch the ship between its master modes: quantum travel, navigation and combat. For a speaker asking to change mode generally, not for a specific system like shields or weapons.'
+  - name: Switch to NAV Mode
+    description: Master mode for cruising and quantum travel.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_master_mode_set_nav
+        keyboard:
+          hotkey: b
+          hold: 2.0
+  - name: Switch to SCM Mode
+    description: Master mode for combat and manoeuvring.
+    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_master_mode_set_scm
+        keyboard:
           hotkey: b
           hold: 2.0
   - name: Open Jump Gate
@@ -397,13 +430,25 @@ commands:
     actions:
       - keyboard:
           hotkey: s
-  - name: Toggle Weapon Gimbals
-    description: Switch the guns between gimballed aim, which follows the target, and fixed aim. About how the guns aim, not about powering them.
+  - name: Lock Weapon Gimbals
+    description: Fix the guns straight ahead. About how the guns aim, not about powering them.
     category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_weapon_gimbals_state_set_locked
+        keyboard:
+          hotkey: g
+  - name: Unlock Weapon Gimbals
+    description: Let the guns swivel to follow the target.
+    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_weapon_gimbals_state_set_unlocked
+        keyboard:
           hotkey: g
   - name: Cycle Weapon Aim Mode
     description: Step through the aiming modes of the weapons.
@@ -483,55 +528,104 @@ commands:
     actions:
       - keyboard:
           hotkey: j
-  - name: Toggle Main Power On or Off
-    description: The ship's main power, everything at once. Not one of the individual systems.
-    additional_context: Vehicles power generators turned off. Vehicle is without power now.
+  - name: Main Power On
+    description: The ship's main power on. The engines stay off; Flight Ready starts everything.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle
+          action_name: v_power_set_on
         keyboard:
           hotkey: u
-  - name: Toggle Thrusters
-    description: Power to the thrusters, on or off. One of four separate power switches, and the one about moving. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Main Power Off
+    description: The ship's main power off, everything at once. Not one of the individual systems.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_thrusters
+          action_name: v_power_set_off
+        keyboard:
+          hotkey: u
+  - name: Thrusters On
+    description: Power to the thrusters on. One of four separate power switches, the one about moving.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_thrusters_on
         keyboard:
           hotkey: i
-  - name: Toggle Shields
-    description: Power to the shields, on or off. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Thrusters Off
+    description: Power to the thrusters off.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_shields
+          action_name: v_power_set_thrusters_off
+        keyboard:
+          hotkey: i
+  - name: Shields On
+    description: Power to the shields on.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_shields_on
         keyboard:
           hotkey: o
-  - name: Toggle Weapons
-    description: Power to the weapons, on or off. Arming the guns, not firing them and not changing how they aim. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Shields Off
+    description: Power to the shields off.
     category_id: 58262631-2984-4bf0-99ee-f409a753df44
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_power_toggle_weapons
+          action_name: v_power_set_shields_off
+        keyboard:
+          hotkey: o
+  - name: Weapons On
+    description: Power to the weapons on. Arming the guns, not firing them and not changing how they aim.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_weapons_on
         keyboard:
           hotkey: p
-  - name: Toggle Headlights
-    description: The ship's exterior lights, on or off. Use this only when the player does not say which way; otherwise use the command that names the state.
+  - name: Weapons Off
+    description: Power to the weapons off.
+    category_id: 58262631-2984-4bf0-99ee-f409a753df44
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_power_set_weapons_off
+        keyboard:
+          hotkey: p
+  - name: Headlights On
+    description: The ship's exterior lights on.
     category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
-          action_name: v_lights
+          action_name: v_lights_on
+        keyboard:
+          hotkey: l
+  - name: Headlights Off
+    description: The ship's exterior lights off.
+    category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
+    is_system_command: false
+    force_instant_activation: false
+    actions:
+      - sc_action:
+          action_name: v_lights_off
         keyboard:
           hotkey: l
   - name: Open Inner Thought Menu
@@ -737,40 +831,8 @@ commands:
     actions:
       - keyboard:
           hotkey: m
-  - name: Landing Gear Down
-    description: Lower the landing gear. Does nothing if it is already down.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_deploy_landing_system
-  - name: Landing Gear Up
-    description: Raise the landing gear. Does nothing if it is already up.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_retract_landing_system
-  - name: VToL On
-    description: Swivel the thrusters to vertical take-off and landing. Does nothing if they already are.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_vtol_on
-  - name: VToL Off
-    description: Swivel the thrusters back to forward flight. Does nothing if they already are.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_vtol_off
   - name: G-Safe On
-    description: Switch on the G-force safety that keeps the pilot from blacking out.
+    description: The G-force safety that keeps the pilot from blacking out.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -778,7 +840,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_gsafe_on
   - name: G-Safe Off
-    description: Switch off the G-force safety, so the ship may turn hard enough to black the pilot out.
+    description: 'The G-force safety off: the ship may turn hard enough to black the pilot out.'
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -786,7 +848,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_gsafe_off
   - name: Gravity Compensation On
-    description: Let the flight computer hold the ship up against gravity.
+    description: The flight computer holds the ship up against gravity.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -794,7 +856,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_gravity_compensation_on
   - name: Gravity Compensation Off
-    description: Stop the flight computer from holding the ship up against gravity.
+    description: The flight computer no longer holds the ship up against gravity.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -802,7 +864,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_gravity_compensation_off
   - name: Proximity Assist On
-    description: Switch on proximity assist, the gentle handling near the ground and other ships.
+    description: Gentle handling near the ground and other ships.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -810,7 +872,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_proximity_assist_on
   - name: Proximity Assist Off
-    description: Switch off proximity assist.
+    description: Normal handling near the ground and other ships.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -818,7 +880,7 @@ commands:
       - sc_action:
           action_name: v_ifcs_proximity_assist_off
   - name: Speed Limiter On
-    description: Switch on the speed limiter.
+    description: Cap the ship's speed at the set limit.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
@@ -826,117 +888,13 @@ commands:
       - sc_action:
           action_name: v_ifcs_speed_limiter_on
   - name: Speed Limiter Off
-    description: Switch off the speed limiter.
+    description: No cap on the ship's speed.
     category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
           action_name: v_ifcs_speed_limiter_off
-  - name: Switch to NAV Mode
-    description: Put the ship in navigation mode, for cruising and quantum travel. Shields and weapons go down in this mode.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_master_mode_set_nav
-  - name: Switch to SCM Mode
-    description: Put the ship in SCM mode, for combat and manoeuvring. Shields and weapons come back.
-    category_id: 59907f6d-16e2-4bc5-8cb0-676ff78f94b0
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_master_mode_set_scm
-  - name: Main Power On
-    description: Switch the ship's main power on. Does nothing if it is already on. The engines stay off; use Flight Ready to start everything.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_on
-  - name: Thrusters On
-    description: Power to the thrusters on. Does nothing if they are already on.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_thrusters_on
-  - name: Thrusters Off
-    description: Power to the thrusters off. Only for a ship that is on the ground.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_thrusters_off
-  - name: Shields On
-    description: Power to the shields on. Does nothing if they are already on.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_shields_on
-  - name: Shields Off
-    description: Power to the shields off.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_shields_off
-  - name: Weapons On
-    description: Power to the weapons on. Arming the guns, not firing them.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_weapons_on
-  - name: Weapons Off
-    description: Power to the weapons off.
-    category_id: 58262631-2984-4bf0-99ee-f409a753df44
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_power_set_weapons_off
-  - name: Headlights On
-    description: The ship's exterior lights on. Does nothing if they are already on.
-    category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_lights_on
-  - name: Headlights Off
-    description: The ship's exterior lights off.
-    category_id: 7b4d2e70-c42d-4b43-8266-b82b39e6c9b9
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_lights_off
-  - name: Light Amplification On
-    description: Night vision in the cockpit on. Not the headlights.
-    category_id: 8483a2f5-5273-435f-82ee-561c5a485317
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_light_amplification_on
-  - name: Light Amplification Off
-    description: Night vision in the cockpit off.
-    category_id: 8483a2f5-5273-435f-82ee-561c5a485317
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_light_amplification_off
   - name: Open All Doors
     description: Open every door of the ship, the canopy or ramp included.
     category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
@@ -946,7 +904,7 @@ commands:
       - sc_action:
           action_name: v_open_all_doors
   - name: Lock Ports
-    description: Lock the ship's ports, so nobody can change what is fitted to it.
+    description: Lock the ship's component ports, so nothing fitted to it can be changed.
     category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
     is_system_command: false
     force_instant_activation: false
@@ -954,29 +912,13 @@ commands:
       - sc_action:
           action_name: v_lock_all_ports
   - name: Unlock Ports
-    description: Unlock the ship's ports, so its fitted components can be changed.
+    description: Unlock the ship's component ports, so what is fitted to it can be changed.
     category_id: 01120b29-2487-422e-82ff-6327eacbd7fe
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
           action_name: v_unlock_all_ports
-  - name: Lock Weapon Gimbals
-    description: Fix the guns straight ahead.
-    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_weapon_gimbals_state_set_locked
-  - name: Unlock Weapon Gimbals
-    description: Let the guns swivel to follow the aim.
-    category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: v_weapon_gimbals_state_set_unlocked
   - name: Precision Lines On
     description: Show the precision lines of the gun sight.
     category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
@@ -1002,7 +944,7 @@ commands:
       - sc_action:
           action_name: v_weapon_pip_set_lead
   - name: Show Lag Pips
-    description: Aim markers show where the shots land, to be laid over the target.
+    description: Aim markers show where the shots land, to lay over the target.
     category_id: a0479a7c-e43f-427c-b626-a1a6ca1a7aef
     is_system_command: false
     force_instant_activation: false
@@ -1074,7 +1016,7 @@ commands:
       - sc_action:
           action_name: v_weapon_staggered_fire_off
   - name: Advanced HUD On
-    description: Show the advanced flight HUD of the current mode, SCM or NAV.
+    description: Show the advanced flight HUD.
     category_id: 03a87693-6612-4e26-b12a-9a5e373e3908
     is_system_command: false
     force_instant_activation: false
@@ -1082,7 +1024,7 @@ commands:
       - sc_action:
           action_name: v_flight_advanced_hud_on
   - name: Advanced HUD Off
-    description: Hide the advanced flight HUD of the current mode, SCM or NAV.
+    description: Hide the advanced flight HUD.
     category_id: 03a87693-6612-4e26-b12a-9a5e373e3908
     is_system_command: false
     force_instant_activation: false
@@ -1098,7 +1040,7 @@ commands:
       - sc_action:
           action_name: toggleEquipHelmet
   - name: Toggle Flashlight
-    description: The player's own helmet light, on or off. Not the ship's headlights.
+    description: The player's own helmet light, on foot. Not the ship's headlights.
     category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6
     is_system_command: false
     force_instant_activation: false
@@ -1106,242 +1048,10 @@ commands:
       - sc_action:
           action_name: toggle_flashlight
   - name: Open or Close mobiGlas
-    description: The wrist computer, opened or closed, on foot.
+    description: The wrist computer, on foot.
     category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6
     is_system_command: false
     force_instant_activation: false
     actions:
       - sc_action:
           action_name: mobiglas
-  - name: Emote Agree
-    description: 'The player''s character does an emote on foot: a thumbs up.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_agree
-  - name: Emote Angry
-    description: 'The player''s character does an emote on foot: an angry gesture.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_angry
-  - name: Emote At Ease
-    description: 'The player''s character does an emote on foot: stand at ease.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_atease
-  - name: Emote Attention
-    description: 'The player''s character does an emote on foot: stand to attention.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_attention
-  - name: Emote Blah
-    description: 'The player''s character does an emote on foot: a ''blah blah'' hand.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_blah
-  - name: Emote Bored
-    description: 'The player''s character does an emote on foot: arms crossed, bored.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_bored
-  - name: Emote Burp
-    description: 'The player''s character does an emote on foot: a burp.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_burp
-  - name: Emote Cheer
-    description: 'The player''s character does an emote on foot: a cheer.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_cheer
-  - name: Emote Chicken
-    description: 'The player''s character does an emote on foot: the chicken taunt.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_chicken
-  - name: Emote Clap
-    description: 'The player''s character does an emote on foot: clapping.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_clap
-  - name: Emote Come
-    description: 'The player''s character does an emote on foot: wave someone over.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_come
-  - name: Emote Cry
-    description: 'The player''s character does an emote on foot: crying.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_cry
-  - name: Emote Disagree
-    description: 'The player''s character does an emote on foot: a thumbs down.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_disagree
-  - name: Emote Failure
-    description: 'The player''s character does an emote on foot: a gesture of failure.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_failure
-  - name: Emote Flex
-    description: 'The player''s character does an emote on foot: flexing.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_flex
-  - name: Emote Flirt
-    description: 'The player''s character does an emote on foot: blow a kiss.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_flirt
-  - name: Emote Gasp
-    description: 'The player''s character does an emote on foot: a shocked gasp.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_gasp
-  - name: Emote Gloat
-    description: 'The player''s character does an emote on foot: gloating.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_gloat
-  - name: Emote Greet
-    description: 'The player''s character does an emote on foot: a greeting.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_greet
-  - name: Emote Laugh
-    description: 'The player''s character does an emote on foot: point and laugh.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_laugh
-  - name: Emote Launch
-    description: 'The player''s character does an emote on foot: the launch signal.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_launch
-  - name: Emote Point
-    description: 'The player''s character does an emote on foot: pointing.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_point
-  - name: Emote Rude
-    description: 'The player''s character does an emote on foot: a rude gesture.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_rude
-  - name: Emote Salute
-    description: 'The player''s character does an emote on foot: a military salute.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_salute
-  - name: Emote Sit
-    description: 'The player''s character does an emote on foot: sit down.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_sit
-  - name: Emote Smell
-    description: 'The player''s character does an emote on foot: smell something bad.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_smell
-  - name: Emote Threaten
-    description: 'The player''s character does an emote on foot: a threatening gesture.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_threaten
-  - name: Emote Wave
-    description: 'The player''s character does an emote on foot: a wave.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_wave
-  - name: Emote Whistle
-    description: 'The player''s character does an emote on foot: a whistle.'
-    category_id: 7bb8abde-743b-4928-aa44-1b5381e7ef65
-    is_system_command: false
-    force_instant_activation: false
-    actions:
-      - sc_action:
-          action_name: emote_whistle

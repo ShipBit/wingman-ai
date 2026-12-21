@@ -130,7 +130,7 @@ def test_template_commands_get_the_shipped_description():
     migrated = _migration().migrate_wingman(_wingman_323())
     described = [c for c in migrated["commands"] if c.get("description")]
     assert len(described) == len(migrated["commands"])
-    landing = next(c for c in migrated["commands"] if c["name"] == "Toggle Landing System")
+    landing = next(c for c in migrated["commands"] if c["name"] == "Landing Gear Down")
     assert "gear" in landing["description"].lower()
 
 

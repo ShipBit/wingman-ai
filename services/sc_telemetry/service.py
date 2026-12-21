@@ -160,6 +160,12 @@ class ScTelemetryService:
     def running(self) -> bool:
         return self._reader is not None
 
+    @property
+    def actions_possible(self) -> bool:
+        """Game actions can be sent at all: telemetry is on and the player allowed them. Without this a command
+        that has no key to fall back on can only be refused, so it is not offered to the model."""
+        return self.actions_allowed and self.running
+
     async def apply_settings(self, enabled: bool, game_path: str, *, port: int | None = None, passphrase: str = "", update_data: bool = False, actions: bool = False) -> None:
         """Reconnect only when the game endpoint or credentials change. `actions`: whether the player allowed game
         actions through the telemetry API (settings.sc_telemetry.actions, consent on record)."""

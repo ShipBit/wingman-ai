@@ -73,7 +73,7 @@ from services.action_confirmation import Confirmation
 from services import action_speech
 from services.action_origin import player_action
 from services.sc_telemetry.service import ScTelemetryService
-from services.command_executor import ActionFailure, CommandExecutor
+from services.command_executor import ActionFailure, CommandExecutor, KeyFallback
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
 from services.skill_registry import SkillRegistry
@@ -1307,7 +1307,8 @@ class Wingman:
             command, is_instant=True
         )
         if not isinstance(_function_response, ActionFailure):
-            await self.conversation.add_forced_assistant_command_calls([command])
+            result = {command.name: _function_response} if isinstance(_function_response, KeyFallback) else None
+            await self.conversation.add_forced_assistant_command_calls([command], result)
         return True, instant_response or None
 
     async def execute_command_by_function_call(
