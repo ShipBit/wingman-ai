@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Optional
 
-from api.enums import LogType
+from api.enums import DecisionModelProvider, LogType
 from api.interface import CommandConfig, SettingsConfig, WingmanConfig
 from providers.decision_model import DecisionModelClient, DecisionResult
 from services.decision_questions import (
@@ -151,12 +151,12 @@ class DecisionGate:
             return True
         if reason != self._warned_reason:
             self._warned_reason = reason
-            printr.print(
-                f"The decision model is on, but {reason} - decisions stay "
-                "with the main model.",
-                color=LogType.WARNING,
-                server_only=True,
-            )
+            message = f"The decision model is on, but {reason} - decisions stay with the main model."
+            printr.print(message, color=LogType.WARNING, server_only=True)
+            if self.settings.decision_model.provider != DecisionModelProvider.WINGMAN_PRO:
+                # A provider the user picked themselves. The subscription is the default, and signing in is asked for
+                # elsewhere.
+                printr.toast_error(message)
         return False
 
     def _switched_on(self, place: str) -> bool:

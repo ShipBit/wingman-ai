@@ -36,6 +36,7 @@ import requests
 
 from api.enums import DecisionModelProvider, LogType
 from services.printr import Printr
+from services.provider_errors import Outage
 
 printr = Printr()
 
@@ -388,6 +389,8 @@ class DecisionModelClient:
         self.timeout = timeout
         self._session = requests.Session()
         self._secret_keeper = None
+        self._outage = Outage()
+        self._outage_of: Optional[Route] = None
 
     def _secret(self, name: str) -> str:
         """A secret, read fresh: one added while Core runs counts at once."""
@@ -422,6 +425,25 @@ class DecisionModelClient:
     def is_ready(self) -> bool:
         return self.route()[0] is not None
 
+    def _failed(self, state: Any, questions: dict[str, dict], route: Route, result: DecisionResult,
+                status: Optional[int] = None) -> DecisionResult:
+        """Into the log, and to the user when the provider they picked is really out."""
+        if route != self._outage_of:
+            self._outage, self._outage_of = Outage(), route
+        own = self.settings.decision_model.provider != DecisionModelProvider.WINGMAN_PRO
+        if own:
+            name = "OpenRouter" if route.url == OPENROUTER_URL else "Your decision model server"
+            reason = f"answered with an error ({status})" if status else "did not answer"
+            self._outage.failed(
+                f"{name} {reason}, so your main model decides alone. Please check the decision model in the settings.",
+                # The key, the credit or the model: nothing that passes by itself.
+                needs_the_user=status in (401, 402, 403, 404),
+            )
+        elif status is None or status >= 500:
+            # The plan's limits and the sign-in are reported by the main model.
+            self._outage.failed("The decision model of your subscription does not answer, so your main model decides alone.")
+        return _log_failure(state, questions, result)
+
     def decide(self, state: Any, questions: dict[str, dict]) -> DecisionResult:
         """Answer every question in ``questions`` against ``state``.
 
@@ -453,18 +475,21 @@ class DecisionModelClient:
             # finding the same dead one.
             self._session.close()
             self._session = requests.Session()
-            return _log_failure(state, questions, DecisionResult(
+            return self._failed(state, questions, route, DecisionResult(
                 seconds=time.perf_counter() - started, error=str(e)))
 
         seconds = time.perf_counter() - started
         if not response.ok:
-            return _log_failure(state, questions, DecisionResult(
-                seconds=seconds, error=f"HTTP {response.status_code}: {response.text[:300]}"))
+            return self._failed(state, questions, route, DecisionResult(
+                seconds=seconds, error=f"HTTP {response.status_code}: {response.text[:300]}"),
+                status=response.status_code)
         try:
             body = response.json()
         except json.JSONDecodeError as e:
-            return _log_failure(state, questions, DecisionResult(
+            return self._failed(state, questions, route, DecisionResult(
                 seconds=seconds, error=f"bad JSON: {e}"))
+
+        self._outage.worked()
 
         usage = body.get("usage") or {}
         gateway = ((body.get("provider_metadata") or {}).get("gateway")) or {}

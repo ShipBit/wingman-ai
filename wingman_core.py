@@ -25,6 +25,8 @@ from api.commands import (
     VoiceActivationMutedCommand,
 )
 from api.enums import (
+    ConversationProvider,
+    DecisionModelProvider,
     CommandTag,
     CoreState,
     LocalAiMode,
@@ -115,6 +117,7 @@ from services.backstory import parse_enhanced_backstory
 from services.model_downloader import ModelDownloader
 from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
 from services.lan_address import lan_addresses
+from services.provider_errors import report_failed_lookup
 from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen.game_folder import inspect_game_folder
@@ -3729,34 +3732,25 @@ class WingmanCore(WebSocketUser):
 
     # GET /models/openrouter
     async def get_openrouter_models(self):
-        try:
-            response = requests.get(
-                url="https://openrouter.ai/api/v1/models", timeout=10
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"OpenRouter: \n{str(e)}")
-            return []
+        # OpenRouter shows its list without a key.
+        return await self._list_provider_models(
+            "OpenRouter",
+            "https://openrouter.ai/api/v1/models",
+            in_use=bool(self._configs_with(ConversationProvider.OPENROUTER)),
+        )
 
     # GET /models/openrouter/decisions
     async def get_openrouter_decision_models(self):
         """The decision models OpenRouter lists. They answer only its System
         One route, not chat completions, so the main model's list must not
         offer them and this one offers nothing else."""
-        try:
-            response = await asyncio.to_thread(
-                requests.get,
-                url="https://openrouter.ai/api/v1/models",
-                params={"output_modalities": "decisions"},
-                timeout=10,
-            )
-            response.raise_for_status()
-            return response.json().get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"OpenRouter: \n{str(e)}")
-            return []
+        decision = self.settings_service.settings.decision_model
+        return await self._list_provider_models(
+            "OpenRouter",
+            "https://openrouter.ai/api/v1/models",
+            params={"output_modalities": "decisions"},
+            in_use=decision.enabled and decision.provider == DecisionModelProvider.OPENROUTER,
+        )
 
     # GET /models/decision-model-server
     async def get_decision_model_server_models(self) -> list[str]:
@@ -3791,119 +3785,106 @@ class WingmanCore(WebSocketUser):
         if not model_id:
             return None
         try:
-            response = requests.get(
+            response = await asyncio.to_thread(
+                requests.get,
                 url=f"https://openrouter.ai/api/v1/models/{model_id}/endpoints",
                 timeout=10,
             )
             if response.status_code == 404:
-                self.printr.toast_error(
-                    f"OpenRouter does not offer the model {model_id} (anymore). Please select another one."
-                )
+                # Every config names an OpenRouter model, used or not. A retired one is only news to somebody
+                # whose Wingman answers with it: that one has to pick another.
+                if self._uses_openrouter_model(model_id):
+                    self.printr.toast_error(
+                        f"OpenRouter does not offer the model {model_id} (anymore). Please select another one."
+                    )
+                else:
+                    self.printr.print(
+                        f"OpenRouter does not offer the model {model_id} (anymore). No Wingman uses it.",
+                        color=LogType.WARNING,
+                        server_only=True,
+                    )
                 return None
             response.raise_for_status()
             content = response.json()
             result = OpenRouterEndpointResult(**content.get("data", {}))
             return result
         except Exception as e:
-            self.printr.toast_error(f"OpenRouter: \n{str(e)}")
+            report_failed_lookup("OpenRouter", e, in_use=self._uses_openrouter_model(model_id))
             return None
+
+    def _uses_openrouter_model(self, model_id: str) -> bool:
+        return any(
+            config.openrouter.conversation_model == model_id for config in self._configs_with(ConversationProvider.OPENROUTER)
+        )
+
+    def _configs_with(self, provider: ConversationProvider) -> list:
+        """The configs of the Wingmen that answer with this provider."""
+        wingmen = self.tower.wingmen if self.tower else []
+        return [w.config for w in wingmen if w.config.features.conversation_provider == provider]
+
+    async def _list_provider_models(
+        self, provider: str, url: str, secret: Optional[str] = None, params: Optional[dict] = None, in_use: bool = False
+    ) -> list[dict]:
+        """The models a provider lists, for a picker. Empty when they cannot be loaded; who hears about it is decided
+        in services/provider_errors.py."""
+        headers = {}
+        if secret:
+            key = await self.secret_keeper.retrieve(key=secret, requester=provider)
+            if not key:
+                return []  # The client asks for the key.
+            headers["Authorization"] = f"Bearer {key}"
+        try:
+            response = await asyncio.to_thread(requests.get, url=url, params=params, headers=headers, timeout=10)
+            response.raise_for_status()
+            return response.json().get("data", [])
+        except Exception as e:
+            report_failed_lookup(provider, e, in_use=in_use)
+            return []
 
     # GET /models/groq
     async def get_groq_models(self):
-        groq_api_key = await self.secret_keeper.retrieve(key="groq", requester="Groq")
-        try:
-            response = requests.get(
-                url="https://api.groq.com/openai/v1/models",
-                timeout=10,
-                headers={
-                    "Authorization": f"Bearer {groq_api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"Groq: \n{str(e)}")
-            return []
+        return await self._list_provider_models(
+            "Groq",
+            "https://api.groq.com/openai/v1/models",
+            "groq",
+            in_use=bool(self._configs_with(ConversationProvider.GROQ)),
+        )
 
+    # GET /models/cerebras
     async def get_cerebras_models(self):
-        cerebras_api_key = await self.secret_keeper.retrieve(
-            key="cerebras", requester="Cerebras"
+        return await self._list_provider_models(
+            "Cerebras",
+            "https://api.cerebras.ai/v1/models",
+            "cerebras",
+            in_use=bool(self._configs_with(ConversationProvider.CEREBRAS)),
         )
-        try:
-            response = requests.get(
-                url="https://api.cerebras.ai/v1/models",
-                timeout=10,
-                headers={
-                    "Authorization": f"Bearer {cerebras_api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"Cerebras: \n{str(e)}")
-            return []
 
+    # GET /models/xai
     async def get_xai_models(self):
-        xia_api_key = await self.secret_keeper.retrieve(key="xai", requester="XAI")
-        try:
-            response = requests.get(
-                url="https://api.x.ai/v1/models",
-                timeout=10,
-                headers={
-                    "Authorization": f"Bearer {xia_api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"XAI: \n{str(e)}")
-            return []
+        return await self._list_provider_models(
+            "XAI",
+            "https://api.x.ai/v1/models",
+            "xai",
+            in_use=bool(self._configs_with(ConversationProvider.XAI)),
+        )
 
+    # GET /models/mistral
     async def get_mistral_models(self):
-        mistral_api_key = await self.secret_keeper.retrieve(
-            key="mistral", requester="Mistral"
+        return await self._list_provider_models(
+            "Mistral",
+            "https://api.mistral.ai/v1/models",
+            "mistral",
+            in_use=bool(self._configs_with(ConversationProvider.MISTRAL)),
         )
-        try:
-            response = requests.get(
-                url="https://api.mistral.ai/v1/models",
-                timeout=10,
-                headers={
-                    "Authorization": f"Bearer {mistral_api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"Mistral: \n{str(e)}")
-            return []
 
+    # GET /models/openai
     async def get_openai_models(self):
-        openai_api_key = await self.secret_keeper.retrieve(
-            key="openai", requester="OpenAI"
+        return await self._list_provider_models(
+            "OpenAI",
+            "https://api.openai.com/v1/models",
+            "openai",
+            in_use=bool(self._configs_with(ConversationProvider.OPENAI)),
         )
-        try:
-            response = requests.get(
-                url="https://api.openai.com/v1/models",
-                timeout=10,
-                headers={
-                    "Authorization": f"Bearer {openai_api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            content = response.json()
-            return content.get("data", [])
-        except Exception as e:
-            self.printr.toast_error(f"OpenAI: \n{str(e)}")
-            return []
 
     async def _fetch_subscription_models(self) -> dict:
         """The whole model list from the backend: chat models and support models.
@@ -3941,7 +3922,13 @@ class WingmanCore(WebSocketUser):
             # A fresh install before the first sign-in. Not an error worth a toast.
             return []
         except Exception as e:
-            self.printr.toast_error(f"Wingman Subscription: \n{str(e)}")
+            # Asked for at every start, also by people who use another provider.
+            report_failed_lookup(
+                "Wingman Subscription",
+                e,
+                in_use=bool(self._configs_with(ConversationProvider.WINGMAN_PRO)),
+                own_key=False,
+            )
             return []
 
     # GET /models/wingman-pro/support
@@ -3988,6 +3975,8 @@ class WingmanCore(WebSocketUser):
         elevenlabs_api_key = await self.secret_keeper.retrieve(
             key="elevenlabs", requester="Elevenlabs"
         )
+        if not elevenlabs_api_key:
+            return []
         try:
             elevenlabs = ElevenLabs(api_key=elevenlabs_api_key, wingman_name="")
 
@@ -3995,7 +3984,7 @@ class WingmanCore(WebSocketUser):
             # lookups wait for each other, so all of it runs off the event loop.
             return await asyncio.to_thread(elevenlabs.get_models)
         except Exception as e:
-            self.printr.toast_error(f"Elevenlabs: \n{str(e)}")
+            report_failed_lookup("ElevenLabs", e, in_use=True)  # Asked for by its own settings only.
             return []
 
     # GET /models/google
@@ -4003,12 +3992,13 @@ class WingmanCore(WebSocketUser):
         google_api_key = await self.secret_keeper.retrieve(
             key="google", requester="Google"
         )
+        if not google_api_key:
+            return []
         google = GoogleGenAI(api_key=google_api_key)
         try:
-            models = google.get_available_models()
-            return models
+            return await asyncio.to_thread(google.get_available_models)
         except Exception as e:
-            self.printr.toast_error(f"Google: \n{str(e)}")
+            report_failed_lookup("Google", e, in_use=bool(self._configs_with(ConversationProvider.GOOGLE)))
             return []
         finally:
             await google.aclose()
@@ -5067,8 +5057,11 @@ class WingmanCore(WebSocketUser):
                     pool, elevenlabs.get_subscription_data
                 )
             return data
-        except ValueError as e:
-            self.printr.toast_error(f"Elevenlabs: \n{str(e)}")
+        except Exception as e:
+            # The audio library asks for it whenever there is a key, whatever the user speaks with.
+            self.printr.print(
+                f"ElevenLabs: could not load the subscription: {e}", color=LogType.WARNING, server_only=True
+            )
 
     async def shutdown(self):
         await self.set_core_state(CoreState.SHUTTING_DOWN)

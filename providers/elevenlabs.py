@@ -116,9 +116,10 @@ class ElevenLabs:
                 time.sleep(1.0 + attempt)
                 continue
             if response.status_code >= 400:
-                message = _error_message(response)
+                error = ValueError(_error_message(response))
+                error.status_code = response.status_code
                 response.close()
-                raise ValueError(message)
+                raise error
             return response
         raise ValueError("Too many requests")
 

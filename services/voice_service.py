@@ -26,6 +26,7 @@ from services.audio_player import AudioPlayer
 from services import speech_text
 from services.config_manager import ConfigManager
 from services.printr import Printr
+from services.provider_errors import report_failed_lookup
 from services.spoken_language import elevenlabs_language, inworld_language
 
 
@@ -180,21 +181,27 @@ class VoiceService:
             convert = lambda voice: VoiceInfo(id=voice["voice_id"], name=voice["name"])
             result = [convert(voice) for voice in voices]
             return result
-        except ValueError as e:
-            self.printr.toast_error(f"Elevenlabs: \n{str(e)}")
+        except Exception as e:
+            report_failed_lookup("ElevenLabs", e, "voices", in_use=True)
             return []
 
     # GET /voices/hume
     async def get_hume_voices(self, api_key: str) -> list[VoiceInfo]:
         hume = Hume(api_key=api_key, wingman_name="")
-        result = await hume.get_available_voices()
-        return result
+        try:
+            return await hume.get_available_voices()
+        except Exception as e:
+            report_failed_lookup("Hume", e, "voices", in_use=True)
+            return []
 
     # GET /voices/inworld
     async def get_inworld_voices(self, api_key: str) -> list[VoiceInfo]:
         inworld = Inworld(api_key=api_key, wingman_name="")
-        result = await inworld.get_available_voices()
-        return result
+        try:
+            return await inworld.get_available_voices()
+        except Exception as e:
+            report_failed_lookup("Inworld", e, "voices", in_use=True)
+            return []
 
     # GET /voices/edge
     async def get_edge_voices(self) -> list[VoiceInfo]:
@@ -203,7 +210,7 @@ class VoiceService:
             try:
                 self.edge_voices = await get_edge_voices()
             except Exception as e:
-                self.printr.toast_error(f"Edge TTS: \n{str(e)}")
+                report_failed_lookup("Edge TTS", e, "voices", in_use=True)
         return self.edge_voices
 
     # GET /voices/openai-compatible
