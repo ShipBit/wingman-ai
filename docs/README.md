@@ -30,6 +30,8 @@ Additional reference documentation:
 - **[What Wingman AI shortens, and when](context-and-shortening.md)** - Every place where tool responses, the conversation or skill input get cut, cleared or summarized, with example scenarios
 - **[CI/CD Pipeline](ci-cd.md)** - How Core is built and staged
 - **[MCP OAuth](mcp-oauth.md)** - How hosted MCP servers that need OAuth are connected
+- **[The Star Citizen cockpit](star-citizen-cockpit.md)** - Live data on tiles, on a tablet, in windows and in OBS, and the simulator
+- **[Star Citizen telemetry](star-citizen-telemetry.md)** - Setup, game actions, how Core reads the game, and testing without it
 - **[Stream Deck](stream-deck.md)** - Running and setting up an Elgato Stream Deck, and pages that follow Star Citizen
 - **[Available Edge TTS Voices](available-edge-tts-voices.md)** - Complete list of available voices for Edge TTS
 

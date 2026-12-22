@@ -394,6 +394,7 @@ commands:
     category_id: 59a1060a-0ea0-4a78-9d67-c56ad94b1e35
     is_system_command: false
     force_instant_activation: false
+    confirm: true
     actions:
       - keyboard:
           hotkey: alt+j

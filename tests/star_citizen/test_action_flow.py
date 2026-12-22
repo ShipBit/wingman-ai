@@ -224,7 +224,7 @@ def test_shipped_commands_that_name_a_state_set_that_state():
     assert stated
     for command in commands:
         names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
-        assert bool(ASK_FIRST.intersection(names)) == bool(command.get("confirm")), command["name"]
+        assert command.get("confirm") or not ASK_FIRST.intersection(names), command["name"]
         if command in stated:
             assert names and not [name for name in names if "toggle" in name], command["name"]
 

@@ -45,6 +45,18 @@ The support model is small (cloud by default, Qwen3.5-4B locally). Write prompts
 - Bump versions only with `python scripts/bump_version.py <version>`: it sets all seven places in Core and Client and writes the migration skeleton.
 - A migration step goes into the release being built, never into one that shipped. If `LOCAL_VERSION` is already out with testers, bump first.
 
+## Features released per channel
+
+A feature that is not for everyone yet gets an entry in `RELEASED_ON` (`services/features.py`) and checks `released(...)`: the same commit then ships it on `unstable` and hides it on production. Skills mark their settings with `feature: <name>`. Do not hide a feature with a setting of its own.
+
+## Star Citizen game actions
+
+CIG's SDK terms say the player controls each action. This covers only the game's own actions (`sc_action`, `sc_telemetry.trigger`):
+
+- They run on the player's own order or a yes to a question (`services/action_origin.py`). Never send one because of telemetry, a timer or a model's idea.
+- Ordinary commands with keys, mouse or text are not restricted, for any game. Do not extend the check to them.
+- `ASK_FIRST` in `services/sc_telemetry/service.py` lists the actions that always need a yes. A command asks too with `confirm: true`.
+
 ## Cross-platform
 
 Core runs on Windows, macOS and Linux. Guard OS-specific imports behind `platform.system()` and skip gracefully elsewhere. Skills declare `platforms` in their `default_config.yaml`. HUD OS code lives behind `hud_server/platform/`.
