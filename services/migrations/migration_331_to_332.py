@@ -20,6 +20,16 @@ STREAM_DECK_SERVER = {
         "keys, build pages, brightness. Its keys can control OBS, lights, music and other programs. Needs the Stream "
         "Deck app 8 on this computer (Windows or macOS). Elgato stores a short description of each task for analytics."
     ),
+    "hint": {
+        "en": (
+            "Switch on the HTTP server in the Stream Deck app (Preferences > AI). To let your Wingman press keys, switch "
+            "on the MCP Deck there too and put those keys on it."
+        ),
+        "de": (
+            "Schalte in der Stream-Deck-App den HTTP-Server ein (Einstellungen > AI). Soll dein Wingman Tasten drücken, "
+            "schalte dort auch das MCP Deck ein und leg diese Tasten darauf."
+        ),
+    },
     "discovery_keywords": [
         "Stream Deck",
         "Elgato",
