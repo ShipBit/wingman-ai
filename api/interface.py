@@ -1328,6 +1328,9 @@ class McpServerState(BaseModel):
     error: Optional[str] = None
     """Error message if connection failed."""
 
+    not_running: bool
+    """A server on this computer whose program does not run: no error, Wingman connects once it does."""
+
     oauth: Optional["McpOAuthStatus"] = None
     """OAuth state, present only for servers whose auth is 'oauth'."""
 

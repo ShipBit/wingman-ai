@@ -945,6 +945,7 @@ class ConfigService:
                 is_connected = False
                 tools = None
                 error = None
+                not_running = False
 
                 if registry:
                     is_connected = (
@@ -953,7 +954,9 @@ class ConfigService:
                     if is_connected:
                         tools = registry.get_server_tools(mcp_server.name)
                     else:
-                        error = registry.get_server_error(mcp_server.name)
+                        not_running = registry.is_not_running(mcp_server.name)
+                        if not not_running:
+                            error = registry.get_server_error(mcp_server.name)
 
                 # Only OAuth servers carry a status. For everything else it stays
                 # None, so the UI has nothing to render and nothing to explain.
@@ -968,6 +971,7 @@ class ConfigService:
                         is_connected=is_connected,
                         tools=tools,
                         error=error,
+                        not_running=not_running,
                         oauth=oauth,
                     )
                 )
@@ -1285,74 +1289,20 @@ class ConfigService:
                     error=f"MCP server '{mcp_name}' not found in mcp.yaml.",
                 )
 
-            # Build headers with secrets (same logic as init_mcps)
-            headers = {}
-            if server_config.headers:
-                headers.update(server_config.headers)
-
-            # Check for API key in secrets
-            if hasattr(wingman, "secret_keeper"):
-                secret_key = f"mcp_{server_config.name}"
-                api_key = await wingman.secret_keeper.retrieve(
-                    requester=wingman.name,
-                    key=secret_key,
-                    prompt_if_missing=False,
-                )
-                if api_key:
-                    if not any(
-                        k.lower() in ["authorization", "api-key", "x-api-key"]
-                        for k in headers.keys()
-                    ):
-                        headers["Authorization"] = f"Bearer {api_key}"
-
-            # Try to connect
-            import asyncio
-
-            default_timeout = 60.0 if server_config.type.value == "stdio" else 30.0
-            timeout = (
-                float(server_config.timeout)
-                if server_config.timeout
-                else default_timeout
-            )
-
-            try:
-                connection = await asyncio.wait_for(
-                    wingman.mcp_registry.register_server(
-                        config=server_config,
-                        headers=headers if headers else None,
-                    ),
-                    timeout=timeout,
-                )
-
-                if connection:
-                    tools = wingman.mcp_registry.get_server_tools(mcp_name)
-                    tool_count = len(tools) if tools else 0
-                    self.printr.print(
-                        f"🌐 MCP '{server_config.display_name}' connected with {tool_count} tools.",
-                        source_name=wingman_file.name,
-                        server_only=True,
-                    )
-                    return McpConnectResult(
-                        success=True,
-                        server_name=mcp_name,
-                        tools=tools,
-                    )
-                else:
-                    error = wingman.mcp_registry.get_server_error(mcp_name)
-                    return McpConnectResult(
-                        success=False,
-                        server_name=mcp_name,
-                        error=error or "Connection returned no result.",
-                    )
-
-            except asyncio.TimeoutError:
-                error_msg = f"Connection timed out ({int(timeout)}s)."
-                wingman.mcp_registry.set_server_error(mcp_name, error_msg)
+            # Like the switch in the MCP settings: with the secrets, and a server
+            # on this computer that does not run yet is connected once it does.
+            _, message = await wingman.enable_mcp(mcp_name)
+            if mcp_name not in wingman.mcp_registry.get_connected_server_names():
                 return McpConnectResult(
-                    success=False,
-                    server_name=mcp_name,
-                    error=error_msg,
+                    success=False, server_name=mcp_name, error=message
                 )
+            tools = wingman.mcp_registry.get_server_tools(mcp_name)
+            self.printr.print(
+                f"🌐 MCP '{server_config.display_name}' connected with {len(tools)} tools.",
+                source_name=wingman_file.name,
+                server_only=True,
+            )
+            return McpConnectResult(success=True, server_name=mcp_name, tools=tools)
 
         except Exception as e:
             self.printr.toast_error(str(e))

@@ -45,7 +45,7 @@ class FakeClient:
         self.calls = []
         self.disconnected = []
 
-    async def connect(self, config, headers=None, auth=None):
+    async def connect(self, config, headers=None, auth=None, quiet=False):
         return self.available[config.name]
 
     async def disconnect(self, connection):

@@ -5,6 +5,7 @@ program runs, and notices when the program offers other tools than before.
 """
 
 import asyncio
+import socket
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +29,7 @@ class Program:
 
     def __init__(self, monkeypatch):
         self.running = False
+        self.failures = 0  # connects that go wrong although the port is open
         self.tools = ["press"]
 
         async def listening(config):
@@ -37,6 +39,9 @@ class Program:
             monkeypatch.setattr(module, "is_listening", listening)
 
         async def connect_http(client, connection, headers):
+            if self.failures:
+                self.failures -= 1
+                raise ConnectionError("not ready")
             offered = [SimpleNamespace(name=name, description=name, inputSchema=None) for name in self.tools]
             connection.tools = client._build_tools(connection, SimpleNamespace(tools=offered))
             connection.is_connected = True
@@ -97,6 +102,37 @@ def test_a_program_listens_until_it_is_closed():
     assert asyncio.run(run()) == (True, False)
 
 
+def test_localhost_finds_a_program_that_only_listens_on_ipv4(monkeypatch):
+    """Windows needs two seconds to refuse a connection to ::1, as long as the whole check may take."""
+
+    async def run():
+        program = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
+        port = program.sockets[0].getsockname()[1]
+        loop = asyncio.get_running_loop()
+        connect = loop.sock_connect
+
+        async def slow_ipv6(sock, address):
+            if sock.family == socket.AF_INET6:
+                await asyncio.sleep(3)
+                raise ConnectionRefusedError
+            return await connect(sock, address)
+
+        async def both(*args, **kwargs):
+            return [
+                (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+            ]
+
+        monkeypatch.setattr(loop, "sock_connect", slow_ipv6)
+        monkeypatch.setattr(loop, "getaddrinfo", both)
+        try:
+            return await is_listening(server(f"http://localhost:{port}/mcp"))
+        finally:
+            program.close()
+
+    assert asyncio.run(run())
+
+
 def test_a_program_started_later_is_connected_without_an_error(program):
     async def run():
         mcps = manager(server())
@@ -107,9 +143,28 @@ def test_a_program_started_later_is_connected_without_an_error(program):
         program.running = True
         await until(mcps.mcp_registry.get_connected_server_names)
         assert mcps.mcp_registry.get_server_error("deck") is None
+        assert not mcps.mcp_registry.is_not_running("deck")
         await mcps.unload_mcps()
 
     asyncio.run(run())
+
+
+def test_a_program_that_answers_a_little_late_is_tried_again_and_a_broken_one_not_for_ever(program, monkeypatch):
+    monkeypatch.setattr(manager_module, "_LOCAL_SERVER_TRIES", 3)
+
+    async def run(failures):
+        program.running, program.failures = False, failures
+        mcps = manager(server())
+        await mcps.init_mcps()
+        assert mcps.mcp_registry.is_not_running("deck")
+        program.running = True
+        await until(lambda: mcps._waiting_task.done())
+        connected = mcps.mcp_registry.get_connected_server_names()
+        await mcps.unload_mcps()
+        return connected, program.failures
+
+    assert asyncio.run(run(2)) == ({"deck"}, 0)
+    assert asyncio.run(run(10)) == (set(), 7)
 
 
 def test_switching_it_on_before_the_program_runs_is_fine_and_off_again_ends_the_wait(program):
@@ -151,6 +206,26 @@ def test_activating_reads_the_tools_again(program):
         assert [name for name, _ in registry.get_active_tools()] == ["mcp_deck_list", "mcp_deck_execute"]
         assert registry.is_mcp_tool("mcp_deck_execute")
         assert not registry.is_mcp_tool("mcp_deck_press")
+
+    asyncio.run(run())
+
+
+def test_a_server_switched_off_while_it_is_activated_stays_off(program, monkeypatch):
+    async def run():
+        program.running = True
+        mcps = manager(server())
+        await mcps.init_mcps()
+        refresh = McpClient.refresh_tools
+
+        async def switched_off_meanwhile(client, connection):
+            await mcps.disable_mcp("deck")
+            await refresh(client, connection)
+
+        monkeypatch.setattr(McpClient, "refresh_tools", switched_off_meanwhile)
+        ok, _message = await mcps.mcp_registry.activate_server("deck")
+
+        assert not ok
+        assert mcps.mcp_registry.get_meta_tools() == [] and mcps.mcp_registry.active_server_count == 0
 
     asyncio.run(run())
 

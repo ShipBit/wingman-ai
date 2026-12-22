@@ -34,6 +34,7 @@ _AUTH_HEADER_KEYS = {"authorization", "api-key", "x-api-key"}
 _STDIO_DEFAULT_TIMEOUT = 60.0
 _HTTP_DEFAULT_TIMEOUT = 30.0
 _LOCAL_SERVER_CHECK_SECONDS = 10.0
+_LOCAL_SERVER_TRIES = 6
 
 
 class WingmanMcpManager:
@@ -125,32 +126,45 @@ class WingmanMcpManager:
             self._waiting_task = asyncio.create_task(self._connect_when_running())
 
     async def _connect_when_running(self) -> None:
+        failures: dict[str, int] = {}
         while self._waiting_for:
             await asyncio.sleep(_LOCAL_SERVER_CHECK_SECONDS)
             for name, mcp_config in list(self._waiting_for.items()):
                 if not await is_listening(mcp_config) or name not in self._waiting_for:
                     continue
-                try:
-                    headers, timeout, auth = await self._prepare_connection_params(mcp_config)
-                    connection = await asyncio.wait_for(
-                        self.mcp_registry.register_server(config=mcp_config, headers=headers or None, auth=auth),
-                        timeout=timeout,
-                    )
-                    if connection.not_running:
-                        continue
-                    if name not in self._waiting_for:
-                        # Switched off while it was connecting.
-                        await self.mcp_registry.unregister_server(name)
-                except Exception as e:
-                    self.mcp_registry.set_server_error(name, str(e) or type(e).__name__)
-                    printr.print(
-                        f"MCP '{mcp_config.display_name}' could not be connected: {e!r}",
-                        color=LogType.WARNING,
-                        source_name=self.wingman_name,
-                        server_only=True,
-                    )
-                # Connected, or failed for a reason that waiting does not solve.
-                self._waiting_for.pop(name, None)
+                error = await self._connect_quietly(mcp_config)
+                if name not in self._waiting_for:
+                    # Switched off while it was connecting.
+                    await self.mcp_registry.unregister_server(name)
+                    continue
+                if self.mcp_registry.is_not_running(name):
+                    continue
+                failures[name] = failures.get(name, 0) + 1 if error else 0
+                # A program can open its port before it can answer, so a failure or two mean nothing yet.
+                if not error or failures[name] >= _LOCAL_SERVER_TRIES:
+                    self._waiting_for.pop(name, None)
+
+    async def _connect_quietly(self, mcp_config: McpServerConfig) -> Optional[str]:
+        """Connect without telling the user about a failure, which the MCP settings show. Returns the error."""
+        try:
+            headers, timeout, auth = await self._prepare_connection_params(mcp_config)
+            connection = await asyncio.wait_for(
+                self.mcp_registry.register_server(
+                    config=mcp_config, headers=headers or None, auth=auth, quiet=True
+                ),
+                timeout=timeout,
+            )
+            return None if connection.is_connected else connection.error or "Connection failed."
+        except Exception as e:
+            error = str(e) or type(e).__name__
+            self.mcp_registry.set_server_error(mcp_config.name, error)
+            printr.print(
+                f"MCP '{mcp_config.display_name}' could not be connected: {e!r}",
+                color=LogType.WARNING,
+                source_name=self.wingman_name,
+                server_only=True,
+            )
+            return error
 
     async def _stop_waiting(self) -> None:
         self._waiting_for.clear()

@@ -20,10 +20,13 @@ def test_the_server_is_added_after_the_users_own_and_off():
     assert not McpConfig(servers=servers).servers[1].discoverable_by_default
 
 
-def test_a_server_the_user_added_by_hand_stays_the_only_one():
+def test_only_a_server_of_the_same_name_keeps_it_out():
+    """The skill Elgato Stream Deck Pages finds the server by its name."""
     by_hand = {**OTHER, "url": "http://localhost:29001/mcp"}
+    same_name = {**by_hand, "name": "stream_deck"}
 
-    assert migrate([by_hand]) == [by_hand]
+    assert migrate([by_hand]) == [by_hand, STREAM_DECK_SERVER]
+    assert migrate([same_name]) == [same_name]
 
 
 def test_new_and_existing_users_get_the_same_server():

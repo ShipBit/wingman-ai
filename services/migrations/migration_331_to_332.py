@@ -2,7 +2,8 @@
 
 3.3.2 ships an entry for the MCP server of the Stream Deck app. `mcp.yaml` belongs to the user once it exists, so a new
 entry in the template never reaches anyone who already has one: it is added here. It is off for every Wingman until the
-user switches it on. A user who added the server by hand keeps their own entry.
+user switches it on. An entry the user made for the same server under another name stays next to it: the skill Elgato
+Stream Deck Pages finds the server by this name.
 """
 
 from copy import deepcopy
@@ -56,15 +57,9 @@ class Migration331To332(BaseMigration):
         if not isinstance(servers, list):
             self.log_warning("mcp.yaml has no server list, so the Stream Deck entry is not added.")
             return old
-        if any(_is_stream_deck(server) for server in servers):
-            self.log("The Stream Deck MCP server is already there and stays as it is.")
+        if any(isinstance(s, dict) and s.get("name") == STREAM_DECK_SERVER["name"] for s in servers):
+            self.log("There already is an MCP server 'stream_deck', which stays as it is.")
             return old
         servers.append(deepcopy(STREAM_DECK_SERVER))
         self.log("Added the Stream Deck MCP server, off until a Wingman switches it on.")
         return old
-
-
-def _is_stream_deck(server) -> bool:
-    return isinstance(server, dict) and (
-        server.get("name") == STREAM_DECK_SERVER["name"] or ":29001/" in str(server.get("url") or "")
-    )

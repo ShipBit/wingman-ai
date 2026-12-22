@@ -145,6 +145,9 @@ class McpRegistry:
         self._prefixed_to_original: dict[str, str] = {}
         """Maps prefixed tool names to original tool names"""
 
+        self._not_running: set[str] = set()
+        """Local servers that are not connected because their program does not run."""
+
         self._errors: dict[str, str] = {}
         """Why a server is not connected. A server that never connected has no
         entry in _connections, so its error has to live here."""
@@ -179,6 +182,10 @@ class McpRegistry:
             return connection.error
         return self._errors.get(server_name)
 
+    def is_not_running(self, server_name: str) -> bool:
+        """The server is not connected because its program does not run: no error, it connects once it does."""
+        return server_name in self._not_running
+
     def set_server_error(self, server_name: str, error: str) -> None:
         """Set an error message for a server (e.g., on timeout)."""
         self._errors[server_name] = error
@@ -193,6 +200,7 @@ class McpRegistry:
         headers: Optional[dict[str, str]] = None,
         auto_activate: bool = False,
         auth: Optional[Any] = None,
+        quiet: bool = False,
     ) -> McpConnection:
         """
         Register and connect to an MCP server.
@@ -202,11 +210,16 @@ class McpRegistry:
             headers: Optional headers (e.g., API keys from SecretKeeper)
             auto_activate: Whether to automatically activate the server
             auth: Optional httpx.Auth for OAuth servers
+            quiet: A failure goes to the log only
 
         Returns:
             The connection object
         """
-        connection = await self._client.connect(config, headers, auth)
+        connection = await self._client.connect(config, headers, auth, quiet=quiet)
+        if connection.not_running:
+            self._not_running.add(config.name)
+        else:
+            self._not_running.discard(config.name)
 
         if connection.is_connected:
             self._errors.pop(config.name, None)
@@ -256,6 +269,8 @@ class McpRegistry:
                 server_only=True,
             )
             return
+        if self._connections.get(connection.config.name) is not connection:
+            return  # switched off meanwhile
         for tool in before:
             self._tool_to_server.pop(tool.prefixed_name, None)
             self._prefixed_to_original.pop(tool.prefixed_name, None)
@@ -292,6 +307,7 @@ class McpRegistry:
             notify: Whether to notify UI of state change (set False during batch operations)
         """
         self._errors.pop(server_name, None)
+        self._not_running.discard(server_name)
         connection = self._connections.get(server_name)
         if connection:
             # Remove tool mappings
@@ -314,6 +330,7 @@ class McpRegistry:
         This batches disconnections and only sends a single UI notification at the end.
         """
         self._errors.clear()
+        self._not_running.clear()
         server_names = list(self._connections.keys())
         if not server_names:
             return
@@ -351,6 +368,8 @@ class McpRegistry:
                 return False, not_running_message(connection.config)
             if connection.config.type == McpTransportType.HTTP:
                 await self._refresh_tools(connection)
+            if self._connections.get(server_name) is not connection:
+                return False, f"MCP server '{server_name}' is not connected."
 
         self._active_servers.add(server_name)
         manifest = self._manifests[server_name]

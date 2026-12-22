@@ -31,11 +31,13 @@ connection to the game, but it cannot tell what a key on your deck does.
 
 With the skill **Elgato Stream Deck Pages**, the deck shows the page that fits what you are doing in Star Citizen: combat, take-off
 and landing, quantum travel, mining, salvage, scanning, turret, on foot or in a ground vehicle. It needs Star Citizen's
-telemetry, and the MCP server **Elgato Stream Deck**, which is switched on together with the skill.
+telemetry, and the MCP server **Elgato Stream Deck**, which is switched on together with the skill. The
+server also lets your Wingman run the deck when you ask for it, and it stays on when you switch the skill off.
 
 Give your pages or profiles the names from the skill's settings, or enter your own names there. It switches when your
 situation changes and leaves the deck alone after that, so a page you open yourself stays. If there is no page for a
-situation in a ship, the page for "Ship" shows.
+situation in a ship, the page for "Ship" shows. It looks in the profile on the deck first, then for a profile with the name,
+and at last in your other profiles. One Wingman with the skill is enough.
 
 The skill uses no AI: your Wingman says nothing about it, and the conversation does not grow. It only turns pages and never
 presses a key. CIG's StarDeck plugin turns the pages of its own profile itself. Do not use both for the same deck.
@@ -49,4 +51,5 @@ your computer. You can switch them on in the MCP settings.
 ## Privacy
 
 The server runs on your computer. It asks for a one-sentence description of every task, which Elgato says it stores for
-analytics. Your Wingman's AI writes that sentence and is told to leave out names and personal data.
+analytics. Your Wingman's AI writes that sentence and is told to leave out names and personal data. The skill
+always sends the same sentence, which says nothing about you or your game.

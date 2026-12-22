@@ -196,6 +196,33 @@ def test_a_wingman_that_cannot_be_built_stays_off_and_says_why(monkeypatch):
     assert tower.disabled_wingmen == []
 
 
+def test_a_wingman_that_fails_at_start_is_unloaded(monkeypatch):
+    """Its skills and the wait for a local MCP server run already, and nothing unloads a Wingman outside the tower."""
+    broken = WingmanInitializationError(
+        wingman_name="Computer",
+        message="broken provider",
+        error_type=WingmanInitializationErrorType.INVALID_CONFIG,
+    )
+    built = []
+
+    class Broken(BuiltWingman):
+        errors = [broken]
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            built.append(self)
+
+    tower = tower_with()
+    tower.config = SimpleNamespace(wingmen={"Computer": config()})
+    monkeypatch.setattr("services.tower.OpenAiWingman", Broken)
+
+    assert asyncio.run(tower.instantiate_wingmen(settings=None)) == [broken]
+
+    assert tower.wingmen == []
+    built[0].unload.assert_awaited_once()
+    built[0].unload_mcps.assert_awaited_once()
+
+
 def test_switching_off_stops_its_answer_playing():
     wingman = running_wingman(config())
     tower = tower_with(wingman)

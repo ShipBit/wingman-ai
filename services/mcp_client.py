@@ -67,8 +67,9 @@ async def is_listening(config: McpServerConfig) -> bool:
     try:
         url = urlsplit(config.url)
         port = url.port or (443 if url.scheme == "https" else 80)
+        # "localhost" is ::1 and 127.0.0.1, and Windows takes two seconds to refuse the one nobody listens on.
         _, writer = await asyncio.wait_for(
-            asyncio.open_connection(url.hostname, port), _LISTENING_TIMEOUT
+            asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25), _LISTENING_TIMEOUT
         )
     except (OSError, ValueError, asyncio.TimeoutError):
         return False
@@ -273,6 +274,7 @@ class McpClient:
         config: McpServerConfig,
         headers: Optional[dict[str, str]] = None,
         auth: Optional[Any] = None,
+        quiet: bool = False,
     ) -> McpConnection:
         """
         Connect to an MCP server.
@@ -284,6 +286,7 @@ class McpClient:
                 token, refreshes it when it has expired, and — for the silent
                 provider Wingman builds at connect time — raises rather than
                 opening a browser when only a user could continue.
+            quiet: A failure goes to the log only, for a try the user did not ask for.
 
         Returns:
             McpConnection with connection state and available tools
@@ -347,9 +350,9 @@ class McpClient:
             connection.is_connected = False
             await printr.print_async(
                 f"MCP connection failed ({config.display_name}): {connection.error}",
-                color=LogType.WARNING if remedy else LogType.ERROR,
+                color=LogType.WARNING if remedy or quiet else LogType.ERROR,
                 source_name=self._wingman_name if self._wingman_name else None,
-                server_only=False,
+                server_only=quiet,
             )
 
         return connection
@@ -534,7 +537,11 @@ class McpClient:
         connection.sse_thread.start()
 
         # Wait for the connection to be ready (with timeout)
-        ready = connection.sse_ready_event.wait(timeout=35)
+        try:
+            ready = await asyncio.to_thread(connection.sse_ready_event.wait, 35)
+        except asyncio.CancelledError:
+            connection.sse_shutdown_event.set()
+            raise
         if not ready:
             connection.sse_shutdown_event.set()
             connection.error = "SSE connection timeout"
