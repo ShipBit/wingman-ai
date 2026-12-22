@@ -205,7 +205,7 @@ def test_background_tasks_lose_permission_and_commands_are_checked_before_wait(m
         assert not await task
         audio = AsyncMock()
         executor = CommandExecutor(None, audio, "Test", None)
-        command = CommandConfig(name="Test", actions=[{"wait": 1}, {"write": "unsafe"}])
+        command = CommandConfig(name="Test", actions=[{"wait": 1}, {"sc_action": {"action_name": "v_lights"}}])
         sleep = AsyncMock()
         monkeypatch.setattr("services.command_executor.time.sleep", sleep)
         _, result = await executor.execute_command(command)

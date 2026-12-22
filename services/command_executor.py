@@ -24,11 +24,14 @@ POWER_CUTS = frozenset({"v_power_set_off", "v_power_set_thrusters_off"})
 """Game actions that are not sent to a ship in the air: a hovering ship without power falls. A sequence of several
 steps sends them only to a ship on the ground, because nobody watches each step. A command of its own may also cut
 power in space, where a ship goes dark and drifts, but not above a planet."""
-INPUT_FALLBACK = frozenset({"NOT_ALLOWED", "DISCONNECTED", "UNKNOWN_ACTION", "UNAVAILABLE", "UNAUTHENTICATED"})
+INPUT_FALLBACK = frozenset(
+    {"NOT_ALLOWED", "PLAYER_REQUIRED", "DISCONNECTED", "UNKNOWN_ACTION", "UNAVAILABLE", "UNAUTHENTICATED"}
+)
 """Results of a Star Citizen action after which the key or mouse input of the same step runs instead: the game could
-not be asked at all (game actions off, no connection, the passphrase refused, gone in a patch). Not after the game said no
-on purpose (too fast, a menu, on foot, the player must start it) or did not answer in time (it may have acted): a
-key or click would then act twice or do something else, like open the inventory on foot."""
+not be asked at all (game actions off, no connection, the passphrase refused, gone in a patch), or the command was
+started by a skill, not by the player, and only its keys may run. Not after the game said no on purpose (too fast, a
+menu, on foot) or did not answer in time (it may have acted): a key or click would then act twice or do something
+else, like open the inventory on foot."""
 
 
 def _command_has_effective_actions(command: CommandConfig) -> bool:
@@ -99,7 +102,14 @@ def _play_strokes(config: CommandKeyboardConfig) -> None:
 
 
 class ActionFailure(str):
-    """A tool result that must never produce an executed history entry."""
+    """A tool result that must never produce an executed history entry. `reason`: why, in plain words, when known."""
+
+    reason = ""
+
+    def __new__(cls, text: str, reason: str = ""):
+        failure = super().__new__(cls, text)
+        failure.reason = reason
+        return failure
 
 
 class KeyFallback(str):
@@ -300,7 +310,8 @@ class CommandExecutor:
             spoken = None
             if is_instant and self.on_refused and error.status:
                 spoken = await self.on_refused(command.name, error.status)
-            return spoken, ActionFailure(f"It did not run: {reason_for(error.status) if error.status else error}.")
+            reason = reason_for(error.status) if error.status else str(error)
+            return spoken, ActionFailure(f"It did not run: {reason}.", reason)
         except Exception as e:
             await printr.print_async(
                 f"Error executing command '{command.name}' for Wingman '{self.wingman_name}': {str(e)}",
@@ -407,10 +418,9 @@ class CommandExecutor:
 
         from services.action_origin import player_initiated
 
-        if not player_initiated() and any(
-            any(value is not None for value in (a.keyboard, a.mouse, a.write, a.joystick, a.sc_action, a.skill_action))
-            for a in command.actions
-        ):
+        # CIG's SDK terms: the player controls each action. Only game actions are bound by them; keys, clicks and
+        # everything else run whoever starts the command, also as the fallback of a game action (INPUT_FALLBACK).
+        if not player_initiated() and _needs_game_actions(command):
             if self.propose and await self.propose(command):
                 raise ActionRejected("Waiting for player confirmation.", "PROPOSED")
             raise ActionRejected("This command needs a deliberate player request.", "PLAYER_REQUIRED")

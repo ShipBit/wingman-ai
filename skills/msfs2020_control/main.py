@@ -195,8 +195,6 @@ class Msfs2020Control(Skill):
                 f"Attempting to perform action/set data in sim: {action} with argument: {argument}",
                 server_only=True,
             )
-        if not self.wingman.player_initiated():
-            return "This action requires a player request."
         if not self.aq or not self.ae:
             return self.NOT_CONNECTED
 

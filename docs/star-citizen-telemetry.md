@@ -61,19 +61,21 @@ game is not running. Hold times are milliseconds, up to 10000. A rejected or rat
 and the Wingman says why in its own words and language, never as a status code.
 
 A step can have an action and a key or a mouse input. That input is then the fallback, never used as well: it runs only when the
-game cannot be asked (game actions off, no connection, a refused passphrase, an action gone in a patch). When the game
+game cannot be asked (game actions off, no connection, a refused passphrase, an action gone in a patch) or when a skill,
+not the player, started the command. When the game
 says no on purpose (too fast, a menu, on foot) or does not answer in time, nothing is pressed or clicked: on foot `I` would open
 the inventory instead of switching the thrusters. Steps one after another combine actions and keys, as in the
 Computer's launch and landing sequences. The shipped Computer's power, gear, VTOL, decoupled and light switches have
 both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
 
-Events cannot trigger commands automatically. A Wingman can offer one pending question, asked in character and in
-its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be
+The game's actions need the player's own order, as CIG's SDK terms ask. A command that a skill starts by itself runs
+its keys, clicks and other steps as ever, but never sends a game action: with a step that has nothing else, the
+Wingman asks first. It can offer one pending question, asked in character and in its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be
 said (no voice, volume 0), only the Yes/No buttons in the chat answer it. A short yes or no counts in English,
 German, French and Spanish, also with the Wingman's name ("Computer, ja bitte"), and a bare yes goes to the Wingman
 that asked. Anything else drops the question and is handled as a new request. A yes just after the window closed is
 answered with "too late"; much later it is a new request. A changed seat, ship or stream invalidates the question.
-The model is told in a note what it asked and what happened.
+After a yes the Wingman says in its own words that it is done, or why it did not run. The model is told in a note what it asked and what happened.
 
 Core looks for new data every 30 minutes at [ShipBit's data repository](https://github.com/ShipBit/wingman-star-citizen-data).
 New telemetry revisions take effect on connection. The bundled descriptor continues to decode built-in events.

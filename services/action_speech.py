@@ -1,6 +1,7 @@
-"""What a Wingman says about an action it needs the player for: the question before it, and why it did not run.
+"""What a Wingman says about an action it needs the player for: the question before it, that it is done, and why it did
+not run.
 
-In the Wingman's character and spoken language (prompts/action-question.md, prompts/action-refused.md), written by the
+In the Wingman's character and spoken language (prompts/action-question.md, -done.md, -refused.md), written by the
 support model. When that is not ready or answers with something unusable, a plain line is said instead: the player
 must always hear what is asked, but never a raw status code.
 """
@@ -105,10 +106,17 @@ async def question(wingman: "Wingman", action: str, description: str = "") -> st
     return line or f"{action}?"
 
 
-async def refused(wingman: "Wingman", action: str, status: str) -> str:
-    """Why an action the player wanted did not run."""
-    line = await _write(
-        wingman, "action-refused", "Tell the user.", False,
-        action=action, reason=reason_for(status),
+async def done(wingman: "Wingman", action: str, note: str = "") -> Optional[str]:
+    """That an action the player said yes to was done; None when the support model has no line for it. `note`: what
+    must not be claimed (command_executor.KEY_FALLBACK_NOTE)."""
+    return await _write(
+        wingman, "action-done", "Tell the user.", False,
+        action=action, note=f" {note}" if note else "",
     )
-    return line or f"{action}: {reason_for(status)}."
+
+
+async def refused(wingman: "Wingman", action: str, status: str = "", reason: str = "") -> str:
+    """Why an action the player wanted did not run: a status (REASONS), or the reason itself."""
+    reason = reason or reason_for(status)
+    line = await _write(wingman, "action-refused", "Tell the user.", False, action=action, reason=reason)
+    return line or f"{action}: {reason}."

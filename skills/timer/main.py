@@ -272,8 +272,8 @@ class Timer(Skill):
             return f"Timer with id '{str(id)}' not found."
 
         timer = self.timers[id]
-        if timer.authorized and not self.wingman.player_initiated():
-            return "Changing a player timer requires a player request."
+        # Changed by someone else, it no longer carries the player's order for a Star Citizen action.
+        timer.authorized = timer.authorized and self.wingman.player_initiated()
         if delay is not None:
             timer.delay = max(1, int(delay))
         if is_loop is not None:

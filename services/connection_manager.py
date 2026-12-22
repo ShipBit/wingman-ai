@@ -126,6 +126,7 @@ class ConnectionManager:
     # had changed - a log reader stopped in the meantime still warned that it
     # cannot find the game.
     EPHEMERAL = (
+        "action_answered",
         "core_state_changed",
         "sc_gamelog_state_changed",
         "sc_telemetry_state_changed",

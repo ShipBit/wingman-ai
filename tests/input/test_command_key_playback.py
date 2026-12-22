@@ -126,6 +126,7 @@ def test_a_numpad_combination_keeps_the_old_way(keyboard):
     [
         ("OK", False),  # the game did it: the key would act twice
         ("NOT_ALLOWED", True),  # game actions off: the key, as before
+        ("PLAYER_REQUIRED", True),  # started by a skill, not the player: only the key
         ("DISCONNECTED", True),
         ("UNKNOWN_ACTION", True),  # gone in a patch
         ("UNAVAILABLE", True),
@@ -150,7 +151,7 @@ def test_a_key_next_to_a_star_citizen_action_is_its_fallback(keyboard, monkeypat
     assert bool(keyboard.calls) is keys_pressed
 
 
-@pytest.mark.parametrize("result", ["RATE_LIMITED", "FILTERED", "MAP_INACTIVE", "PLAYER_REQUIRED", "DEADLINE_EXCEEDED"])
+@pytest.mark.parametrize("result", ["RATE_LIMITED", "FILTERED", "MAP_INACTIVE", "DEADLINE_EXCEEDED"])
 def test_no_key_when_the_game_said_no_on_purpose(keyboard, monkeypatch, result):
     """On foot, `i` opens the inventory instead of switching the thrusters; too fast, it switches twice."""
     from services.action_origin import player_action
@@ -169,6 +170,36 @@ def test_no_key_when_the_game_said_no_on_purpose(keyboard, monkeypatch, result):
     with player_action(), pytest.raises(ActionRejected):
         asyncio.run(executor.execute_action(command))
     assert keyboard.calls == []
+
+
+def test_without_the_player_keys_run_and_game_actions_do_not(keyboard, monkeypatch):
+    """A skill may start a command by itself, as before 3.3. Only what goes through the game's SDK needs the player."""
+    from services.command_executor import ActionRejected
+    from services.sc_telemetry.service import ScTelemetryService
+
+    service = ScTelemetryService()
+    monkeypatch.setattr(service, "actions_allowed", True, raising=False)
+    asked = []
+
+    async def propose(command):
+        asked.append(command.name)
+        return True
+
+    executor = CommandExecutor(
+        config=None, audio_library=None, wingman_name="Computer", on_reset_history=None, propose=propose
+    )
+    game = {"action_name": "v_lights"}
+    asyncio.run(executor.execute_action(CommandConfig(name="Key", actions=[{"keyboard": {"hotkey": "l"}}])))
+    assert keyboard.calls
+    keyboard.calls.clear()
+    both = CommandConfig(name="Both", actions=[{"sc_action": game, "keyboard": {"hotkey": "l"}}])
+    asyncio.run(executor.execute_action(both))
+    assert keyboard.calls and not asked
+    keyboard.calls.clear()
+    mixed = CommandConfig(name="Mixed", actions=[{"keyboard": {"hotkey": "l"}}, {"sc_action": game}])
+    with pytest.raises(ActionRejected):
+        asyncio.run(executor.execute_action(mixed))
+    assert asked == ["Mixed"] and not keyboard.calls
 
 
 def test_a_macro_mixes_star_citizen_actions_and_keys(keyboard, monkeypatch):
