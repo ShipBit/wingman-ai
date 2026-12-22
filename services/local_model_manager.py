@@ -139,7 +139,7 @@ class LocalModelManager:
         return self._downloading
 
     def _download_model(self, model_def: dict, on_progress: callable = None) -> bool:
-        """Download a single GGUF model from HuggingFace. Returns True on success."""
+        """Download a single GGUF model, from our mirror or Hugging Face. Returns True on success."""
         repo = model_def["repo"]
         filename = model_def["filename"]
         target_path = path.join(self.models_dir, filename)
