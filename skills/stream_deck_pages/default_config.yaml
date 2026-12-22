@@ -18,11 +18,11 @@ tags:
   - Star Citizen
   - Stream Deck
 description:
-  en: Shows the page of your Stream Deck that fits what you are doing in Star Citizen, such as combat, landing or mining. It works silently and never presses a key.
-  de: Zeigt auf deinem Stream Deck die Seite, die zu dem passt, was du in Star Citizen gerade tust, etwa Kampf, Landung oder Mining. Das passiert lautlos, und es wird nie eine Taste gedrückt.
+  en: Shows the page of your Stream Deck that fits what you are doing in Star Citizen, such as combat, landing or mining. Enter in the settings what your pages are called. It works silently and never presses a key.
+  de: Zeigt auf deinem Stream Deck die Seite, die zu dem passt, was du in Star Citizen gerade tust, etwa Kampf, Landung oder Mining. Trag in den Einstellungen ein, wie deine Seiten heißen. Das passiert lautlos, und es wird nie eine Taste gedrückt.
 hint:
-  en: Give your pages or profiles in the Stream Deck app the names from these settings, or enter your own names here. The app's HTTP server must be on (Preferences > AI).
-  de: Gib deinen Seiten oder Profilen in der Stream-Deck-App die Namen aus diesen Einstellungen, oder trag hier deine eigenen ein. In der App muss der HTTP-Server an sein (Einstellungen > AI).
+  en: Your Wingman finds a page or a profile by its name. Name them in the Stream Deck app and enter the same names above, or use the ones that are already there. The app's HTTP server must be on (Preferences > AI).
+  de: Dein Wingman findet eine Seite oder ein Profil am Namen. Benenne sie in der Stream-Deck-App und trag oben dieselben Namen ein, oder nimm die, die dort schon stehen. In der App muss der HTTP-Server an sein (Einstellungen > AI).
 property_groups:
   - id: ship
     name: In a ship

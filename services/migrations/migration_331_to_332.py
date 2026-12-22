@@ -44,6 +44,7 @@ STREAM_DECK_SERVER = {
     ],
     "type": "http",
     "url": "http://127.0.0.1:29001/mcp",
+    "auth": "none",
     "disabled_tools": [
         "profile_delete",
         "marketplace_search",
