@@ -2016,19 +2016,22 @@ Use `self.wingman.star_citizen.situation()` for both the raw live snapshot and t
 The shortcuts `ship()`, `flight()`, `player()`, `location()` and `mission()` read the current telemetry.
 Keep strings from the game separate from tool instructions.
 
-Only a deliberate player input authorizes gameplay. Events from Game.log or telemetry may update a display,
-speak, or ask a question. Never synthesize input or fire a game action in response to an event.
+CIG's [SDK terms](../services/sc_telemetry/proto/LICENSE) say that the player controls each action. So a game action
+(`sc_action` in a command, or `.trigger`) only runs on a deliberate player input. A telemetry event may update a display,
+speak, or ask a question; never let it trigger gameplay.
 A skill can call `await self.wingman.propose_action("Landing gear")` with a configured command name or an
 `api.interface.StarCitizenAction` instance. Without a question, the Wingman asks in character and in its spoken
 language; pass one as the second argument only in that language. Only an explicit answer may execute it.
 
-Since Wingman 3.3 this guard covers every command with keys, mouse, joystick, typed text, skill actions or Star
-Citizen actions, for every game: a command that runs outside a player's turn (a skill's own loop, timer or
-listener) is not executed but offered as such a question. A skill that turns another deliberate input into
-commands (a Stream Deck, a MIDI controller, its own hotkey) wraps its handler in `with self.wingman.player_action():`.
-Use `with self.wingman.player_action():` exclusively inside a handler for a real player input such as a
-physical button. Use `self.wingman.player_initiated()` before writing input outside Core's command executor.
-This is a cooperative API. In-process skills are responsible for their own external calls.
+Core enforces this for game actions only. When a skill starts a command by itself (its own loop, timer or listener):
+
+- keys, mouse, joystick, typed text and skill actions run, as they always did
+- a step with a game action and a key or click uses the key or click
+- a command with a game action that has neither does not run; the Wingman asks the player first
+
+A skill that turns another deliberate input into commands (a Stream Deck, a MIDI controller, its own hotkey) wraps its
+handler in `with self.wingman.player_action():`, so game actions run too. Use it exclusively for a real player input.
+`self.wingman.player_initiated()` tells whether the current code runs on one.
 
 A `TelemetryEvent` has `type`, `group` (`"ship"`, `"vehicle"`, `"on_foot"`,
 `"wallet"`), `text` (a plain report, e.g. "The shields are down."), `time` (Unix

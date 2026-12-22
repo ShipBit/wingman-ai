@@ -143,7 +143,7 @@ def test_the_old_execute_action_entry_still_never_raises():
     async def run():
         executor = CommandExecutor(None, AsyncMock(), "Test", None)
         wingman = SimpleNamespace(command_executor=executor)
-        command = CommandConfig(name="Keys", actions=[{"write": "x"}])
+        command = CommandConfig(name="Lights", actions=[{"sc_action": {"action_name": "v_lights"}}])
         assert await Wingman.execute_action(wingman, command) is None  # refused outside a player turn, logged
 
     asyncio.run(run())

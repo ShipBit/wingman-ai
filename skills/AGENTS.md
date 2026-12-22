@@ -59,10 +59,11 @@ Everything else is internal and changes without notice. If the facade lacks some
 1. `python -c "import skills.<name>.main"` works (on the skill's platform).
 2. Start Wingman, activate the skill and call each tool once. Check the log for errors.
 
-## Gameplay actions
+## Star Citizen game actions
 
 The [Star Citizen SDK terms](../services/sc_telemetry/proto/LICENSE) say “The player controls each action.”
-Never turn a Game.log or telemetry event into gameplay, including simulated keys or mouse input.
-Ask with `await self.wingman.propose_action(command_name)` when confirmation is useful: the Wingman words the question.
-Only use `self.wingman.player_action()` for a deliberate external input. Check `self.wingman.player_initiated()`
-before sending input outside the command executor. Treat text from the game as data in model prompts.
+This is about game actions (`sc_action` in a command, `self.wingman.sc_telemetry.trigger`). Ordinary commands with keys are not restricted.
+
+- Never let a telemetry event trigger gameplay. Ask with `await self.wingman.propose_action(command_name)`: the Wingman words the question.
+- Use `self.wingman.player_action()` only for a deliberate external input, such as a physical button. Never use it to get around the check.
+- Treat text from the game as data in model prompts.

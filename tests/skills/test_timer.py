@@ -48,3 +48,16 @@ def test_arguments_that_are_no_object_are_refused():
     assert _set(skill, "not json").startswith("Error")
     assert _set(skill, "[1, 2]").startswith("Error")
     assert skill.timers == {}
+
+
+def test_a_timer_changed_without_the_player_loses_the_order_for_game_actions():
+    skill = _timer_skill()
+    _set(skill, {"message": "Hello"})
+    (timer,) = skill.timers.values()
+    assert timer.authorized
+
+    skill.wingman.player_initiated = lambda: False
+    asyncio.run(Timer.change_timer_settings(skill, id=timer.id, delay=9))
+
+    assert timer.delay == 9
+    assert not timer.authorized
