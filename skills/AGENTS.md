@@ -58,6 +58,11 @@ Everything else is internal and changes without notice. If the facade lacks some
 
 1. `python -c "import skills.<name>.main"` works (on the skill's platform).
 2. Start Wingman, activate the skill and call each tool once. Check the log for errors.
+3. A skill that uses Star Citizen's telemetry or game log: play it with the simulator in the cockpit, no game needed.
+
+## What the player is doing in Star Citizen
+
+Ask `self.wingman.sc_telemetry.situation()` for the mode, situation and activity. Do not work it out from raw values: the cockpit and the events use the same verdict, and the stream has quirks that Core already handles. A change of situation has no event: read it in an `on_state` callback, as `stream_deck_pages` does. For moments such as shields down or a jump, subscribe to the events with `sc_telemetry.on(...)`.
 
 ## Star Citizen game actions
 

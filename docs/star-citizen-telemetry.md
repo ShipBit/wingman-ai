@@ -3,7 +3,21 @@
 Star Citizen 5.0 has a local, authenticated gRPC server for its own telemetry. Core reads it
 (`services/sc_telemetry`) and hands the ship's and the pilot's state to skills through `self.wingman.sc_telemetry`.
 Star Citizen Events reacts to it, next to the game log, and its `star_citizen_status` tool answers about the ship
-and the pilot.
+and the pilot. The cockpit shows it on screen: [The Star Citizen cockpit](star-citizen-cockpit.md).
+
+## Setup
+
+1. In Wingman, open **Settings > Star Citizen**, switch on **Telemetry** and agree.
+2. Tick **Set up Star Citizen for me** before you agree. Wingman then switches Game Telemetry on in every installed
+   version (LIVE, PTU, ...) and sets the passphrase, again whenever a version loses it or a new one is installed.
+   To do it once, use **Enable telemetry in game** in the settings.
+3. Restart Star Citizen. Data comes once you have spawned.
+
+By hand: switch on Game Telemetry in the game's options under Comms and copy its passphrase to **Game passphrase** in
+Wingman's Star Citizen settings.
+
+**Game actions** are a switch of their own. With it, your commands can use the game's own actions, such as the lights,
+instead of key presses. [More below](#actions-and-data-updates).
 
 The original 4.10.2 schema, the rules for the quirks of the stream and the field test come from Mallachi's Star Citizen Telemetry
 skill. His full report (every field, the warning lights, the quirks, what the API lacks):
@@ -11,7 +25,7 @@ https://github.com/Diftic/wingman-skills/blob/feat/sc-telemetry/sc_telemetry/TEL
 
 ## Connecting to Star Citizen 5.0
 
-Enable Game Telemetry in the game options. Core uses the secret `sc_telemetry_passphrase` and connects only to
+Core uses the secret `sc_telemetry_passphrase` and connects only to
 `127.0.0.1` on the configured port (default 2942). The game and Core must use the same port and passphrase.
 The passphrase goes in gRPC bearer metadata over an unencrypted local connection. Keep the port local.
 
@@ -30,7 +44,17 @@ The Windows environment switch from earlier builds is removed only if Wingman re
 | `handler.py` | Smoothing, debouncing and the events, with the quirks from the field test |
 | `events.py` | The event list, the report wording and a suggested cooldown per event |
 | `health.py` | Whether a running game has telemetry, from its `Game.log` |
-| `windows_env.py` | The Windows user variable (the only OS code) |
+| `situation.py` | What the player is doing: the mode (on foot, ship, turret, ground vehicle), the situation (combat, quantum, landing) and the finer activity. The cockpit, the events and the skills all use this one verdict |
+| `live.py` | Every value named and formatted for people, with CIG's field catalog; computed only while a cockpit asks |
+| `cockpit.py` | What the cockpit shows besides the instruments: the game log, one list of events, the alerts |
+| `simulator.py`, `simulator_control.py` | The scenes played without the game, and their timeline |
+| `preview.py` | Sample values for each mode and situation, for the cockpit editor |
+| `setup.py` | Switches telemetry on in the game's `user.cfg` |
+| `updates.py`, `field_events.py` | Newer telemetry data from the data repository, and the small event language in it |
+| `windows_env.py` | The Windows user variable |
+
+Outside that folder: `services/cockpit_library.py` keeps the user's cockpits for every screen, `services/obs_remote.py` puts
+them into OBS, `services/lan_address.py` finds the address for a tablet.
 
 The status the client shows: `off`, `waiting` (nothing answers), `game_without_telemetry` (the game runs, its log has
 no telemetry line, check the in-game setting), `connected` (menus, loading), `live`, `incompatible` (the game answers in
@@ -42,12 +66,13 @@ a shape Wingman does not know: a game patch changed it) and `unavailable` (this 
 but the probe is unavailable. For `passphrase_wrong`, check the passphrase and save or retry.
 An authentication lockout backs off without replacing a stored secret.
 
-Manual setup never edits the game folder. Optional file setup backs up each selected environment's `user.cfg` once,
-as `user.cfg.before-wingman.bak` (the file as it was before Wingman first changed it; later setups keep it), and
-generates one random passphrase for all selected environments.
-It writes that passphrase in plain text to each selected file and stores it in Wingman's local secrets file.
-Keep backups private. The separate Actions checkbox enables native input. Leaving it unchecked preserves an
-existing Actions setting. Restart the game to test the result. Precedence over existing profile settings still
+Typing the passphrase in by hand never edits the game folder. The automatic setup backs up each environment's `user.cfg` once,
+as `user.cfg.before-wingman.bak` (the file as it was before Wingman first changed it; later setups keep it).
+It keeps the passphrase Wingman has, or generates one, the same for all environments. It writes that passphrase in plain
+text to each file and stores it in Wingman's local secrets file. A file that holds the settings already stays untouched;
+if one file cannot be written, all are restored. Keep backups private.
+Game actions are always written, on or off: with them off in Wingman, the setup switches them off in the game too, also
+when the player had switched them on there. Restart the game to test the result. Precedence over existing profile settings still
 needs verification in LIVE and PTU.
 
 The reader and instrument history run locally. A skill can pass reports, mission text or names to the configured
@@ -65,11 +90,27 @@ game cannot be asked (game actions off, no connection, a refused passphrase, an 
 not the player, started the command. When the game
 says no on purpose (too fast, a menu, on foot) or does not answer in time, nothing is pressed or clicked: on foot `I` would open
 the inventory instead of switching the thrusters. Steps one after another combine actions and keys, as in the
-Computer's launch and landing sequences. The shipped Computer's power, gear, VTOL, decoupled and light switches have
+Computer's launch and landing sequences:
+
+```yaml
+- name: Headlights On
+  actions:
+    - sc_action:
+        action_name: v_lights_on
+        # hold_ms: 500   only for an action the game lets you hold
+      keyboard:          # the fallback, never pressed as well
+        hotkey: l
+```
+
+Main power and thrusters are not switched off through the game while the ship is above a planet and not landed: it would
+fall. In a command with several steps they are not switched off anywhere in flight. In space, a command of its own
+may do it. The key is not pressed either.
+
+The shipped Computer's power, gear, VTOL, decoupled and light switches have
 both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
 
 The three that cannot be undone (`v_eject`, `v_emergency_exit`, `v_self_destruct`) always need a yes to a question, also
-when the player asked for them. Any other command does the same with `confirm: true` ("Ask first" in the client).
+when the player asked for them. Any other command does the same with `confirm: true` ("Ask first" in the client). The shipped Computer has it on for Jettison Cargo, where the player can switch it off.
 
 The game's actions need the player's own order, as CIG's SDK terms ask. A command that a skill starts by itself runs
 its keys, clicks and other steps as ever, but never sends a game action: with a step that has nothing else, the
@@ -88,6 +129,11 @@ See the [skill API](../skills/README.md#selfwingmansc_telemetry--star-citizens-o
 
 ## Testing without the game
 
+The quickest way is the simulator in the cockpit: it feeds Core directly and needs neither the game nor telemetry switched
+on. It takes game actions as well and answers like the game, but not every action changes something in it: the
+ejection seat, the emergency exit and the self-destruct are accepted without an effect.
+
+To test the connection itself, use the fake game.
 `scripts/sc_telemetry_fake.py` is a fake game on `127.0.0.1:2942`: it flies a short session (power on, take off,
 a lock, hits, shields down, a quantum jump, a reward, low fuel, landing, going down, a respawn) at 20 frames a
 second. Say you play Star Citizen and switch telemetry on in Settings > Star Citizen, then:

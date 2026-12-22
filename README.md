@@ -66,9 +66,13 @@ A transparent overlay on top of your game, on Windows, macOS and Linux. It is pa
 
 ### Star Citizen telemetry (unstable)
 
-In Star Citizen 5.0, enable Game Telemetry under Comms and copy the passphrase to Wingman's Star Citizen settings.
-The live stream adds shields, quantum travel, ship health and pilot data to the information from Game.log.
-For player-requested commands, enable Game Telemetry Actions separately. See the [setup and data flow](docs/star-citizen-telemetry.md).
+Star Citizen 5.0 sends live data about your ship and your pilot: shields, quantum travel, fuel, damage, health. Your Wingmen react to it and answer questions about it. Switch it on in **Settings > Star Citizen**, and Wingman sets up the game for you; restart Star Citizen afterwards.
+
+With game actions switched on as well, your commands can use the game's own actions, like the lights or the landing gear, with the key as the fallback. They only run when you ask for them or say yes. For ejecting, the emergency exit and the self-destruct your Wingman always asks first, and you can switch that on for any other command. See the [setup and data flow](docs/star-citizen-telemetry.md).
+
+### Star Citizen cockpit (unstable)
+
+The same data on a cockpit you arrange yourself. It follows what you do, from walking around to combat and quantum travel. Put it in windows on a second screen, open it on a tablet or phone by scanning a code, or send it to OBS with a click. The store has cockpits other players made, and a simulator plays everything without the game. See [docs/star-citizen-cockpit.md](docs/star-citizen-cockpit.md).
 
 ### Star Citizen log reader
 
@@ -157,13 +161,15 @@ Wingman AI is deeply rooted in the _Star Citizen_ community, and most of our mem
 - live data from UEX Corp and StarHead, local times from VerseTime and lore from Galactapedia
 - Star Citizen pronunciation and transcription lists, so terms like aUEC or QT come out right
 
+[Telemetry](#star-citizen-telemetry-unstable), which the [cockpit](#star-citizen-cockpit-unstable) needs, stays off until you switch it on and agree.
+
 You can change the answer, the game folder and every single feature later in **Settings > Star Citizen**.
 
 ### Is it just for Star Citizen?
 
 **No.** Wingman AI is a universal tool that runs alongside any game or program, as your copilot or as a character to roleplay with. Have air traffic control in _Microsoft Flight Simulator_, or talk to Shadowheart in _Baldur's Gate 3_ in her own cloned voice.
 
-It does not hook into games. It presses system-wide keys, which of course reach the game, and in _Star Citizen_ it reads the log file the game writes anyway. It never reads or changes a game's memory. We're not affiliated with CIG or _Star Citizen_ in any way.
+It does not hook into games. It presses system-wide keys, which of course reach the game, and in _Star Citizen_ it reads the log file the game writes anyway and, if you switch it on, the telemetry the game offers itself. It never reads or changes a game's memory. We're not affiliated with CIG or _Star Citizen_ in any way.
 
 The video that started it all, our first prototype from 2023:
 
