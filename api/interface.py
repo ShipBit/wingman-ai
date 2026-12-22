@@ -2076,6 +2076,16 @@ class ScCockpitMoney(BaseModel):
     text: str
 
 
+class ScCockpitHand(BaseModel):
+    """What the player holds: a weapon, a tool, a drink."""
+
+    item: str
+    """Its name in the game."""
+    class_name: str
+    """The game's class of it, e.g. behr_rifle_ballistic_01."""
+    since: Optional[float]
+
+
 class ScCockpitGameLog(BaseModel):
     """What Star Citizen's Game.log knows now and the telemetry does not, for the cockpit. Values are the last the
     log reported, not continuous readings."""
@@ -2107,6 +2117,8 @@ class ScCockpitGameLog(BaseModel):
     """Unix time the log last said the CrimeStat went up; None when it has not."""
     last_money: Optional[ScCockpitMoney]
     """None until money moved."""
+    in_hand: Optional[ScCockpitHand]
+    """None with empty hands, or when the log has not said."""
 
 
 class ScCockpitEvent(BaseModel):

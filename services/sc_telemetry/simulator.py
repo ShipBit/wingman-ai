@@ -109,6 +109,8 @@ class Ship:
     """The game's vehicle type: SPACESHIP, or GRAVLEV for a hover bike."""
     systems: tuple[str, ...] | None = None
     """The power groups it has; None for all of POWER_ORDER."""
+    described: bool = True
+    """Whether the game sends the vehicle itself; of a rover only the seat and the weapons come (Ursa recording)."""
 
 
 SHIPS = {
@@ -124,6 +126,8 @@ SHIPS = {
     # A hover bike: no shields, no life support, no countermeasures (the December session's rider said as much).
     "dragonfly": Ship("DRAK_Dragonfly", "Drake Interplanetary", 908250114377, ("KLWE_LaserRepeater_S1",), 0, 0, 0,
                       kind="GRAVLEV", systems=("powerplants", "coolers", "engines", "sensors", "weapons")),
+    "ursa": Ship("RSI_Ursa_Rover", "Roberts Space Industries", 906278872044, ("KLWE_LaserRepeater_S1",) * 2, 0, 0, 0,
+                 kind="GROUND", described=False),
 }
 
 PLACES = {
@@ -256,6 +260,8 @@ ARMISTICE_OUT = hud("Leaving Armistice Zone - Caution Advised")
 HANGAR_READY = hud("Hangar Request Completed")
 RIFLE = ("behr_rifle_ballistic_01", 909156700101)
 """A P4-AR, the rifle the on-foot fights draw."""
+PISTOL = ("klwe_pistol_energy_01", 909156700102)
+MULTITOOL = ("grin_multitool_01", 909156700103)
 DELIVERY = "5d0c6c1e-3f0a-4c55-9a43-4b8f0d1e2a01"
 """The mission id of the tracked delivery (CONTRACT)."""
 BOUNTY = "9b7e2f44-1c3d-4e8a-b0f5-77a1c2d3e4f5"
@@ -329,8 +335,8 @@ def _eva(inside: bool = False) -> list[Beat]:
         beat("In the airlock of ARC-L1", place="arc_l1", log=() if inside else (arrived("RR_ARC_L1"), ARMISTICE_IN)),
         beat("Outer door open: EVA", locomotion="eva", gravity=0.0, pressure=0.0012, temp=-0.3, breathable=False,
              place="arc_l1_space", heart=72.0, log=(ARMISTICE_OUT,)),
-        beat("Drifting along the hull", 1.5, oxygen=0.82, temp=-0.6, heart=78.0),
-        beat("Back to the airlock", oxygen=0.74, heart=84.0),
+        beat("Drifting along the hull", 1.5, oxygen=0.82, temp=-0.6, heart=78.0, log=(in_hand(*MULTITOOL),)),
+        beat("Back to the airlock", oxygen=0.74, heart=84.0, log=(holster(*MULTITOOL, port="utility_attach_1"),)),
         beat("Inside again", snap=True, locomotion="on_foot", gravity=SHIP_GRAVITY, pressure=1.0, temp=21.0, breathable=True,
              place="arc_l1", oxygen=1.0, heart=66.0, log=(ARMISTICE_IN,)),
     ]
@@ -546,6 +552,19 @@ def _hover_bike() -> tuple[dict, list[Beat]]:
     ]
 
 
+def _rover() -> tuple[dict, list[Beat]]:
+    """A drive in an Ursa Rover, after the October recording: the game describes no vehicle, so there is no speed, no
+    fuel and no hull, only the seat, the weapons and the player."""
+    rover = dict(temp=21.0, pressure=1.0, breathable=True, planet=True, place="outpost", heart=60.0, linked=True)
+    return {**board("ursa"), **rover}, [
+        beat("Sitting in the Ursa Rover", seconds=8),
+        beat("Driving away from the outpost", place="arccorp", heart=68.0),
+        beat("Bouncing over the rocks", heart=84.0),
+        beat("Back at the outpost", place="outpost", heart=66.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=64.0),
+    ]
+
+
 def _on_foot_combat() -> tuple[dict, list[Beat]]:
     """A fight at an outpost on foot. The telemetry has no on-foot weapon: health falling is what the game shows of
     it, in steps of hits, and a med pen bringing it back."""
@@ -558,8 +577,8 @@ def _on_foot_combat() -> tuple[dict, list[Beat]]:
              log=(injury("Severe", "Left arm", 1), hud("Bleeding"))),
         # The med pen brings health back, not the injuries: those wait for a med bed.
         beat("Med pen", health=86.0, heart=132.0, log=(holster(*RIFLE),)),
-        beat("Clearing the last hostile", health=71.0, heart=124.0, log=(in_hand(*RIFLE),)),
-        beat("Area clear", 2.0, heart=84.0, log=(holster(*RIFLE),)),
+        beat("Clearing the last hostile", health=71.0, heart=124.0, log=(in_hand(*PISTOL),)),
+        beat("Area clear", 2.0, heart=84.0, log=(holster(*PISTOL, port="wep_sidearm"),)),
     ]
 
 
@@ -607,6 +626,8 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
         return _turret()
     if scenario == "hover-bike":
         return _hover_bike()
+    if scenario == "rover":
+        return _rover()
     if scenario == "eva":
         return {"place": "arc_l1"}, _eva()
     if scenario == "flight":
@@ -635,7 +656,7 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
 
 
 SCENARIOS = ("tour", "demo", "on-foot", "on-foot-combat", "power-restart", "eva", "flight", "combat", "transit",
-             "turret", "hover-bike")
+             "turret", "hover-bike", "rover")
 
 
 # The test states of the live view, by the mode and the situations each brings on screen (services/sc_telemetry/
@@ -663,7 +684,8 @@ CATALOG: tuple[dict, ...] = (
     {"id": "combat", "mode": "ship", "situations": ("combat",), "video": False,
      "recordings": ("combat_2026-10-28", "countermeasures_2026-10-28")},
     {"id": "turret", "mode": "turret", "situations": (None,), "video": False, "recordings": ()},
-    {"id": "hover-bike", "mode": "ground_vehicle", "situations": (None,), "video": False,
+    {"id": "hover-bike", "mode": "ground_vehicle", "situations": (None,), "video": False, "recordings": ()},
+    {"id": "rover", "mode": "ground_vehicle", "situations": (None,), "video": False,
      "recordings": ("ursa_2026-10-28",)},
 )
 
@@ -752,7 +774,8 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             actor["state"]["crew_role"] = "ACTOR_CREW_ROLE_GUNNER"
         if s["linked"]:
             actor["state"].setdefault("crew_role", "ACTOR_CREW_ROLE_PILOT")
-            frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
+            if ship.described:
+                frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
             frame["weapons"] = _weapons(s, ship, t)
     return _live_only(frame) if live else frame
 

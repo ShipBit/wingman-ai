@@ -30,9 +30,11 @@ from services.file import get_generated_files_dir
 from services.printr import Printr
 from services.sc_telemetry import windows_env
 from services.sc_telemetry.events import TelemetryEvent
+from services.sc_telemetry.ground_seats import ground_vehicle_of
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.health import GameLogCheck
 from services.sc_telemetry.setup import set_up_in
+from services.sc_gamelog.item_names import vehicle_name
 from services.star_citizen.game_folder import ENVIRONMENTS
 
 FRAME_STALE_S = 3.0
@@ -560,8 +562,13 @@ class ScTelemetryService:
     def status(self) -> ScTelemetryStatus:
         vehicle = None
         with self._lock:
-            if self._state and self._fresh() and self._state.get("vehicle"):
-                vehicle = self._state["vehicle"]["display_name"]
+            if self._state and self._fresh():
+                if self._state.get("vehicle"):
+                    vehicle = self._state["vehicle"]["display_name"]
+                elif self._situation.state.mode == "ground_vehicle":
+                    # A rover sends no vehicle; its seat says which one it is.
+                    rover = ground_vehicle_of((self._state.get("player") or {}).get("seat"))
+                    vehicle = vehicle_name(rover) if rover else None
         state = self._current_state()
         return ScTelemetryStatus(
             state=state,

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
 
 from services.sc_gamelog.service import GameEvent
-from services.sc_telemetry.cockpit import CockpitWatch, from_gamelog, from_telemetry, gamelog_section, merge
+from services.sc_telemetry.cockpit import CockpitWatch, from_gamelog, from_telemetry, gamelog_section, in_hand, merge
 from services.sc_telemetry.events import make_event
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.simulator import SCENARIOS, render, timeline
@@ -112,6 +112,24 @@ def test_the_log_state_reads_as_the_cockpit_s_section_and_a_respawn_heals():
     # The telemetry saw a respawn after the head injury: a new body, only the later injury is left.
     assert [i["part"] for i in gamelog_section(state, events, cleared_at=T0 + 2)["injuries"]] == ["torso"]
     assert gamelog_section(None, [])["available"] is False
+
+
+def test_what_the_player_holds():
+    rifle, tool = hand(T0, "behr_rifle_ballistic_01", "9"), hand(T0 + 5, "grin_multitool_01", "7")
+    holds = lambda *events, **rest: (in_hand(reversed(events), "TestPilot", **rest) or {}).get("class_name")
+    assert holds() is None
+    assert in_hand([rifle], "TestPilot") == {"item": "P4-AR Rifle", "class_name": "behr_rifle_ballistic_01", "since": T0}
+    assert holds(rifle, tool) == "grin_multitool_01"
+    # Tools go to the belt, not to a holster.
+    assert holds(rifle, tool, hand(T0 + 6, "grin_multitool_01", "7", "utility_attach_1")) is None
+    # Something else put away leaves the hand as it is; so does what another player draws.
+    assert holds(rifle, hand(T0 + 6, "utfl_melee_01", "5", "utility_attach_2")) == "behr_rifle_ballistic_01"
+    other = log_event("attachment_received", T0 + 7, player_name="Other", port="weapon_attach_hand_right",
+                      item_short_name="klwe_pistol_energy_01", entity_id="3")
+    assert holds(rifle, other) == "behr_rifle_ballistic_01"
+    # Downed or in a new body, the hands are empty.
+    assert holds(rifle, log_event("incapacitated", T0 + 8)) is None
+    assert holds(rifle, since=T0 + 9) is None
 
 
 def play(scenario: str, seconds: float, step: float = 0.25):

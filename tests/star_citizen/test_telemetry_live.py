@@ -121,3 +121,14 @@ def test_health_reads_out_of_100_after_an_injury_lowered_the_maximum():
     health = next(f for g in view(frame) for f in g["fields"] if f["source"] == "actor.vitals.health")
     assert round(health["ratio"], 3) == 0.518
 
+
+def test_the_heading_is_left_out_in_space_where_the_game_lets_it_stand_still():
+    def shown(altitude):
+        instruments = {"heading": 18.4, "speed": 120.0, **altitude}
+        frame = {"vehicle": {"state": {"flight": {"instruments": instruments}}}}
+        return {f["id"] for group in live.view(frame) for f in group["fields"]}
+
+    assert {"heading", "speed"} <= shown({"altitude": 1523.4})
+    assert "heading" not in shown({"altitude": 3.4028235e38})
+    assert "heading" not in shown({})
+    assert "speed" in shown({})

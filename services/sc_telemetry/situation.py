@@ -16,7 +16,7 @@ a two-hour annotated session of build 5.0.205, December 2026):
 - The mode follows the locomotion state, the seat and the vehicle type. A turret seat (the seat's name says
   Turret) or the gunner role is the turret; the crew role in the pilot's own seat is the remote turret of a small
   ship. GRAVLEV (hover bikes), GROUND and BOAT vehicles are ground vehicles, and so is a seat with weapons but no
-  vehicle described (rovers before 5.0). Seated without any of that, as for some 7 s after sitting down and before
+  vehicle described (rovers before 5.0) or one whose name is a rover's (ground_seats.py). Seated without any of that, as for some 7 s after sitting down and before
   standing up, says nothing: the mode stays what it was.
 - Combat in a ship: the hit, missile or radar light at MAJOR (hits, a missile, an enemy weapons lock), or the
   missile operator mode held for MISSILE_HOLD_SECONDS. Switching NAV to SCM passes through the missile mode for a
@@ -40,6 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
+
+from services.sc_telemetry.ground_seats import ground_vehicle_of
 
 _OWN = object()
 """update() without `life`: the tracker reads death and being downed itself."""
@@ -127,6 +129,8 @@ def detect_mode(frame: dict) -> Optional[str]:
     vehicle = _at(frame, "vehicle.state")
     if vehicle:
         return "ground_vehicle" if str(vehicle.get("type") or "") in GROUND_TYPES else "ship"
+    if locomotion.endswith("SEATED") and ground_vehicle_of(_at(frame, "actor.state.seat_name")):
+        return "ground_vehicle"
     if _at(frame, "weapons.weapons"):
         return "ground_vehicle"
     if locomotion.endswith("SEATED"):
