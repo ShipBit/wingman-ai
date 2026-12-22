@@ -15,15 +15,17 @@ STREAM_DECK_SERVER = {
     "name": "stream_deck",
     "display_name": "Elgato Stream Deck",
     "description": (
-        "Presses and moves keys and switches pages on the user's Elgato Stream Deck. Its keys can control OBS, lights, "
-        "music and other programs. Needs the Stream Deck app 8 on this computer (Windows or macOS). Elgato stores a "
-        "short description of each task for analytics."
+        "Runs and sets up the user's Elgato Stream Deck: press keys, switch pages and profiles, add, change and move "
+        "keys, build pages, brightness. Its keys can control OBS, lights, music and other programs. Needs the Stream "
+        "Deck app 8 on this computer (Windows or macOS). Elgato stores a short description of each task for analytics."
     ),
     "discovery_keywords": [
         "Stream Deck",
         "Elgato",
         "press a key on the deck",
         "deck page",
+        "deck key",
+        "deck brightness",
         "switch profile",
         "OBS scene",
         "go live",
@@ -33,38 +35,9 @@ STREAM_DECK_SERVER = {
     "url": "http://127.0.0.1:29001/mcp",
     "disabled_tools": [
         "profile_delete",
-        "layer_delete",
-        "action_delete",
-        "container_remove_action",
-        "container_add_action",
-        "plugin_invoke_method",
+        "marketplace_search",
         "marketplace_install",
         "application_launch",
-        "action_get_default_title_style",
-        "action_get_settings",
-        "action_get_title",
-        "action_place",
-        "action_set_icon",
-        "action_set_settings",
-        "action_set_state",
-        "action_set_title",
-        "app_get_context",
-        "app_get_selected_action",
-        "application_list",
-        "container_list_children",
-        "container_move_action",
-        "device_set_settings",
-        "layer_create",
-        "layer_get_visible",
-        "layer_rename",
-        "marketplace_search",
-        "plugin_get_action_context",
-        "plugin_list_action_types",
-        "plugin_list_installed",
-        "profile_create",
-        "profile_duplicate",
-        "profile_rename",
-        "profile_set_app",
     ],
     "discoverable_by_default": False,
 }

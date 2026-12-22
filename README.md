@@ -101,6 +101,7 @@ Skills are Python modules that give a Wingman new abilities. Grant one to a Wing
 - **Star Citizen**
   - **Star Citizen Events**: your Wingman reacts in character to what the game log and the game's own telemetry show (missions, zones, trades, shields, hits, quantum jumps, vitals), and knows where you are, your missions and the state of your ship
   - **Star Citizen Accountant**: books trades and rewards from the game log and tracks money, cargo, refining, fleet and plans, with a dashboard for your computer or phone
+  - **Stream Deck Pages**: turns your Elgato Stream Deck to the page that fits what you are doing, such as combat, landing or mining ([docs/stream-deck.md](docs/stream-deck.md))
   - **UEX Corp**: trade routes, commodity prices, locations, ships and items from UEX community data
 - **Other games** (Windows only)
   - **MSFS2020 Control**: controls Microsoft Flight Simulator 2020/2024 and reads its data via SimConnect
@@ -124,7 +125,7 @@ Every subscription plan, Free included, gets our hosted servers:
 - **Perplexity**: AI search with citations, with your own API key
 - **ElevenLabs**: images, video, speech, transcription and voices, signed in with your own ElevenLabs account ([docs/mcp-oauth.md](docs/mcp-oauth.md))
 
-An entry for the **Stream Deck** app's own MCP server is included too: your Wingman presses keys and switches pages on your Elgato Stream Deck ([docs/stream-deck.md](docs/stream-deck.md)).
+An entry for the **Stream Deck** app's own MCP server is included too: your Wingman runs and sets up your Elgato Stream Deck ([docs/stream-deck.md](docs/stream-deck.md)).
 
 ### AI providers
 

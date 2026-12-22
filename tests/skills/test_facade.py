@@ -5,6 +5,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 import yaml
 
 from api.enums import TtsProvider, WingmanProTtsProvider
@@ -259,3 +260,22 @@ def test_a_spelling_a_skill_adds_is_shown_to_the_user(monkeypatch):
     assert len(shown) == 1
     text, source = shown[0]
     assert "Houston" in text and "Hurston" in text and source == "Bob"
+
+
+def test_a_skill_calls_an_mcp_server_in_the_background():
+    async def call_tool(name, arguments):
+        return f"{name} {arguments}"
+
+    registry = SimpleNamespace(
+        get_connected_server_names=lambda: {"deck"},
+        is_mcp_tool=lambda name: name == "mcp_deck_show",
+        call_tool=call_tool,
+    )
+    # Nothing else of the Wingman is there: no chat, no conversation.
+    tools = facade.SkillTools(SimpleNamespace(mcp_registry=registry))
+
+    assert asyncio.run(tools.call_server("deck", "show", {"page": 1})) == "mcp_deck_show {'page': 1}"
+    with pytest.raises(facade.FacadeError, match="not connected"):
+        asyncio.run(tools.call_server("other", "show"))
+    with pytest.raises(facade.FacadeError, match="switched it off"):
+        asyncio.run(tools.call_server("deck", "delete"))

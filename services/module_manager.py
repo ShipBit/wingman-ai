@@ -14,7 +14,7 @@ from api.interface import (
     SkillToolInfo,
 )
 from services.file import get_custom_skills_dir
-from services.features import drop_unreleased_features
+from services.features import drop_unreleased_features, released
 from services.platform_utils import drop_other_platform_properties
 from services.printr import Printr
 from skills.skill_base import Skill
@@ -312,6 +312,10 @@ class ModuleManager:
             skill_config = drop_unreleased_features(
                 drop_other_platform_properties(ModuleManager.read_config(skill_config_path))
             )
+
+            # A skill that is nothing without a feature this build does not offer yet.
+            if skill_config and not released(skill_config.get("feature")):
+                continue
 
             logo = None
             logo_path = path.join(path.dirname(skill_config_path), "logo.png")

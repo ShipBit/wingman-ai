@@ -1176,7 +1176,7 @@ How it is shown:
 - Within a group, the properties keep the order of the manifest.
 - A group with a `toggle` shows that boolean setting as an "Enabled" switch at the right of its heading, like the other panels, and not again inside the group. While it is off, the group's settings are hidden.
 - A skill without `property_groups` shows one flat list.
-- A group with `feature: sc_telemetry` belongs to a feature that is not released on every update channel yet (`services/features.py`). In a build for a channel without it, Core drops the group and its settings, and the UI never shows them. Under `unreleased: {sc_telemetry: {description: ...}}` the skill gives fields, like its description, that replace its own in such a build.
+- A group with `feature: sc_telemetry` belongs to a feature that is not released on every update channel yet (`services/features.py`). In a build for a channel without it, Core drops the group and its settings, and the UI never shows them. Under `unreleased: {sc_telemetry: {description: ...}}` the skill gives fields, like its description, that replace its own in such a build. A skill that is nothing without the feature has `feature: sc_telemetry` at the top level of its manifest and is not offered there at all.
 
 When and how to group:
 
@@ -1781,6 +1781,7 @@ Every callable function the wingman has: your `@tool`s, other active skills' too
 | `.all()` | Tuple of `ToolDescriptor` for every callable function (with params). |
 | `.icon(name)` | Path to the owning skill's `logo.png`, or `None` (MCP tools / no logo). For UIs that show a per-tool icon. |
 | `.servers()` | Active MCP servers as dicts (`name`, `display_name`, `connected`, `tools`). |
+| `await .call_server(server, tool, arguments=None)` → `str` | Call a tool of an MCP server in the background (since 3.3.2): nothing shows in the chat or reaches the conversation, and the AI need not have activated the server. Use the server's own names, without the `mcp_` prefix. Raises `FacadeError` when the server is not connected or the user switched the tool off. |
 | `await .invoke(name, arguments=None)` → `ToolResult` | Call a function by name. Returns a **`ToolResult`** (`.response`, `.instant_response`, `.skill`, `.label`) — not a 4-tuple. |
 
 ### `self.wingman.conversation` — the live conversation

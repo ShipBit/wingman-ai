@@ -707,6 +707,21 @@ class SkillTools:
             })
         return tuple(out)
 
+    async def call_server(self, server: str, tool: str, arguments: dict | None = None) -> str:
+        """Call a tool of one of the wingman's MCP servers in the background and return its answer.
+
+        Unlike `invoke`, nothing shows in the chat and nothing reaches the conversation, and the model need not have
+        activated the server. `server` and `tool` are the server's own names, without the `mcp_` prefix. Raises
+        FacadeError when the server is not connected or the user switched the tool off. What goes wrong in the call
+        comes back as text."""
+        mcp = self._wingman.mcp_registry
+        name = f"mcp_{server}_{tool}"
+        if not mcp or server not in mcp.get_connected_server_names():
+            raise FacadeError(f"The MCP server '{server}' is not connected.")
+        if not mcp.is_mcp_tool(name):
+            raise FacadeError(f"The MCP server '{server}' does not offer '{tool}', or the user switched it off.")
+        return await mcp.call_tool(name, arguments or {})
+
     async def invoke(self, name: str, arguments: dict | None = None) -> "ToolResult":
         result = await self._wingman.execute_command_by_function_call(name, arguments or {})
         func_resp, instant_resp, used_skill, label = (list(result) + [None, None, None, None])[:4]

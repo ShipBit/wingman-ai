@@ -1,7 +1,7 @@
 # Stream Deck
 
-A Wingman can press keys and switch pages on an Elgato Stream Deck: "I'm going live", "show me the combat page". It
-uses the MCP server built into the Stream Deck app, version 8 or later, on Windows and macOS.
+A Wingman can run and set up an Elgato Stream Deck: "I'm going live", "show me the combat page", "add a page for trading",
+"make the deck darker". It uses the MCP server built into the Stream Deck app, version 8 or later, on Windows and macOS.
 
 ## Setup
 
@@ -27,15 +27,24 @@ Your Wingman presses it when it thinks you asked for it, and it can mishear you.
 regret. In Star Citizen that is above all eject, self-destruct and emergency exit: Wingman never sends them over its own
 connection to the game, but it cannot tell what a key on your deck does.
 
+## Pages that follow the game
+
+With the skill **Stream Deck Pages**, the deck shows the page that fits what you are doing in Star Citizen: combat, take-off
+and landing, quantum travel, mining, salvage, scanning, turret, on foot or in a ground vehicle. It needs Star Citizen's
+telemetry.
+
+Give your pages or profiles the names from the skill's settings, or enter your own names there. It switches when your
+situation changes and leaves the deck alone after that, so a page you open yourself stays. If there is no page for a
+situation in a ship, the page for "Ship" shows.
+
+The skill uses no AI: your Wingman says nothing about it, and the conversation does not grow. It only turns pages and never
+presses a key. CIG's StarDeck plugin turns the pages of its own profile itself. Do not use both for the same deck.
+
 ## What is switched off
 
-Only the tools for pressing and moving keys and for switching pages are on. The others can be switched on in the MCP settings:
-
-- **Building pages by voice**, such as `layer_create`, `action_place` and `action_set_title`. They make every request to the
-  AI much larger.
-- **Better left off:** `profile_delete`, `layer_delete`, `action_delete`, `container_remove_action`,
-  `container_add_action`, `plugin_invoke_method`, `marketplace_install` and `application_launch`. They delete, replace,
-  install or start things, and one misheard sentence is enough.
+Everything for running and setting up the deck is on. Off are only `profile_delete`, because a misheard sentence could cost
+you a whole profile, `marketplace_search` and `marketplace_install`, and `application_launch`, which starts any program on
+your computer. You can switch them on in the MCP settings.
 
 ## Privacy
 

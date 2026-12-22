@@ -30,7 +30,7 @@ Additional reference documentation:
 - **[What Wingman AI shortens, and when](context-and-shortening.md)** - Every place where tool responses, the conversation or skill input get cut, cleared or summarized, with example scenarios
 - **[CI/CD Pipeline](ci-cd.md)** - How Core is built and staged
 - **[MCP OAuth](mcp-oauth.md)** - How hosted MCP servers that need OAuth are connected
-- **[Stream Deck](stream-deck.md)** - Pressing keys and switching pages on an Elgato Stream Deck
+- **[Stream Deck](stream-deck.md)** - Running and setting up an Elgato Stream Deck, and pages that follow Star Citizen
 - **[Available Edge TTS Voices](available-edge-tts-voices.md)** - Complete list of available voices for Edge TTS
 
 ## Additional Resources

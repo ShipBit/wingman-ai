@@ -12,6 +12,8 @@ A skill marks the settings of such a feature with `feature: <name>` on their
 property group: Core drops the group and its settings where the feature is not
 released, so the UI never offers them. Under `unreleased: {<name>: {...}}` a
 skill names manifest fields, like its description, that replace its own there.
+A skill that is nothing without the feature says `feature: <name>` itself and
+is not offered at all.
 """
 
 from services import build_channel
@@ -26,7 +28,7 @@ RELEASED_ON: dict[str, tuple[str, ...]] = {
 """The channels each feature is released on. A feature not listed is released everywhere."""
 
 
-def released(feature: str) -> bool:
+def released(feature: str | None) -> bool:
     channels = RELEASED_ON.get(feature)
     if channels is None or build_channel.CHANNEL in channels:
         return True
