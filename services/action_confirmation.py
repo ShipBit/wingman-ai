@@ -89,9 +89,10 @@ class Confirmation:
         self._opened = self._expires = 0.0
         self._voice = False
 
-    def reserve(self, question, action, target, origin):
+    def reserve(self, question, action, target, origin, replace=False):
+        """`replace`: the player's own request takes the place of a question that is still open."""
         with self._lock:
-            if self._pending and (not self._opened or self._expires > time.monotonic()):
+            if self._pending and not replace and (not self._opened or self._expires > time.monotonic()):
                 return None
             self._opened = self._expires = 0.0
             self._voice = False
@@ -113,6 +114,12 @@ class Confirmation:
         with self._lock:
             if self._pending is proposal:
                 self._pending = None
+
+    @property
+    def waiting(self) -> bool:
+        """A question is on its way or can still be answered."""
+        with self._lock:
+            return bool(self._pending and (not self._opened or time.monotonic() < self._expires))
 
     @property
     def listening(self) -> bool:

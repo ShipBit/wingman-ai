@@ -1031,6 +1031,33 @@ commands:
     actions:
       - sc_action:
           action_name: v_flight_advanced_hud_off
+  - name: Eject
+    description: Fire the ejection seat out of a ship in flight. The ship is lost. Not for getting up from the seat.
+    category_id: 8483a2f5-5273-435f-82ee-561c5a485317
+    is_system_command: false
+    force_instant_activation: false
+    confirm: true
+    actions:
+      - sc_action:
+          action_name: v_eject
+  - name: Emergency Exit
+    description: Leave the seat and the ship at once, also in flight. Not for getting up normally.
+    category_id: 8483a2f5-5273-435f-82ee-561c5a485317
+    is_system_command: false
+    force_instant_activation: false
+    confirm: true
+    actions:
+      - sc_action:
+          action_name: v_emergency_exit
+  - name: Self Destruct
+    description: Start the ship's self-destruct countdown. It destroys the ship.
+    category_id: 8483a2f5-5273-435f-82ee-561c5a485317
+    is_system_command: false
+    force_instant_activation: false
+    confirm: true
+    actions:
+      - sc_action:
+          action_name: v_self_destruct
   - name: Toggle Helmet
     description: Put the helmet on or take it off, on foot. Never take it off where there is no air.
     category_id: 4071a26c-8eb8-4957-b020-fb0b33c88fc6

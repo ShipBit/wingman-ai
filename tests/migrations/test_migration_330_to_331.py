@@ -101,7 +101,7 @@ def test_an_untouched_computer_gets_every_shipped_command_and_step(computer):
         {"sc_action": {"action_name": "v_lights_on"}, "keyboard": {"hotkey": "l"}}
     ]
     assert not set(STATED).intersection(_names(migrated))
-    shipped = _computer()["commands"]
+    shipped = [c for c in _computer()["commands"] if not c.get("confirm")]  # Those came with 3.3.2.
     assert sorted(_names(migrated)) == sorted(c["name"] for c in shipped)
     for command in shipped:
         steps = [{k: v for k, v in a.items() if v is not None} for a in _command(migrated, command["name"])["actions"]]

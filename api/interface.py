@@ -817,6 +817,8 @@ class StarCitizenActionInfo(BaseModel):
     action_name: str
     category: str
     holdable: bool
+    asks_first: bool
+    """A command with it always asks the player before it runs, whatever its `confirm` says."""
 
 
 class CommandActionConfig(BaseModel):
@@ -888,6 +890,8 @@ class CommandConfig(BaseModel):
     """Optional: Faster - like Voice Attack! Provide phrases that will instantly activate the command (without AI roundtripping). You need to say the exact phrase to execute the command"""
     force_instant_activation: Optional[bool] = False
     """Optional: If true, the command will only be executed if the exact phrase is said. If false, the command will be executed if the exact phrase is said, or if the AI thinks it makes sense based on name and context."""
+    confirm: Optional[bool] = False
+    """Ask the player before the command runs, every time and whoever starts it. It runs after a yes."""
     responses: Optional[list[str]] = None
     """Optional: Provide responses that will be used when the command is executed. A random one will be chosen (if multiple)."""
     additional_context: Optional[str] = None

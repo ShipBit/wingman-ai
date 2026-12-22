@@ -24,8 +24,8 @@ The order does not matter: Wingman connects within seconds once the Stream Deck 
 ## Before you put a key on the MCP Deck
 
 Your Wingman presses it when it thinks you asked for it, and it can mishear you. Do not put keys there that you would
-regret. In Star Citizen that is above all eject, self-destruct and emergency exit: Wingman never sends them over its own
-connection to the game, but it cannot tell what a key on your deck does.
+regret. In Star Citizen that is above all eject, self-destruct and emergency exit: over its own connection to
+the game Wingman always asks you first, but it cannot tell what a key on your deck does.
 
 ## Pages that follow the game
 

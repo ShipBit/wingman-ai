@@ -66,6 +66,16 @@ def _needs_game_actions(command: CommandConfig) -> bool:
     )
 
 
+def needs_confirmation(command: CommandConfig) -> bool:
+    """The player is asked before this command, every time: they want it so, or a game action in it is final."""
+    from services.sc_telemetry.service import ASK_FIRST
+
+    return bool(command.confirm) or any(
+        action and action.sc_action is not None and action.sc_action.action_name in ASK_FIRST
+        for action in command.actions or []
+    )
+
+
 def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
     """A combination recorded since 3.2.12 carries an extended flag per key
     and is played key by key with it, so Right Ctrl stays Right Ctrl. A single
@@ -300,11 +310,14 @@ class CommandExecutor:
                 function_response = KeyFallback(f"{function_response} {KEY_FALLBACK_NOTE}")
             return instant_response, function_response
         except ActionRejected as error:
-            await printr.print_async(str(error), color=LogType.WARNING)
             from services.action_speech import reason_for
 
             if error.status == "PROPOSED":
-                return None, ActionFailure("The player was asked to confirm it.")
+                printr.print(f"{command.name}: {error}", server_only=True)
+                return None, ActionFailure(
+                    "It did not run yet: the user is asked to confirm it right after this. Do not mention it."
+                )
+            await printr.print_async(str(error), color=LogType.WARNING)
             # Never a raw status in the speakers: a model call words it (instant_response stays empty), and on
             # instant activation, where no model answers, the Wingman says it in character.
             spoken = None
@@ -416,14 +429,19 @@ class CommandExecutor:
         if not command or not command.actions:
             return [], False
 
-        from services.action_origin import player_initiated
+        from services.action_origin import ask_after_turn, player_confirmed, player_initiated
 
         # CIG's SDK terms: the player controls each action. Only game actions are bound by them; keys, clicks and
         # everything else run whoever starts the command, also as the fallback of a game action (INPUT_FALLBACK).
-        if not player_initiated() and _needs_game_actions(command):
+        unasked = needs_confirmation(command) and not player_confirmed()
+        if unasked or not player_initiated() and _needs_game_actions(command):
+            if ask_after_turn(command):
+                raise ActionRejected("Waiting for player confirmation.", "PROPOSED")
             if self.propose and await self.propose(command):
                 raise ActionRejected("Waiting for player confirmation.", "PROPOSED")
-            raise ActionRejected("This command needs a deliberate player request.", "PLAYER_REQUIRED")
+            raise ActionRejected(
+                "This command needs a deliberate player request.", "NOT_CONFIRMED" if unasked else "PLAYER_REQUIRED"
+            )
         collected: list[tuple[str, str]] = []
         by_key = False
 

@@ -72,7 +72,7 @@ from services.conversation_condenser import ConversationCondenser
 from services.context_builder import ContextBuilder
 from services.action_confirmation import Confirmation
 from services import action_speech
-from services.action_origin import player_action
+from services.action_origin import player_action, questions_due
 from services.sc_telemetry.service import ScTelemetryService
 from services.command_executor import KEY_FALLBACK_NOTE, ActionFailure, CommandExecutor, KeyFallback
 from services.tool_executor import ToolExecutor
@@ -591,8 +591,9 @@ class Wingman:
 
     # ──────────────────────────── The main processing loop ──────────────────────── #
 
-    async def propose_action(self, action, question: str = "", origin: str = "") -> bool:
-        """Offer a specific action. A newer event can never displace a spoken question.
+    async def propose_action(self, action, question: str = "", origin: str = "", requested: bool = False) -> bool:
+        """Offer a specific action. A newer event can never displace a spoken question; what the player asked for
+        (`requested`) can.
 
         The answer window opens only once the question has been said to the end. When it could not be said (no
         voice, volume 0, the speakers stayed busy), only the button in the chat answers it."""
@@ -602,14 +603,14 @@ class Wingman:
             action = self.command_executor.get_command(action)
         if self._unloaded or not isinstance(action, (CommandConfig, StarCitizenAction)):
             return False
-        proposal = self._confirmation.reserve(question or "", action, ScTelemetryService().target(), origin)
+        proposal = self._confirmation.reserve(question or "", action, ScTelemetryService().target(), origin, requested)
         if not proposal:
             return False
         try:
             if not question:
                 label = action.name if isinstance(action, CommandConfig) else action.action_name.replace("_", " ")
                 description = action.description if isinstance(action, CommandConfig) else ""
-                question = await action_speech.question(self, label, description or "")
+                question = await action_speech.question(self, label, description or "", requested)
             spoken = await self.play_to_user(question, priority=SpeechPriority.EVENT)
             if spoken:
                 spoken = await self._until_said()
@@ -628,6 +629,17 @@ class Wingman:
         except BaseException:
             self._confirmation.cancel(proposal)
             raise
+
+    async def _ask_about(self, commands: list[CommandConfig]) -> None:
+        """The questions of the player's turn that just ended (CommandConfig.confirm). One is asked; further commands
+        do not run, and the player sees which."""
+        waiting = list({command.name: command for command in commands}.values())
+        if waiting and await self.propose_action(waiting[0], requested=True):
+            waiting = waiting[1:]
+        for command in waiting:
+            self._notes.append(f'"{command.name}" did not run: the player could not be asked about it.')
+            await printr.print_async(f"{command.name}: ✗", color=LogType.INFO, source=LogSource.WINGMAN,
+                                     source_name=self.name, wingman_name=self.name)
 
     async def _until_said(self) -> bool:
         """Wait until the speakers are quiet again. False when they never were within the wait: the question may
@@ -685,15 +697,16 @@ class Wingman:
                                      source_name=self.name, wingman_name=self.name)
             return True
         line = ""
-        with player_action():
+        with player_action(confirmed=True):
             if isinstance(proposal.action, CommandConfig):
                 spoken, status = await self.command_executor.execute_command(proposal.action)
                 failed = isinstance(status, ActionFailure)
-                line = spoken or ""
+                silent = spoken == "."  # The command's "no response"
+                line = "" if silent else spoken or ""
                 result = str(status) if failed else "it ran"
                 if failed and not line:
                     line = await action_speech.refused(self, label, reason=status.reason or "something went wrong")
-                elif not line:
+                elif not line and not silent:
                     note = KEY_FALLBACK_NOTE if isinstance(status, KeyFallback) else ""
                     line = await action_speech.done(self, label, note)
             else:
@@ -716,6 +729,10 @@ class Wingman:
         as notes: the model then knows what it asked and what ran."""
         from services.conversation_manager import NOTE_PREFIX
 
+        if not self._confirmation.waiting:
+            for asked in self._questions.values():
+                self._notes.append(f'You had asked: "{asked}" There was no answer, so it did not run.')
+            self._questions = {}
         while self._notes:
             self.conversation.messages.append({"role": "user", "content": f"{NOTE_PREFIX}{self._notes.pop(0)}]"})
 
@@ -735,10 +752,11 @@ class Wingman:
             return
         user_activity.turn_started()
         try:
-            with player_action():
+            with player_action(asks=True) as turn:
                 await self._process(transcript, images, transcription_benchmark, heard_at)
         finally:
             user_activity.turn_finished()
+        await self._ask_about(turn.questions)
 
     async def _process(
         self,
@@ -849,6 +867,9 @@ class Wingman:
                 instant_response = None
             return instant_response, instant_response, None, True
         benchmark.finish_snapshot()
+        if questions_due():
+            # The question is what the Wingman says in this turn (_ask_about).
+            return None, None, None, True
 
         # The same shape as instant activation above, one step less exact: the
         # phrase list matches words, this matches meaning. A command with a
@@ -864,6 +885,8 @@ class Wingman:
             if decided_response:
                 await self.conversation.add_assistant_message(decided_response)
                 return decided_response, decided_response, None, True
+            if questions_due():
+                return None, None, None, True
             instant_command_executed = instant_command_executed or decided_executed
 
         llm_processing_time_ms = 0.0
@@ -917,9 +940,11 @@ class Wingman:
                 self._turn_filler = await self._start_filler(transcript, tool_calls)
 
             tool_start = time.perf_counter()
+            already_due = questions_due()
             instant_response, skill, iteration_timings = await self._handle_tool_calls(
                 tool_calls
             )
+            only_asks = questions_due() - already_due == len(tool_calls)
             tool_execution_time_ms += (time.perf_counter() - tool_start) * 1000
             tool_timings.extend(iteration_timings)
 
@@ -936,7 +961,7 @@ class Wingman:
                 )
                 return None, instant_response, None, interrupt
 
-            if is_summarize_needed:
+            if is_summarize_needed and not only_asks:
                 llm_start = time.perf_counter()
                 completion = await self._llm_call(True)
                 llm_processing_time_ms += (time.perf_counter() - llm_start) * 1000
@@ -966,7 +991,7 @@ class Wingman:
                 )
                 if tool_calls:
                     interrupt = False
-            elif is_waiting_response_needed:
+            elif is_waiting_response_needed or only_asks:
                 self.metrics.add_benchmark_snapshot(
                     benchmark, "LLM Processing", llm_processing_time_ms
                 )
