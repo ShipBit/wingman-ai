@@ -15,6 +15,7 @@ Bugs these tests pin:
 
 import os
 import shutil
+import time
 from os import listdir, makedirs, path
 
 import pytest
@@ -118,6 +119,114 @@ def test_an_interrupted_folder_is_used_when_it_is_all_there_is(users_dir, boot_c
     service = migration_service(boot_config_manager())
 
     assert service.find_latest_migratable_version(users_dir) == "3_1_4"
+
+
+def _worked_with(users_dir, version, days_ago, debug_mode=True):
+    """A version that was set up a month ago and whose settings the user changed `days_ago`."""
+    configs = make_old_version(users_dir, version, {"Star Citizen": {"Computer.yaml": None}})
+    settings = read_yaml(path.join(configs, "settings.yaml"))
+    settings["debug_mode"] = debug_mode
+    write_yaml(path.join(configs, "settings.yaml"), settings)
+    now = time.time()
+    for folder, _, files in os.walk(configs):
+        for name in files:
+            os.utime(path.join(folder, name), (now, now - 30 * 86400))
+    if days_ago is not None:
+        os.utime(path.join(configs, "settings.yaml"), (now, now - days_ago * 86400))
+    return configs
+
+
+def _contents(folder):
+    found = {}
+    for root, _, files in os.walk(folder):
+        for name in files:
+            with open(path.join(root, name), "rb") as stream:
+                found[path.relpath(path.join(root, name), folder)] = stream.read()
+    return found
+
+
+def test_going_back_to_an_older_version_ignores_the_newer_configs(users_dir, boot_config_manager):
+    """The newer folder was taken as the source, no step leads back from it, and the user got fresh settings."""
+    newer = _worked_with(users_dir, "99_0_0", days_ago=0, debug_mode=False)
+    _worked_with(users_dir, "3_1_4", days_ago=5)
+    before = _contents(newer)
+
+    _, service = boot_and_migrate(boot_config_manager)
+
+    assert "Migration completed successfully" in service.log_message
+    assert read_yaml(path.join(users_dir, VERSION_DIR, "configs", "settings.yaml"))["debug_mode"] is True
+    assert _contents(newer) == before
+
+
+def test_only_newer_configs_are_a_fresh_start(users_dir, boot_config_manager):
+    _worked_with(users_dir, "99_0_0", days_ago=0)
+    _, service = boot_and_migrate(boot_config_manager)
+    assert "No complete migration path" not in service.log_message
+    assert path.exists(path.join(users_dir, VERSION_DIR, "configs", ".migration"))
+
+
+def test_the_next_update_goes_on_from_the_configs_changed_last(users_dir, boot_config_manager):
+    """Tried 3.2.10, went back to 3.2.9 and worked there: the update must not bring the abandoned configs back."""
+    abandoned = _worked_with(users_dir, "3_2_10", days_ago=20, debug_mode=False)
+    before = _contents(abandoned)
+    _worked_with(users_dir, "3_2_9", days_ago=1)
+
+    boot_and_migrate(boot_config_manager)
+
+    assert read_yaml(path.join(users_dir, VERSION_DIR, "configs", "settings.yaml"))["debug_mode"] is True
+    # The way up passes 3.2.10. Its configs are still there as they were.
+    assert _contents(abandoned) == before
+    assert {d for d in listdir(users_dir) if d[0].isdigit()} == {"3_2_10", "3_2_9", VERSION_DIR}
+
+
+@pytest.mark.parametrize("killed", [False, True])
+def test_a_crash_on_the_way_brings_the_passed_version_back(users_dir, boot_config_manager, monkeypatch, killed):
+    abandoned = _worked_with(users_dir, "3_2_10", days_ago=20, debug_mode=False)
+    before = _contents(abandoned)
+    _worked_with(users_dir, "3_2_9", days_ago=1)
+    from services.config_migration_service import ConfigMigrationService as Service
+    from services.migrations.migration_3211_to_3212 import Migration3211To3212
+
+    execute, bring_back = Migration3211To3212.execute, Service._bring_back
+
+    def crash(self):
+        raise OSError("simulated crash")
+
+    monkeypatch.setattr(Migration3211To3212, "execute", crash)
+    if killed:  # Nothing runs any more after the crash.
+        monkeypatch.setattr(Service, "_bring_back", lambda self: None)
+    with pytest.raises(OSError):
+        boot_and_migrate(boot_config_manager)
+
+    monkeypatch.setattr(Migration3211To3212, "execute", execute)
+    monkeypatch.setattr(Service, "_bring_back", bring_back)
+    boot_and_migrate(boot_config_manager)
+
+    assert read_yaml(path.join(users_dir, VERSION_DIR, "configs", "settings.yaml"))["debug_mode"] is True
+    assert _contents(abandoned) == before
+
+
+def test_a_look_at_an_older_version_changes_nothing(users_dir, boot_config_manager):
+    _worked_with(users_dir, "3_2_10", days_ago=20)
+    configs = _worked_with(users_dir, "3_2_9", days_ago=None, debug_mode=False)
+    write_yaml(path.join(configs, "secrets.yaml"), {"wingman_pro": "token"})  # A sign-in, just now.
+    service = migration_service(boot_config_manager())
+    assert service.find_latest_migratable_version(users_dir) == "3_2_10"
+
+
+def test_untouched_versions_go_by_their_number(users_dir, boot_config_manager):
+    for version in ("3_2_9", "3_2_10", "3_1_4"):
+        _worked_with(users_dir, version, days_ago=None)
+    service = migration_service(boot_config_manager())
+    assert service.find_latest_migratable_version(users_dir) == "3_2_10"
+
+
+def test_an_empty_folder_does_not_hide_unfinished_configs_with_settings(users_dir, boot_config_manager):
+    configs = make_old_version(users_dir, "3_1_3", {"Star Citizen": {"Computer.yaml": None}})
+    os.remove(path.join(configs, ".migration"))
+    makedirs(path.join(users_dir, "3_1_4", "configs"))
+    service = migration_service(boot_config_manager())
+    assert service.find_latest_migratable_version(users_dir) == "3_1_3"
 
 
 # ── a crash in the middle ──────────────────────────────────────────────

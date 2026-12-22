@@ -21,6 +21,10 @@ from services.system_manager import LOCAL_VERSION, SystemManager
 
 MIGRATION_LOG = ".migration"
 MINIMUM_SUPPORTED_VERSION = "1_7_0"  # Versions older than this require a fresh start
+SET_ASIDE = ".aside"
+"""Ending of a version folder while a migration passes its version. Not a version name, so nothing else reads it."""
+SETUP_SECONDS = 60
+"""How long after its migration Core may still write a version's configs by itself, e.g. repairing settings on load."""
 
 
 def _version_key(version: str) -> list[int]:
@@ -58,6 +62,9 @@ class ConfigMigrationService:
         for _old, new, _cls in self.waiting_migrations:
             version = new.replace("_", ".")
             self.log(f"The migration to {version} waits until Core is {version}.")
+
+        # Left over when Core was killed in the middle of a migration.
+        self._bring_back()
 
         # Check if the latest version already exists with configs
         migration_file = path.join(self.latest_config_path, MIGRATION_LOG)
@@ -114,19 +121,28 @@ class ConfigMigrationService:
             # Only check 1.8.1 and 1.8.2 (most users come from 1.8.1, 1.8.2 was dev-only)
             self.migrate_audio_library()
 
+            # Configs of versions the chain passes on its way are the user's.
+            # They step aside, so a step neither mixes them in nor overwrites
+            # them, and are back once the chain is through.
+            self._set_aside(migration_chain[1:-1])
+
             # Version dirs that exist now. A dir the chain builds on its way
             # is gone again at the end; these stay.
             existing_versions = set(next(os.walk(self.users_dir))[1])
 
-            # Perform migrations along the pre-validated chain
-            for old_version, new_version in zip(
-                migration_chain, migration_chain[1:]
-            ):
-                try:
-                    self.perform_migration(old_version, new_version)
-                except Exception:
-                    self._cleanup_interrupted_step(new_version)
-                    raise
+            try:
+                # Perform migrations along the pre-validated chain
+                for old_version, new_version in zip(
+                    migration_chain, migration_chain[1:]
+                ):
+                    try:
+                        self.perform_migration(old_version, new_version)
+                    except Exception:
+                        self._cleanup_interrupted_step(new_version)
+                        raise
+            except Exception:
+                self._bring_back()
+                raise
 
             # Warn about custom skills that need manual review
             if custom_skills:
@@ -141,6 +157,7 @@ class ConfigMigrationService:
 
             self.audit_skill_availability()
             self._remove_intermediate_versions(migration_chain, existing_versions)
+            self._bring_back()
 
             self.log_highlight(
                 f"Migration completed successfully. Current version: {self.latest_version.replace('_', '.')}"
@@ -255,11 +272,14 @@ class ConfigMigrationService:
             )
 
     def find_latest_migratable_version(self, users_dir):
-        """Find the latest migratable version to start migration from.
+        """The version whose configs the migration starts from: the one the
+        user changed last.
 
-        Returns the latest migratable version present in the user's directory,
-        skipping intermediate versions and versions that are too old.
-        For example, if user has 1.8.1 and 1.8.2, migration starts from 1.8.2.
+        That is almost always the highest one. It is not when somebody went
+        back to an older Wingman and stayed there, e.g. from unstable to
+        production: their next update has to go on from the configs they have
+        been working with, not from the newer ones they left behind. Where the
+        user changed nothing, the highest version wins.
         """
         # Get all version directories (not just valid ones for migration)
         all_versions = next(os.walk(users_dir))[1]
@@ -268,20 +288,29 @@ class ConfigMigrationService:
             v for v in all_versions if v.replace("_", "").replace(".", "").isdigit()
         ]
         # Sort descending to get latest version first
-        version_dirs.sort(key=lambda v: [int(n) for n in v.split("_")], reverse=True)
+        version_dirs.sort(key=_version_key, reverse=True)
 
         # Version dirs that are the target of a known migration step but never
         # completed one (no .migration marker, written since 1.5.0) are partial
         # artifacts of an interrupted or aborted migration - e.g. the
         # template-only dir a broken update left behind. Never migrate FROM
         # those while a completed version exists; the real data lives in an
-        # older dir. If they're all we have, use the newest one anyway.
+        # older dir. If they're all we have, use the newest one with settings.
         migration_targets = {new for _, new, _ in self.migrations}
-        fallback = None
+        completed = []
+        partial = []
 
         for version in version_dirs:
             # Skip the target version
             if version == self.latest_version:
+                continue
+            # The user went back to an older Wingman. Nothing migrates
+            # backwards, so the newer configs wait untouched until that
+            # version, or a newer one, runs again.
+            if _version_key(version) > _version_key(self.latest_version):
+                self.log(
+                    f"Ignoring the configs of {version.replace('_', '.')}: they are newer than this version."
+                )
                 continue
             # Skip versions that are too old to migrate
             if self.is_version_too_old(version):
@@ -289,22 +318,56 @@ class ConfigMigrationService:
                     f"Ignoring legacy version {version.replace('_', '.')} (older than minimum supported {MINIMUM_SUPPORTED_VERSION.replace('_', '.')})"
                 )
                 continue
+            configs = path.join(users_dir, version, CONFIGS_DIR)
             # Skip version dirs without configs - nothing to migrate from
-            if not path.exists(path.join(users_dir, version, CONFIGS_DIR)):
+            if not path.exists(configs):
                 continue
             if version in migration_targets and not path.exists(
-                path.join(users_dir, version, CONFIGS_DIR, MIGRATION_LOG)
+                path.join(configs, MIGRATION_LOG)
             ):
                 self.log_warning(
                     f"Version {version.replace('_', '.')} never completed a migration - "
                     "treating it as an interrupted-migration artifact, not as the migration source."
                 )
-                if fallback is None:
-                    fallback = version
+                partial.append(version)
                 continue
-            return version
+            completed.append(version)
 
-        return fallback
+        if completed:
+            # max() keeps the first of equals, which is the highest version.
+            source = max(completed, key=lambda v: self._changed_by_user_at(path.join(users_dir, v, CONFIGS_DIR)))
+            if source != completed[0]:
+                self.log(
+                    f"Going on from {source.replace('_', '.')} instead of {completed[0].replace('_', '.')}: "
+                    "its configs were changed last."
+                )
+            return source
+
+        with_settings = [v for v in partial if path.exists(path.join(users_dir, v, CONFIGS_DIR, "settings.yaml"))]
+        return next(iter(with_settings or partial), None)
+
+    @staticmethod
+    def _changed_by_user_at(configs: str) -> float:
+        """When the settings or a Wingman were last changed after the version
+        was set up, 0 if never.
+
+        The migration writes every file itself and its marker last, so only
+        what is clearly newer than the marker comes from the user.
+        secrets.yaml does not count: every sign-in writes it.
+        """
+        marker = path.join(configs, MIGRATION_LOG)
+        if not path.exists(marker):
+            return 0
+        files = [path.join(configs, name) for name in ("settings.yaml", "defaults.yaml", "mcp.yaml")]
+        for entry in os.scandir(configs):
+            if entry.is_dir():
+                files += [
+                    path.join(entry.path, name)
+                    for name in os.listdir(entry.path)
+                    if name.endswith(".yaml") and not name.endswith("template.yaml")
+                ]
+        changed = max((path.getmtime(f) for f in files if path.exists(f)), default=0)
+        return changed if changed > path.getmtime(marker) + SETUP_SECONDS else 0
 
     def find_next_version(self, current_version):
         """Find the next version in the migration chain."""
@@ -340,6 +403,31 @@ class ConfigMigrationService:
                 f"Migration step to {new_version.replace('_', '.')} was interrupted - "
                 "removed its partial configs so the next launch retries the step."
             )
+
+    def _set_aside(self, versions: list[str]) -> None:
+        for version in versions:
+            version_dir = path.join(self.users_dir, version)
+            if not path.isdir(version_dir):
+                continue
+            try:
+                os.rename(version_dir, version_dir + SET_ASIDE)
+            except OSError as error:
+                self.log_warning(
+                    f"Could not set the configs of {version.replace('_', '.')} aside, the migration goes through them: {error}"
+                )
+
+    def _bring_back(self) -> None:
+        for name in next(os.walk(self.users_dir))[1]:
+            if not name.endswith(SET_ASIDE):
+                continue
+            version_dir = path.join(self.users_dir, name.removesuffix(SET_ASIDE))
+            try:
+                # What stands in its place was built by the migration.
+                if path.isdir(version_dir):
+                    shutil.rmtree(version_dir)
+                os.rename(version_dir + SET_ASIDE, version_dir)
+            except OSError as error:
+                self.log_warning(f"Could not bring '{name}' back: {error}")
 
     def _remove_intermediate_versions(
         self, chain: list[str], existing_versions: set[str]
