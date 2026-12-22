@@ -21,8 +21,8 @@ description:
   en: Shows the page of your Stream Deck that fits what you are doing in Star Citizen, such as combat, landing or mining. It works silently and never presses a key.
   de: Zeigt auf deinem Stream Deck die Seite, die zu dem passt, was du in Star Citizen gerade tust, etwa Kampf, Landung oder Mining. Das passiert lautlos, und es wird nie eine Taste gedrückt.
 hint:
-  en: Give the pages or profiles in the Stream Deck app the names below, or enter your own names here. The app's HTTP server must be on (Preferences > AI).
-  de: Gib den Seiten oder Profilen in der Stream-Deck-App die Namen von unten, oder trag hier deine eigenen ein. In der App muss der HTTP-Server an sein (Einstellungen > AI).
+  en: Give your pages or profiles in the Stream Deck app the names from these settings, or enter your own names here. The app's HTTP server must be on (Preferences > AI).
+  de: Gib deinen Seiten oder Profilen in der Stream-Deck-App die Namen aus diesen Einstellungen, oder trag hier deine eigenen ein. In der App muss der HTTP-Server an sein (Einstellungen > AI).
 property_groups:
   - id: ship
     name: In a ship
