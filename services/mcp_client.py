@@ -26,6 +26,7 @@ For HTTP/STDIO:
 
 import asyncio
 import concurrent.futures
+import ipaddress
 import json
 import logging
 import os
@@ -34,6 +35,7 @@ import threading
 import traceback
 from dataclasses import dataclass, field
 from typing import Any, Optional, TextIO
+from urllib.parse import urlsplit
 
 from api.enums import LogType, McpAuthType, McpTransportType
 from api.interface import McpServerConfig, McpToolInfo
@@ -42,6 +44,41 @@ from services.mcp_oauth import NeedsAuthorization
 from services.printr import Printr
 
 printr = Printr()
+
+_LISTENING_TIMEOUT = 2.0
+
+
+def is_local_server(config: McpServerConfig) -> bool:
+    """Whether another program on this computer serves it over HTTP or SSE.
+
+    Such a program may start long after Wingman, or not at all today.
+    """
+    if config.type == McpTransportType.STDIO or not config.url:
+        return False
+    try:
+        host = urlsplit(config.url).hostname or ""
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+async def is_listening(config: McpServerConfig) -> bool:
+    """Whether the program behind a local server takes connections right now."""
+    try:
+        url = urlsplit(config.url)
+        port = url.port or (443 if url.scheme == "https" else 80)
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(url.hostname, port), _LISTENING_TIMEOUT
+        )
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+def not_running_message(config: McpServerConfig) -> str:
+    return f"{config.display_name} is not running on this computer, or its MCP server is switched off."
+
 
 # Check if MCP SDK is available
 try:
@@ -76,6 +113,8 @@ class McpConnection:
     tools: list[McpToolInfo] = field(default_factory=list)
     is_connected: bool = False
     error: Optional[str] = None
+    not_running: bool = False
+    """A local server whose program is not running. Not an error: it may start later."""
 
     # HTTP/SSE connections store merged headers for per-call connections
     merged_headers: dict[str, str] = field(default_factory=dict)
@@ -265,6 +304,11 @@ class McpClient:
             await self._cleanup_connection(existing)
 
         connection = McpConnection(config=config, auth=auth)
+
+        if is_local_server(config) and not await is_listening(config):
+            connection.not_running = True
+            connection.error = not_running_message(config)
+            return connection
 
         try:
             # Merge headers from config and provided headers
@@ -917,6 +961,11 @@ class McpClient:
             printr.print(error_msg, color=LogType.ERROR, server_only=True)
             return f"Error: {error_msg}"
         except Exception as e:
+            if is_local_server(connection.config) and not await is_listening(connection.config):
+                # The user closed the program. Each call connects anew, so it works again once it is back.
+                error_msg = not_running_message(connection.config)
+                printr.print(error_msg, color=LogType.WARNING, server_only=True)
+                return f"Error: {error_msg}"
             error_msg = f"Tool call failed ({tool_name}): {e}"
             printr.print(error_msg, color=LogType.ERROR, server_only=True)
             printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)

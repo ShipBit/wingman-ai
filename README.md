@@ -124,6 +124,8 @@ Every subscription plan, Free included, gets our hosted servers:
 - **Perplexity**: AI search with citations, with your own API key
 - **ElevenLabs**: images, video, speech, transcription and voices, signed in with your own ElevenLabs account ([docs/mcp-oauth.md](docs/mcp-oauth.md))
 
+An entry for the **Stream Deck** app's own MCP server is included too: your Wingman presses keys and switches pages on your Elgato Stream Deck ([docs/stream-deck.md](docs/stream-deck.md)).
+
 ### AI providers
 
 Speech-to-text, the AI model and text-to-speech are three separate steps. Take the Wingman Subscription for all of them, pick a provider for each, or run all three on your own computer.

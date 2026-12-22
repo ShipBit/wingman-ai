@@ -23,7 +23,7 @@ def make_connection(name="docs", tools=("search", "fetch"), connected=True, erro
         display_name=name.title(),
         description=f"The {name} server",
         type=McpTransportType.HTTP,
-        url="http://localhost/mcp",
+        url="https://docs.invalid/mcp",
     )
     infos = [
         McpToolInfo(

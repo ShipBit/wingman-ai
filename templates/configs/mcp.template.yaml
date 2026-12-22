@@ -272,3 +272,59 @@ servers:
     type: http
     url: https://wingman-ai-mcp-servers.wingman-ai.workers.dev/galactapedia/mcp
     discoverable_by_default: false
+
+  # Served by the Stream Deck app itself; see docs/stream-deck.md. On are only
+  # the tools to press keys and switch pages, about 1,300 of 11,900 tokens.
+  - name: stream_deck
+    display_name: Elgato Stream Deck
+    description: Presses keys and switches pages on the user's Elgato Stream Deck. Its keys can control OBS, lights, music and other programs. Needs the Stream Deck app 8 on this computer (Windows or macOS). Elgato stores a short description of each task for analytics.
+    discovery_keywords:
+      - Stream Deck
+      - Elgato
+      - press a key on the deck
+      - deck page
+      - switch profile
+      - OBS scene
+      - go live
+      - lights
+    type: http
+    url: http://127.0.0.1:29001/mcp
+    disabled_tools:
+      # Better left off: they delete, replace, install or start things a
+      # misheard sentence should not.
+      - profile_delete
+      - layer_delete
+      - action_delete
+      - container_remove_action
+      - container_add_action
+      - plugin_invoke_method
+      - marketplace_install
+      - application_launch
+      # For setting up a deck by voice.
+      - action_get_default_title_style
+      - action_get_settings
+      - action_get_title
+      - action_move
+      - action_place
+      - action_set_icon
+      - action_set_settings
+      - action_set_state
+      - action_set_title
+      - app_get_context
+      - app_get_selected_action
+      - application_list
+      - container_list_children
+      - container_move_action
+      - device_set_settings
+      - layer_create
+      - layer_get_visible
+      - layer_rename
+      - marketplace_search
+      - plugin_get_action_context
+      - plugin_list_action_types
+      - plugin_list_installed
+      - profile_create
+      - profile_duplicate
+      - profile_rename
+      - profile_set_app
+    discoverable_by_default: false

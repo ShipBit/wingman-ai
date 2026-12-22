@@ -10,15 +10,23 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from api.enums import LogType
+from api.enums import LogType, McpTransportType
 from api.interface import McpServerConfig, McpToolInfo
-from services.mcp_client import McpClient, McpConnection
+from services.mcp_client import (
+    McpClient,
+    McpConnection,
+    is_listening,
+    is_local_server,
+    not_running_message,
+)
 from services.printr import Printr
 
 if TYPE_CHECKING:
     pass
 
 printr = Printr()
+
+_REFRESH_TIMEOUT = 5.0
 
 
 @dataclass
@@ -232,6 +240,29 @@ class McpRegistry:
                 self._tool_to_server[tool.prefixed_name] = name
                 self._prefixed_to_original[tool.prefixed_name] = tool.name
 
+    async def _refresh_tools(self, connection: McpConnection) -> None:
+        """Read the tools of a local server again.
+
+        They change with what the user switches on in the program: Stream Deck
+        only offers its tool to press keys while its MCP Deck is on.
+        """
+        before = connection.tools
+        try:
+            await asyncio.wait_for(self._client.refresh_tools(connection), _REFRESH_TIMEOUT)
+        except Exception as e:
+            printr.print(
+                f"Could not refresh the tools of '{connection.config.display_name}': {e}",
+                color=LogType.WARNING,
+                server_only=True,
+            )
+            return
+        for tool in before:
+            self._tool_to_server.pop(tool.prefixed_name, None)
+            self._prefixed_to_original.pop(tool.prefixed_name, None)
+        self._index_tools(connection)
+        if self._on_state_changed and [t.name for t in before] != [t.name for t in connection.tools]:
+            self._on_state_changed()
+
     async def set_disabled_tools(
         self, server_name: str, disabled_tools: list[str]
     ) -> bool:
@@ -314,6 +345,12 @@ class McpRegistry:
         connection = self._connections[server_name]
         if not connection.is_connected:
             return False, f"MCP server '{server_name}' is not connected."
+
+        if is_local_server(connection.config):
+            if not await is_listening(connection.config):
+                return False, not_running_message(connection.config)
+            if connection.config.type == McpTransportType.HTTP:
+                await self._refresh_tools(connection)
 
         self._active_servers.add(server_name)
         manifest = self._manifests[server_name]
