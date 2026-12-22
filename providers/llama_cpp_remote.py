@@ -1,13 +1,19 @@
 from typing import Optional
 
 import httpx
-from openai import OpenAI
+from openai import APIConnectionError, APITimeoutError, OpenAI
 
 from api.enums import LogType
 from api.interface import LlamaCppSettings
 from services.printr import Printr
+from services.provider_errors import Outage
 
 printr = Printr()
+
+SUPPORT_OUT = (
+    "Your support model server does not answer. Memory and summaries pause until it does. Please check its address in "
+    "the settings."
+)
 
 
 class LlamaCppRemote:
@@ -17,6 +23,7 @@ class LlamaCppRemote:
         self.settings = settings
         self._support_client: Optional[OpenAI] = None
         self._embed_client: Optional[OpenAI] = None
+        self._support_outage = Outage()
         self._init_clients()
 
     def _init_clients(self):
@@ -123,6 +130,7 @@ class LlamaCppRemote:
 
             system_prompt = get_prompt("support-default")
         if self._support_client is None:
+            self._support_outage.failed(SUPPORT_OUT, needs_the_user=True)
             return SupportResult(text=None)
         try:
             response = self._support_client.chat.completions.create(
@@ -140,6 +148,7 @@ class LlamaCppRemote:
                 ),
             )
             message = response.choices[0].message
+            self._support_outage.worked()
             raw = message.content
             cleaned = self._deduplicate_lines(raw) if raw else None
             reasoning_content = extract_reasoning_content(message)
@@ -171,6 +180,11 @@ class LlamaCppRemote:
                 f"Remote support model call failed (~{input_tokens} input tokens): {e}",
                 color=LogType.ERROR,
                 server_only=True,
+            )
+            # A refused connection means the server is not running; a slow answer may be the text's fault.
+            self._support_outage.failed(
+                SUPPORT_OUT,
+                needs_the_user=isinstance(e, APIConnectionError) and not isinstance(e, APITimeoutError),
             )
             return SupportResult(text=None)
 

@@ -270,6 +270,7 @@ class Inworld:
             params=params,
             timeout=10,
         )
+        response.raise_for_status()
         response_data = response.json()
         for voice in response_data.get("voices", []):
             voice_name = voice.get("displayName", "")

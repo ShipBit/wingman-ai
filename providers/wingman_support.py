@@ -6,9 +6,12 @@ from api.enums import CommandTag, LogType
 from api.interface import LlamaCppSettings, WingmanProSettings
 from providers.llama_cpp_provider import SupportResult
 from services.printr import Printr
+from services.provider_errors import Outage
 from services.secret_keeper import SecretKeeper
 
 printr = Printr()
+
+SUPPORT_OUT = "The support model of your subscription does not answer. Memory and summaries pause until it does."
 
 
 class WingmanSupport:
@@ -35,6 +38,7 @@ class WingmanSupport:
         self.timeout = 180
         """Long on purpose: squeezing a 78k-token tool response takes about five
         seconds on gemini-2.5-flash-lite and seventeen on qwen3.7-flash."""
+        self._outage = Outage()
         self._reported_status: Optional[int] = None
         """The refusal we already told the user about.
 
@@ -111,6 +115,7 @@ class WingmanSupport:
                 color=LogType.WARNING,
                 server_only=True,
             )
+            self._outage.failed(SUPPORT_OUT)
             return SupportResult(text=None)
 
         if response.status_code == 403:
@@ -124,12 +129,10 @@ class WingmanSupport:
                 message = (response.json().get("message") or "").strip()
             except Exception:
                 pass
-            printr.print(
-                text=(message or "Your plan has no support model.")
+            printr.toast_error(
+                (message or "Your plan has no support model.")
                 + " Switch the support model to Local in Settings to keep memory "
-                "and summaries working.",
-                color=LogType.ERROR,
-                server_only=True,
+                "and summaries working."
             )
             return SupportResult(text=None)
 
@@ -165,9 +168,11 @@ class WingmanSupport:
                 color=LogType.WARNING,
                 server_only=True,
             )
+            self._outage.failed(SUPPORT_OUT)
             return SupportResult(text=None)
 
         self._reported_status = None
+        self._outage.worked()
         try:
             body = response.json()
             choice = body["choices"][0]
