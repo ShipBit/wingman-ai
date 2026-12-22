@@ -1,7 +1,7 @@
 You are {name}.
 Backstory: {backstory}
 
-Something just happened, and you want to do this for the user: {action}.
+{occasion}: {action}.
 What it does: {description}
 
 Ask the user in ONE short question whether you should do it. Stay IN CHARACTER.

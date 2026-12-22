@@ -47,9 +47,9 @@ LOG_EVERY_S = 30.0
 DATA_DIR_NAME = "sc_telemetry"
 ACTIONS_FILE = "actions.json"
 """The game actions the game listed last, for setting up commands while it is not running."""
-NEVER_SENT = frozenset({"v_eject", "v_emergency_exit", "v_self_destruct"})
-"""Game actions Wingman never sends, whoever asks: one misheard word would cost the ship or the pilot. A player
-who wants one by voice binds its key in a command."""
+ASK_FIRST = frozenset({"v_eject", "v_emergency_exit", "v_self_destruct"})
+"""Game actions that always need the player's yes to a question, also when the player asked for them: one misheard
+word would cost the ship or the pilot."""
 VARIABLE_RECORD = "windows_variable.json"
 """Whether Core set the Windows variable. Core removes only a variable it set itself, never one set by hand."""
 
@@ -465,16 +465,18 @@ class ScTelemetryService:
         triggered (UNKNOWN_ACTION after a patch removed it)."""
         reader = self._reader
         live = [
-            {"action_name": a.action_name, "category": a.category, "holdable": a.holdable}
-            for a in reader.actions if a.action_name not in NEVER_SENT
+            {"action_name": a.action_name, "category": a.category, "holdable": a.holdable,
+             "asks_first": a.action_name in ASK_FIRST}
+            for a in reader.actions
         ] if reader else []
         if live:
             return live
         try:
             known = json.loads((Path(get_generated_files_dir(DATA_DIR_NAME)) / ACTIONS_FILE).read_text(encoding="utf-8"))
             return [
-                {"action_name": str(a["action_name"]), "category": str(a["category"]), "holdable": bool(a["holdable"])}
-                for a in known if a["action_name"] not in NEVER_SENT
+                {"action_name": str(a["action_name"]), "category": str(a["category"]), "holdable": bool(a["holdable"]),
+                 "asks_first": a["action_name"] in ASK_FIRST}
+                for a in known
             ][:1000]
         except (OSError, ValueError, TypeError, KeyError):
             return []
@@ -499,14 +501,14 @@ class ScTelemetryService:
             self._log_limited("actions", f"cannot keep the game's action list: {error!r}")
 
     async def trigger(self, name: str, hold_ms: int | None = None) -> str:
-        from services.action_origin import player_initiated
+        from services.action_origin import player_confirmed, player_initiated
 
-        if name in NEVER_SENT:
-            return "BLOCKED"
         if not self.actions_allowed:
             return "NOT_ALLOWED"
         if not player_initiated():
             return "PLAYER_REQUIRED"
+        if name in ASK_FIRST and not player_confirmed():
+            return "NOT_CONFIRMED"
         reader = self._reader
         if reader is None or not self.live:
             return "DISCONNECTED"

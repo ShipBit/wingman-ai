@@ -53,8 +53,8 @@ ACTIONS = ("v_toggle_landing_system", "v_vtol_toggle", "v_lights", "v_ifcs_vecto
 """The game actions the default Wingmen send (templates/configs/Star Citizen), which the simulator carries out."""
 LISTED = json.loads(Path(__file__).with_name("simulator_actions.json").read_bytes())
 """Every action Star Citizen lists as triggerable, with the game's category and whether it can be held (LIVE 5.0,
-2026-12-20), so the command editor offers on the simulator what it offers on the game. Without the three Wingman
-never sends (service.NEVER_SENT). One the simulator does not carry out is accepted and changes nothing, as the game
+2026-12-20), so the command editor offers on the simulator what it offers on the game. The three that are always
+asked about (service.ASK_FIRST) were added by hand, their category is a guess. One the simulator does not carry out is accepted and changes nothing, as the game
 does with some of its own."""
 _LISTED_NAMES = frozenset(action["action_name"] for action in LISTED)
 _HOLDABLE = frozenset(action["action_name"] for action in LISTED if action["holdable"])

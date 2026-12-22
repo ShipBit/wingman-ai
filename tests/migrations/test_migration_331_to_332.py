@@ -1,4 +1,5 @@
-"""3.3.2 brings the Stream Deck MCP server to users who already have an mcp.yaml."""
+"""3.3.2 brings the Stream Deck MCP server to users who already have an mcp.yaml, and the Computer's commands that ask
+before they run."""
 
 from unittest.mock import MagicMock
 
@@ -33,3 +34,14 @@ def test_new_and_existing_users_get_the_same_server():
     shipped = {server["name"]: server for server in template("mcp.template.yaml")["servers"]}
 
     assert shipped["stream_deck"] == STREAM_DECK_SERVER
+
+
+def test_the_computer_gets_the_commands_that_ask_unless_the_user_has_their_own(monkeypatch):
+    migration = Migration331To332(MagicMock())
+    shipped = template("Star Citizen/Computer.template.yaml")
+    monkeypatch.setattr(migration, "shipped_template", lambda: shipped)
+    own = {"name": "Eject me", "actions": [{"keyboard": {"hotkey": "right alt+y"}}]}
+
+    names = [c["name"] for c in migration.migrate_wingman({"name": "Computer", "commands": [own]})["commands"]]
+
+    assert names == ["Eject me", "Emergency Exit", "Self Destruct"]

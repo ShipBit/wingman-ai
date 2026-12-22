@@ -68,6 +68,9 @@ the inventory instead of switching the thrusters. Steps one after another combin
 Computer's launch and landing sequences. The shipped Computer's power, gear, VTOL, decoupled and light switches have
 both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
 
+The three that cannot be undone (`v_eject`, `v_emergency_exit`, `v_self_destruct`) always need a yes to a question, also
+when the player asked for them. Any other command does the same with `confirm: true` ("Ask first" in the client).
+
 The game's actions need the player's own order, as CIG's SDK terms ask. A command that a skill starts by itself runs
 its keys, clicks and other steps as ever, but never sends a game action: with a step that has nothing else, the
 Wingman asks first. It can offer one pending question, asked in character and in its spoken language. A spoken answer counts only once the question has been said to the end; when it could not be

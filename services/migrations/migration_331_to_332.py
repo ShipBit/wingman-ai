@@ -4,11 +4,23 @@
 entry in the template never reaches anyone who already has one: it is added here. It is off for every Wingman until the
 user switches it on. An entry the user made for the same server under another name stays next to it: the skill Elgato
 Stream Deck Pages finds the server by this name.
+
+The shipped Computer gets the commands for the ejection seat, the emergency exit and the self-destruct. They always ask
+the player first (CommandConfig.confirm). One the user already has a command of their own for is left out, so the AI
+never has to choose between the two.
 """
 
 from copy import deepcopy
+import re
 
 from services.migrations.base_migration import BaseMigration
+
+ASKED_ABOUT = {
+    "Eject": re.compile(r"eject", re.IGNORECASE),
+    "Emergency Exit": re.compile(r"emergency.?exit", re.IGNORECASE),
+    "Self Destruct": re.compile(r"self.?destruct", re.IGNORECASE),
+}
+"""The Computer's new commands, and what a command of the user's for the same thing is called."""
 
 # As in templates/configs/mcp.template.yaml when 3.3.2 shipped. Copied, not read from there: a migration gives the same
 # result whatever the template says later.
@@ -60,6 +72,18 @@ class Migration331To332(BaseMigration):
 
     old_version = "3_3_1"
     new_version = "3_3_2"
+
+    def migrate_wingman(self, old: dict) -> dict:
+        shipped = [c for c in (self.shipped_template() or {}).get("commands") or [] if c.get("name") in ASKED_ABOUT]
+        commands = old.get("commands") or []
+        names = [str(c.get("name") or "") for c in commands if isinstance(c, dict)]
+        added = [
+            deepcopy(c) for c in shipped if not any(ASKED_ABOUT[c["name"]].search(name) for name in names)
+        ]
+        if added:
+            old["commands"] = commands + added
+            self.log(f"- {old.get('name')}: added {', '.join(c['name'] for c in added)}, which ask before they run")
+        return old
 
     def migrate_mcp(self, old: dict, new: dict) -> dict:
         if not old:

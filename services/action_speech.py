@@ -42,7 +42,7 @@ REASONS = {
     "UNAVAILABLE": "the game did not answer",
     "DEADLINE_EXCEEDED": "the game did not answer in time",
     "FAILED": "the game could not do it",
-    "BLOCKED": "Wingman never sends this action to the game, it is too dangerous to trigger by voice",
+    "NOT_CONFIRMED": "it needs the user's yes to a question first",
     "NOT_LANDED": "the ship is not on the ground, so its power stays on",
     "late": "the question had already expired",
     "stale": "the situation changed since the question, for example the seat or the ship",
@@ -97,11 +97,16 @@ async def _write(wingman: "Wingman", template: str, user: str, question: bool, *
     return _clean(result.text if result else None, question)
 
 
-async def question(wingman: "Wingman", action: str, description: str = "") -> str:
-    """The yes/no question before an action the player has to confirm."""
+async def question(wingman: "Wingman", action: str, description: str = "", requested: bool = False) -> str:
+    """The yes/no question before an action the player has to confirm. `requested`: the player asked for it, so the
+    question makes sure instead of offering something."""
+    occasion = (
+        "The user asked for this, and you must make sure before you do it"
+        if requested else "Something just happened, and you want to do this for the user"
+    )
     line = await _write(
         wingman, "action-question", "Ask the question.", True,
-        action=action, description=description or action,
+        action=action, description=description or action, occasion=occasion,
     )
     return line or f"{action}?"
 

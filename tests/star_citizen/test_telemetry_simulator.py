@@ -250,7 +250,7 @@ def test_the_simulator_carries_out_the_default_wingmens_game_actions():
     assert sim.act("v_power_set_shields_on") == "OK" and vehicle()["power"]["shield_emitters"]
     for _ in range(2):
         assert sim.act("v_lights_on") == "OK" and vehicle()["lights_enabled"] is True
-    assert sim.act("v_self_destruct") == "UNKNOWN_ACTION"
+    assert sim.act("v_no_such_action") == "UNKNOWN_ACTION"
     # It lists what the game lists, under the game's categories, so the command editor shows the same choice. An
     # action it has nothing to show for is accepted, as the game accepts some and does nothing.
     listed = {action.action_name: action.category for action in SimulatedReader.actions}

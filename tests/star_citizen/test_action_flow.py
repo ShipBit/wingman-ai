@@ -210,10 +210,10 @@ def test_shipped_sequences_set_a_state_and_never_flip_one():
 
 def test_shipped_commands_that_name_a_state_set_that_state():
     """'Shields On' on a ship whose shields are up must leave them up. A toggle behind such a name switches
-    them off, and an eject must never be reachable by a spoken command at all."""
+    them off, and an eject must say in the config that it asks first."""
     import yaml
 
-    from services.sc_telemetry.service import NEVER_SENT
+    from services.sc_telemetry.service import ASK_FIRST
 
     template = path.join(path.dirname(__file__), "..", "..", "templates", "configs", "Star Citizen",
                          "Computer.template.yaml")
@@ -224,7 +224,7 @@ def test_shipped_commands_that_name_a_state_set_that_state():
     assert stated
     for command in commands:
         names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
-        assert not NEVER_SENT.intersection(names), command["name"]
+        assert bool(ASK_FIRST.intersection(names)) == bool(command.get("confirm")), command["name"]
         if command in stated:
             assert names and not [name for name in names if "toggle" in name], command["name"]
 
@@ -373,15 +373,17 @@ def test_a_state_set_by_its_toggle_key_is_not_reported_as_that_state(monkeypatch
     assert recorded == [(["Shields On"], {})]
 
 
-def test_eject_and_self_destruct_are_never_sent_to_the_game(telemetry, game):
+def test_eject_and_self_destruct_are_sent_only_after_a_yes(telemetry, game):
     async def run():
         await telemetry.apply_settings(True, "", passphrase="test", actions=True)
         try:
             await until(lambda: game.calls == 1)
             with player_action():
                 for name in ("v_eject", "v_emergency_exit", "v_self_destruct"):
-                    assert await telemetry.trigger(name) == "BLOCKED"
+                    assert await telemetry.trigger(name) == "NOT_CONFIRMED"
             assert game.triggered == []
+            with player_action(confirmed=True):
+                assert await telemetry.trigger("v_eject") == "DISCONNECTED"  # past the check; the game sends no frames
         finally:
             await telemetry.stop()
 

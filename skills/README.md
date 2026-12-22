@@ -2023,7 +2023,10 @@ A skill can call `await self.wingman.propose_action("Landing gear")` with a conf
 `api.interface.StarCitizenAction` instance. Without a question, the Wingman asks in character and in its spoken
 language; pass one as the second argument only in that language. Only an explicit answer may execute it.
 
-Core enforces this for game actions only. When a skill starts a command by itself (its own loop, timer or listener):
+A command with `confirm: true`, or with the ejection seat, emergency exit or self-destruct, always asks the player before
+it runs, whoever starts it.
+
+Otherwise Core enforces this for game actions only. When a skill starts a command by itself (its own loop, timer or listener):
 
 - keys, mouse, joystick, typed text and skill actions run, as they always did
 - a step with a game action and a key or click uses the key or click

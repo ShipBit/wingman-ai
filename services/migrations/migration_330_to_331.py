@@ -75,7 +75,8 @@ class Migration330To331(BaseMigration):
                     self.log(f"- {wingman}: '{command['name']}' is now '{pair[0]['name']}' and '{pair[1]['name']}'")
                 migrated += pair or [command]
             names = {c.get("name") for c in migrated if isinstance(c, dict)}
-            added = [deepcopy(c) for name, c in shipped.items() if name not in names and game_actions_only(c)]
+            added = [deepcopy(c) for name, c in shipped.items() if name not in names and game_actions_only(c)
+                     and not c.get("confirm")]  # Those came with 3.3.2.
             if added:
                 self.log(f"- {wingman}: {len(added)} commands that are Star Citizen game actions added")
             if migrated or added:
