@@ -23,7 +23,7 @@ def make_connection(name="docs", tools=("search", "fetch"), connected=True, erro
         display_name=name.title(),
         description=f"The {name} server",
         type=McpTransportType.HTTP,
-        url="http://localhost/mcp",
+        url="https://docs.invalid/mcp",
     )
     infos = [
         McpToolInfo(
@@ -45,7 +45,7 @@ class FakeClient:
         self.calls = []
         self.disconnected = []
 
-    async def connect(self, config, headers=None, auth=None):
+    async def connect(self, config, headers=None, auth=None, quiet=False):
         return self.available[config.name]
 
     async def disconnect(self, connection):

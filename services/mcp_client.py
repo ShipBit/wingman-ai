@@ -26,6 +26,7 @@ For HTTP/STDIO:
 
 import asyncio
 import concurrent.futures
+import ipaddress
 import json
 import logging
 import os
@@ -34,6 +35,7 @@ import threading
 import traceback
 from dataclasses import dataclass, field
 from typing import Any, Optional, TextIO
+from urllib.parse import urlsplit
 
 from api.enums import LogType, McpAuthType, McpTransportType
 from api.interface import McpServerConfig, McpToolInfo
@@ -42,6 +44,42 @@ from services.mcp_oauth import NeedsAuthorization
 from services.printr import Printr
 
 printr = Printr()
+
+_LISTENING_TIMEOUT = 2.0
+
+
+def is_local_server(config: McpServerConfig) -> bool:
+    """Whether another program on this computer serves it over HTTP or SSE.
+
+    Such a program may start long after Wingman, or not at all today.
+    """
+    if config.type == McpTransportType.STDIO or not config.url:
+        return False
+    try:
+        host = urlsplit(config.url).hostname or ""
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+async def is_listening(config: McpServerConfig) -> bool:
+    """Whether the program behind a local server takes connections right now."""
+    try:
+        url = urlsplit(config.url)
+        port = url.port or (443 if url.scheme == "https" else 80)
+        # "localhost" is ::1 and 127.0.0.1, and Windows takes two seconds to refuse the one nobody listens on.
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25), _LISTENING_TIMEOUT
+        )
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+def not_running_message(config: McpServerConfig) -> str:
+    return f"{config.display_name} is not running on this computer, or its MCP server is switched off."
+
 
 # Check if MCP SDK is available
 try:
@@ -76,6 +114,8 @@ class McpConnection:
     tools: list[McpToolInfo] = field(default_factory=list)
     is_connected: bool = False
     error: Optional[str] = None
+    not_running: bool = False
+    """A local server whose program is not running. Not an error: it may start later."""
 
     # HTTP/SSE connections store merged headers for per-call connections
     merged_headers: dict[str, str] = field(default_factory=dict)
@@ -234,6 +274,7 @@ class McpClient:
         config: McpServerConfig,
         headers: Optional[dict[str, str]] = None,
         auth: Optional[Any] = None,
+        quiet: bool = False,
     ) -> McpConnection:
         """
         Connect to an MCP server.
@@ -245,6 +286,7 @@ class McpClient:
                 token, refreshes it when it has expired, and — for the silent
                 provider Wingman builds at connect time — raises rather than
                 opening a browser when only a user could continue.
+            quiet: A failure goes to the log only, for a try the user did not ask for.
 
         Returns:
             McpConnection with connection state and available tools
@@ -265,6 +307,11 @@ class McpClient:
             await self._cleanup_connection(existing)
 
         connection = McpConnection(config=config, auth=auth)
+
+        if is_local_server(config) and not await is_listening(config):
+            connection.not_running = True
+            connection.error = not_running_message(config)
+            return connection
 
         try:
             # Merge headers from config and provided headers
@@ -303,9 +350,9 @@ class McpClient:
             connection.is_connected = False
             await printr.print_async(
                 f"MCP connection failed ({config.display_name}): {connection.error}",
-                color=LogType.WARNING if remedy else LogType.ERROR,
+                color=LogType.WARNING if remedy or quiet else LogType.ERROR,
                 source_name=self._wingman_name if self._wingman_name else None,
-                server_only=False,
+                server_only=quiet,
             )
 
         return connection
@@ -396,7 +443,7 @@ class McpClient:
             raise
 
     async def _connect_sse(
-        self, connection: McpConnection, headers: dict[str, str]
+        self, connection: McpConnection, headers: dict[str, str], reconnect: bool = False
     ) -> None:
         """
         Connect using SSE (Server-Sent Events) transport.
@@ -490,7 +537,16 @@ class McpClient:
         connection.sse_thread.start()
 
         # Wait for the connection to be ready (with timeout)
-        ready = connection.sse_ready_event.wait(timeout=35)
+        if reconnect:
+            # Blocks the loop on purpose: calls that find the connection dropped at the same time share it, and
+            # reconnecting twice at once breaks it for both.
+            ready = connection.sse_ready_event.wait(timeout=35)
+        else:
+            try:
+                ready = await asyncio.to_thread(connection.sse_ready_event.wait, 35)
+            except asyncio.CancelledError:
+                connection.sse_shutdown_event.set()
+                raise
         if not ready:
             connection.sse_shutdown_event.set()
             connection.error = "SSE connection timeout"
@@ -780,7 +836,7 @@ class McpClient:
                 await self._cleanup_connection(connection)
                 # Attempt reconnect
                 try:
-                    await self._connect_sse(connection, connection.merged_headers)
+                    await self._connect_sse(connection, connection.merged_headers, reconnect=True)
                 except Exception as e:
                     last_error = e
                     continue
@@ -917,6 +973,11 @@ class McpClient:
             printr.print(error_msg, color=LogType.ERROR, server_only=True)
             return f"Error: {error_msg}"
         except Exception as e:
+            if is_local_server(connection.config) and not await is_listening(connection.config):
+                # The user closed the program. Each call connects anew, so it works again once it is back.
+                error_msg = not_running_message(connection.config)
+                printr.print(error_msg, color=LogType.WARNING, server_only=True)
+                return f"Error: {error_msg}"
             error_msg = f"Tool call failed ({tool_name}): {e}"
             printr.print(error_msg, color=LogType.ERROR, server_only=True)
             printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)

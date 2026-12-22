@@ -272,3 +272,28 @@ servers:
     type: http
     url: https://wingman-ai-mcp-servers.wingman-ai.workers.dev/galactapedia/mcp
     discoverable_by_default: false
+
+  # Served by the Stream Deck app itself; see docs/stream-deck.md. Off is only
+  # what is no part of running and setting up a deck, or loses a whole profile.
+  - name: stream_deck
+    display_name: Elgato Stream Deck
+    description: "Runs and sets up the user's Elgato Stream Deck: press keys, switch pages and profiles, add, change and move keys, build pages, brightness. Its keys can control OBS, lights, music and other programs. Needs the Stream Deck app 8 on this computer (Windows or macOS). Elgato stores a short description of each task for analytics."
+    discovery_keywords:
+      - Stream Deck
+      - Elgato
+      - press a key on the deck
+      - deck page
+      - deck key
+      - deck brightness
+      - switch profile
+      - OBS scene
+      - go live
+      - lights
+    type: http
+    url: http://127.0.0.1:29001/mcp
+    disabled_tools:
+      - profile_delete
+      - marketplace_search
+      - marketplace_install
+      - application_launch
+    discoverable_by_default: false

@@ -1,0 +1,99 @@
+module: skills.stream_deck_pages.main
+api_version: 3
+name: StreamDeckPages
+display_name: Elgato Stream Deck Pages
+author: ShipBit
+auto_activate: true
+discoverable_by_default: false
+# Nothing to do without the telemetry, so not offered where that is not released (services/features.py).
+feature: sc_telemetry
+platforms:
+  - windows
+  - darwin
+requires:
+  - sc_telemetry
+requires_mcp:
+  - stream_deck
+tags:
+  - Star Citizen
+  - Stream Deck
+description:
+  en: Shows the page of your Stream Deck that fits what you are doing in Star Citizen, such as combat, landing or mining. It works silently and never presses a key.
+  de: Zeigt auf deinem Stream Deck die Seite, die zu dem passt, was du in Star Citizen gerade tust, etwa Kampf, Landung oder Mining. Das passiert lautlos, und es wird nie eine Taste gedrückt.
+hint:
+  en: Give your pages or profiles in the Stream Deck app the names from these settings, or enter your own names here. The app's HTTP server must be on (Preferences > AI).
+  de: Gib deinen Seiten oder Profilen in der Stream-Deck-App die Namen aus diesen Einstellungen, oder trag hier deine eigenen ein. In der App muss der HTTP-Server an sein (Einstellungen > AI).
+property_groups:
+  - id: ship
+    name: In a ship
+    hint: The name of a page or a profile. Without a match, the page for "Ship" shows.
+  - id: ground
+    name: On foot and on the ground
+    hint: The name of a page or a profile. Leave it empty to stay on the current page.
+custom_properties:
+  - id: ship
+    name: Ship
+    property_type: string
+    value: "Ship"
+    required: false
+    group: ship
+  - id: combat
+    name: Combat
+    property_type: string
+    value: "Combat"
+    required: false
+    group: ship
+  - id: landing
+    name: Take-off and landing
+    property_type: string
+    value: "Landing"
+    required: false
+    group: ship
+  - id: quantum
+    name: Quantum travel
+    property_type: string
+    value: "Quantum"
+    required: false
+    group: ship
+  - id: mining
+    name: Mining
+    property_type: string
+    value: "Mining"
+    required: false
+    group: ship
+  - id: salvage
+    name: Salvage
+    property_type: string
+    value: "Salvage"
+    required: false
+    group: ship
+  - id: scanning
+    name: Scanning
+    property_type: string
+    value: "Scanning"
+    required: false
+    group: ship
+  - id: turret
+    name: Turret
+    property_type: string
+    value: "Turret"
+    required: false
+    group: ship
+  - id: on_foot
+    name: On foot
+    property_type: string
+    value: "On foot"
+    required: false
+    group: ground
+  - id: on_foot_combat
+    name: Fight on foot
+    property_type: string
+    value: "Fight on foot"
+    required: false
+    group: ground
+  - id: ground_vehicle
+    name: Ground vehicle
+    property_type: string
+    value: "Ground vehicle"
+    required: false
+    group: ground

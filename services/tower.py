@@ -175,8 +175,24 @@ class Tower:
 
             if not fatal_errors:
                 self.wingmen.append(wingman)
+            else:
+                await self._unload_failed(wingman)
 
         return wingman
+
+    async def _unload_failed(self, wingman: Wingman):
+        """End what a Wingman that stays out of the tower has started: nothing unloads it later."""
+        for unload in (wingman.unload, wingman.unload_mcps):
+            try:
+                await unload()
+            except Exception as e:  # pylint: disable=broad-except
+                printr.print(
+                    f"Could not unload {wingman.name} after it failed to load: {e}",
+                    color=LogType.WARNING,
+                    server_only=True,
+                    source_name=self.log_source_name,
+                    source=LogSource.SYSTEM,
+                )
 
     def get_wingman_from_text(self, text: str) -> Wingman | None:
         """The wingman addressed in the text, else the one waiting for a yes or no to its question, else the
@@ -264,18 +280,6 @@ class Tower:
             # Fatal errors kept it out: it stays switched off, so the next
             # Enable tries again instead of finding it in neither list.
             self._keep_disabled(wingman_config)
-            if wingman:
-                try:
-                    await wingman.unload()
-                    await wingman.unload_mcps()
-                except Exception as e:  # pylint: disable=broad-except
-                    printr.print(
-                        f"Could not unload {wingman_name} after a failed enable: {e}",
-                        color=LogType.WARNING,
-                        server_only=True,
-                        source_name=self.log_source_name,
-                        source=LogSource.SYSTEM,
-                    )
             return False
 
         wingman_config.disabled = False

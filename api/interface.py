@@ -1053,6 +1053,10 @@ class SkillConfig(CustomClassConfig):
     """Core services of which at least one must be switched on, like the Star
     Citizen log reader or its telemetry for a skill that reads both. The client
     greys the skill out until one is. None means no such choice."""
+    requires_mcp: Optional[list[str]] = None
+    """Names of the MCP servers (mcp.yaml) the skill works through. The client
+    switches them on for the Wingman together with the skill, and says so when
+    one is off. None means the skill needs none."""
     auto_activate: Optional[bool] = False
     """If True, this skill's tools are always available without LLM activation.
     Use for event-driven skills or skills that should always be active when enabled.
@@ -1334,6 +1338,9 @@ class McpServerState(BaseModel):
 
     error: Optional[str] = None
     """Error message if connection failed."""
+
+    not_running: bool
+    """A server on this computer whose program does not run: no error, Wingman connects once it does."""
 
     oauth: Optional["McpOAuthStatus"] = None
     """OAuth state, present only for servers whose auth is 'oauth'."""

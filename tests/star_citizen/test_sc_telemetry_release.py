@@ -9,6 +9,7 @@ import yaml
 
 from services import build_channel, features
 from services.features import drop_unreleased_features
+from services.module_manager import ModuleManager
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen import setup as sc_setup
 from tests.support import REPO_ROOT
@@ -81,3 +82,13 @@ def test_star_citizen_events_names_ship_events_where_telemetry_is_released(relea
 
     assert "unreleased" not in offered
     assert "shields" in offered["description"]["en"].lower()
+
+
+@pytest.mark.parametrize("channel, offered", [("production", False), ("unstable", True)])
+def test_a_skill_that_is_nothing_without_telemetry_is_only_offered_with_it(monkeypatch, channel, offered):
+    monkeypatch.setattr(build_channel, "CHANNEL", channel)
+
+    skills = {skill.name for skill in ModuleManager.read_available_skills()}
+
+    assert ("StreamDeckPages" in skills) is offered
+    assert "ScGameEvents" in skills
