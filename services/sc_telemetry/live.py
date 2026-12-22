@@ -18,6 +18,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from services.sc_telemetry.normalize import NO_PLANET_ALTITUDE
+
 CATALOG = Path(__file__).with_name("proto") / "fields.toml"
 NO_DATA = "—"
 
@@ -342,14 +344,22 @@ def _state_name(text: str) -> str:
 
 # --- the view ------------------------------------------------------------------------------------------------
 
+def _has_heading(frame: dict) -> bool:
+    """Whether the heading means anything: only inside a planet's frame, where the game sends an altitude. In space
+    it stands still at the last one (18.4° for a whole flight in the recording of 2026-12-19). As normalize.py."""
+    altitude = at(frame, "vehicle.state.flight.instruments.altitude")
+    return altitude is not None and float(altitude) < NO_PLANET_ALTITUDE
+
+
 def view(frame: Optional[dict]) -> list[dict]:
-    """The groups of the live view with their fields, in catalog order; only fields the frame carries."""
+    """The groups of the live view with their fields, in catalog order; only fields the frame carries, and the
+    heading only where there is one."""
     if not frame:
         return []
     groups: dict[str, list[dict]] = {group: [] for group, _ in GROUPS}
     for field in catalog():
         value = value_of(field, frame)
-        if value is None:
+        if value is None or (field["id"] == "heading" and not _has_heading(frame)):
             continue
         number, ratio = numbers(field, value)
         groups[field["group"]].append({
