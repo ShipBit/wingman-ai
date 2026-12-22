@@ -210,6 +210,7 @@ def test_a_wingman_that_fails_at_start_is_unloaded(monkeypatch):
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            self.unload.side_effect = RuntimeError("a skill")
             built.append(self)
 
     tower = tower_with()

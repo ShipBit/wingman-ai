@@ -167,6 +167,57 @@ def test_a_program_that_answers_a_little_late_is_tried_again_and_a_broken_one_no
     assert asyncio.run(run(10)) == (set(), 7)
 
 
+def test_a_program_that_never_answers_is_given_up(program, monkeypatch):
+    monkeypatch.setattr(manager_module, "_LOCAL_SERVER_TRIES", 3)
+    tries = []
+
+    async def hang(client, connection, headers):
+        tries.append(1)
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(McpClient, "_connect_http", hang)
+
+    async def run():
+        mcps = manager(server(timeout=1))
+        await mcps.init_mcps()
+        monkeypatch.setattr(mcps, "_prepare_connection_params", params)
+        program.running = True
+        await until(lambda: mcps._waiting_task.done())
+        assert not mcps.mcp_registry.is_not_running("deck")
+        assert mcps.mcp_registry.get_server_error("deck")
+
+    async def params(mcp_config):
+        return {}, 0.01, None
+
+    asyncio.run(run())
+    assert len(tries) == 3
+
+
+def test_off_and_on_again_during_a_slow_connect_ends_connected(program, monkeypatch):
+    async def run():
+        mcps = manager(server())
+        await mcps.init_mcps()
+        connect, slow = McpClient._connect_http, asyncio.Event()
+
+        async def slow_once(client, connection, headers):
+            monkeypatch.setattr(McpClient, "_connect_http", connect)
+            slow.set()
+            await asyncio.sleep(0.8)
+            await connect(client, connection, headers)
+
+        monkeypatch.setattr(McpClient, "_connect_http", slow_once)
+        program.running = True
+        await slow.wait()
+        await mcps.disable_mcp("deck")
+        assert (await mcps.enable_mcp("deck"))[0]
+        await until(lambda: mcps._waiting_task.done())
+        connected = mcps.mcp_registry.get_connected_server_names()
+        await mcps.unload_mcps()
+        return connected
+
+    assert asyncio.run(run()) == {"deck"}
+
+
 def test_switching_it_on_before_the_program_runs_is_fine_and_off_again_ends_the_wait(program):
     async def run():
         mcps = manager(server())

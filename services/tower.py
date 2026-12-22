@@ -182,17 +182,17 @@ class Tower:
 
     async def _unload_failed(self, wingman: Wingman):
         """End what a Wingman that stays out of the tower has started: nothing unloads it later."""
-        try:
-            await wingman.unload()
-            await wingman.unload_mcps()
-        except Exception as e:  # pylint: disable=broad-except
-            printr.print(
-                f"Could not unload {wingman.name} after it failed to load: {e}",
-                color=LogType.WARNING,
-                server_only=True,
-                source_name=self.log_source_name,
-                source=LogSource.SYSTEM,
-            )
+        for unload in (wingman.unload, wingman.unload_mcps):
+            try:
+                await unload()
+            except Exception as e:  # pylint: disable=broad-except
+                printr.print(
+                    f"Could not unload {wingman.name} after it failed to load: {e}",
+                    color=LogType.WARNING,
+                    server_only=True,
+                    source_name=self.log_source_name,
+                    source=LogSource.SYSTEM,
+                )
 
     def get_wingman_from_text(self, text: str) -> Wingman | None:
         """The wingman addressed in the text, else the one waiting for a yes or no to its question, else the

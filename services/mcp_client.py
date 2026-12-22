@@ -443,7 +443,7 @@ class McpClient:
             raise
 
     async def _connect_sse(
-        self, connection: McpConnection, headers: dict[str, str]
+        self, connection: McpConnection, headers: dict[str, str], reconnect: bool = False
     ) -> None:
         """
         Connect using SSE (Server-Sent Events) transport.
@@ -537,11 +537,16 @@ class McpClient:
         connection.sse_thread.start()
 
         # Wait for the connection to be ready (with timeout)
-        try:
-            ready = await asyncio.to_thread(connection.sse_ready_event.wait, 35)
-        except asyncio.CancelledError:
-            connection.sse_shutdown_event.set()
-            raise
+        if reconnect:
+            # Blocks the loop on purpose: calls that find the connection dropped at the same time share it, and
+            # reconnecting twice at once breaks it for both.
+            ready = connection.sse_ready_event.wait(timeout=35)
+        else:
+            try:
+                ready = await asyncio.to_thread(connection.sse_ready_event.wait, 35)
+            except asyncio.CancelledError:
+                connection.sse_shutdown_event.set()
+                raise
         if not ready:
             connection.sse_shutdown_event.set()
             connection.error = "SSE connection timeout"
@@ -831,7 +836,7 @@ class McpClient:
                 await self._cleanup_connection(connection)
                 # Attempt reconnect
                 try:
-                    await self._connect_sse(connection, connection.merged_headers)
+                    await self._connect_sse(connection, connection.merged_headers, reconnect=True)
                 except Exception as e:
                     last_error = e
                     continue

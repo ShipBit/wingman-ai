@@ -189,6 +189,7 @@ class McpRegistry:
     def set_server_error(self, server_name: str, error: str) -> None:
         """Set an error message for a server (e.g., on timeout)."""
         self._errors[server_name] = error
+        self._not_running.discard(server_name)
         connection = self._connections.get(server_name)
         if connection:
             connection.error = error

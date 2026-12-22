@@ -66,6 +66,8 @@ class WingmanMcpManager:
         # Local servers that are switched on but whose program is not running.
         self._waiting_for: dict[str, McpServerConfig] = {}
         self._waiting_task: Optional[asyncio.Task] = None
+        self._switched_off: set[str] = set()
+        """Servers the user switched off since they were last on, maybe while one was connecting."""
 
     # ─────────────────────────── Private ────────────────────────────────────── #
 
@@ -133,13 +135,15 @@ class WingmanMcpManager:
                 if not await is_listening(mcp_config) or name not in self._waiting_for:
                     continue
                 error = await self._connect_quietly(mcp_config)
-                if name not in self._waiting_for:
-                    # Switched off while it was connecting.
+                if name in self._switched_off:
+                    # While it was connecting.
                     await self.mcp_registry.unregister_server(name)
                     continue
                 if self.mcp_registry.is_not_running(name):
                     continue
                 failures[name] = failures.get(name, 0) + 1 if error else 0
+                if failures[name] == 1:
+                    self._broadcast_mcp_state_changed()  # the settings show the error
                 # A program can open its port before it can answer, so a failure or two mean nothing yet.
                 if not error or failures[name] >= _LOCAL_SERVER_TRIES:
                     self._waiting_for.pop(name, None)
@@ -184,6 +188,7 @@ class WingmanMcpManager:
     # ─────────────────────────── Public API ─────────────────────────────────── #
 
     async def enable_mcp(self, mcp_name: str) -> tuple[bool, str]:
+        self._switched_off.discard(mcp_name)
         if not self.mcp_client.is_available:
             return False, "MCP SDK not installed."
 
@@ -236,6 +241,7 @@ class WingmanMcpManager:
             return False, error_msg
 
     async def disable_mcp(self, mcp_name: str) -> tuple[bool, str]:
+        self._switched_off.add(mcp_name)
         if self._waiting_for.pop(mcp_name, None):
             await self.mcp_registry.unregister_server(mcp_name)
         if mcp_name not in self.mcp_registry.get_connected_server_names():
@@ -372,4 +378,5 @@ class WingmanMcpManager:
 
     async def unload_mcps(self):
         await self._stop_waiting()
+        self._switched_off.clear()
         await self.mcp_registry.clear()

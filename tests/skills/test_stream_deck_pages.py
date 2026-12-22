@@ -82,6 +82,11 @@ def test_a_page_of_the_profile_on_the_deck_beats_a_better_one_of_another_game():
     other_game = profile("Elite", page("Combat"))
     assert find_page([other_game, here], ["Combat", "Ship"]) == ("Star Citizen", here["layers"][0])
 
+    # Neither shows now: the profile that had the page last time is the one.
+    here["layers"][0]["is_visible"] = False
+    other_game["layers"].append(page("Ship"))
+    assert find_page([other_game, here], ["Ship"], home="Star Citizen") == ("Star Citizen", here["layers"][0])
+
     # A profile of its own for a situation is meant for it.
     combat = profile("Combat", page("One"))
     assert find_page([here, combat], ["Combat", "Ship"]) == ("Combat", combat["layers"][0])
@@ -240,6 +245,29 @@ def test_a_device_that_fails_does_not_turn_the_others_back(skill, monkeypatch):
 
     skill.deck.turn_to("Mining")
     ticks(skill, 5)
+    ticks(skill, 1, "scanning")  # only scrolled past
+    ticks(skill, 3)
+    assert skill.deck.visible == "Mining"
+
+    # The fight ends while the other device still fails.
+    skill.now = player("ship")
+    ticks(skill)
+    assert skill.deck.visible == "Ship"
+
+
+def test_a_name_changed_during_a_switch_counts(skill):
+    call = skill.wingman.tools.call_server
+
+    async def rename_meanwhile(server, tool, arguments):
+        answer = await call(server, tool, arguments)
+        if tool == "profile_switch":
+            skill.wingman.tools.call_server = call
+            await skill.update_config(manifest(combat="Mining"))
+        return answer
+
+    skill.wingman.tools.call_server = rename_meanwhile
+    skill.now = player("ship", "combat")
+    ticks(skill, 4)
     assert skill.deck.visible == "Mining"
 
 
@@ -272,8 +300,9 @@ def test_a_menu_keeps_the_page_and_a_new_session_looks_again(skill, monkeypatch)
     assert skill.deck.visible == "Combat"
 
 
-def test_an_app_that_hangs_is_given_a_pause(skill, monkeypatch):
-    monkeypatch.setattr(module, "SWITCH_SECONDS", 0.01)
+@pytest.mark.parametrize("ended_by_core", [False, True])
+def test_an_app_that_hangs_is_given_a_pause(skill, monkeypatch, ended_by_core):
+    monkeypatch.setattr(module, "SWITCH_SECONDS", 60 if ended_by_core else 0.01)
     calls = []
 
     async def hang(*args):
@@ -282,6 +311,13 @@ def test_an_app_that_hangs_is_given_a_pause(skill, monkeypatch):
 
     skill.wingman.tools.call_server = hang
     skill.now = player("ship", "combat")
-    ticks(skill, 5)
 
+    async def run():
+        for _ in range(5):
+            try:
+                await asyncio.wait_for(skill._on_state({}), 0.05 if ended_by_core else 5)
+            except TimeoutError:
+                pass
+
+    asyncio.run(run())
     assert len(calls) == 1

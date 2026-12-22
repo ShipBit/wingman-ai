@@ -54,11 +54,12 @@ def wanted_pages(player: Optional[dict], operator_mode: str) -> tuple[str, ...]:
     return ()
 
 
-def find_page(profiles: list[dict], names: list[str]) -> Optional[tuple[str, dict]]:
+def find_page(profiles: list[dict], names: list[str], home: Optional[str] = None) -> Optional[tuple[str, dict]]:
     """(profile id, page) for the best name, or None when nothing has one of them.
 
     `profiles` are one device's, each with its `layers`. A page of the profile on the deck and a profile with the name
-    count first, for every name. Only then the pages of other profiles do: they may belong to another game."""
+    count first, for every name. Only then the pages of other profiles do, which may belong to another game: `home`, the
+    profile that had the page last time, before the rest."""
     current = [p for p in profiles if any(layer.get("is_visible") for layer in p["layers"])]
     for name in names:
         if found := _page_named(current, name):
@@ -68,9 +69,10 @@ def find_page(profiles: list[dict], names: list[str]) -> Optional[tuple[str, dic
             if pages and _same(profile.get("name"), name):
                 # The page the user picked in this profile, or its first one.
                 return profile["id"], next((x for x in pages if x.get("is_visible")), pages[0])
-    for name in names:
-        if found := _page_named(profiles, name):
-            return found
+    for some in ([p for p in profiles if p["id"] == home], profiles):
+        for name in names:
+            if found := _page_named(some, name):
+                return found
     return None
 
 
@@ -91,10 +93,15 @@ class StreamDeckPages(Skill):
         super().__init__(config=config, settings=settings, wingman=wingman)
         self._subscription = None
         self._seen: tuple[str, ...] = ()
-        self._shown: tuple[str, ...] = ()
-        """What the deck was switched for last."""
+        """What fits at the moment, maybe only in passing."""
+        self._situation: tuple[str, ...] = ()
+        """What fits since it held for two looks: the deck shows this, or is about to."""
+        self._pending = False
+        """Not every device has been switched for the situation yet."""
         self._done: set[str] = set()
-        """The devices already switched for a situation of which others still fail."""
+        """The devices that have. The user may have turned to another page there since."""
+        self._home: dict[str, str] = {}
+        """The profile of each device that had the page last time."""
         self._gone_at: Optional[float] = None
         self._retry_at = 0.0
         self._failures = 0
@@ -119,9 +126,8 @@ class StreamDeckPages(Skill):
         await super().unload()
 
     def _forget(self) -> None:
-        self._shown = ()
-        self._done.clear()
-        self._retry_at, self._failures = 0.0, 0
+        """The next look counts as a new situation."""
+        self._situation = ()
 
     async def _on_state(self, state: Optional[dict]) -> None:
         now = time.monotonic()
@@ -134,25 +140,26 @@ class StreamDeckPages(Skill):
         operator_mode = (state.get("player") or {}).get("operator_mode") or ""
         wanted = wanted_pages(self.wingman.sc_telemetry.situation(), operator_mode)
         # Twice in a row: scrolling through the seat's modes passes the ones in between.
-        settled, changed, self._seen = wanted == self._seen, wanted != self._seen, wanted
-        if changed:
-            self._done.clear()
-            self._retry_at = 0.0
-        if not wanted or not settled or wanted == self._shown or now < self._retry_at:
+        settled, self._seen = wanted == self._seen, wanted
+        if not wanted or not settled:
             return
+        if wanted != self._situation:
+            self._situation, self._pending = wanted, True
+            self._done.clear()
+            self._retry_at, self._failures = 0.0, 0
+        if not self._pending or now < self._retry_at:
+            return
+        # Before the try: Core ends a callback that hangs, and then nothing after it runs.
+        self._retry_at = now + min(RETRY_SECONDS * 2**self._failures, MAX_RETRY_SECONDS)
+        self._failures += 1
         try:
             async with asyncio.timeout(SWITCH_SECONDS):
                 await self._show(wanted)
+            self._pending = False
         except Exception as e:  # pylint: disable=broad-except
             # Mostly the app is closed or its server off. A later try may work.
-            self._retry_at = time.monotonic() + min(RETRY_SECONDS * 2**self._failures, MAX_RETRY_SECONDS)
-            self._failures += 1
             if self._failures == 1:
                 self.log.info(f"The Stream Deck page was not switched, trying again: {e!r}", server_only=True)
-            return
-        self._failures = 0
-        self._done.clear()
-        self._shown = wanted
 
     async def _show(self, wanted: tuple[str, ...]) -> None:
         """Switch every device. One that fails keeps no other from switching, and is the only one tried again."""
@@ -177,7 +184,9 @@ class StreamDeckPages(Skill):
         profiles = (await self._call("profile_list", device_id=device))["profiles"]
         for profile in profiles:
             profile["layers"] = (await self._call("layer_list", profile_id=profile["id"]))["layers"]
-        found = find_page(profiles, names)
+        found = find_page(profiles, names, self._home.get(device))
+        if found and any(_same(found[1].get("name"), name) for name in names):
+            self._home[device] = found[0]
         if found and not found[1].get("is_visible"):
             await self._call("profile_switch", profile_id=found[0], layer_id=found[1]["id"])
             self.log.info(f"Page: {found[1].get('name') or names[0]}")
@@ -189,9 +198,9 @@ class StreamDeckPages(Skill):
                 answer = await self.wingman.tools.call_server(SERVER, "generation_start", {"task_description": TASK})
                 self._generation = self._parsed(answer)["generation_id"]
             answer = await self.wingman.tools.call_server(SERVER, tool, {**arguments, "generation_id": self._generation})
-            if "unknown_generation_id" not in answer:
+            if answer.startswith("{") or "generation" not in answer:
                 break
-            self._generation = None  # the app was started again
+            self._generation = None  # it does not know the id, for example because the app was started again
         return self._parsed(answer)
 
     @staticmethod
