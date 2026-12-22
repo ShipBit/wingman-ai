@@ -39,6 +39,8 @@ DRAWN_AGAIN_S = 60.0
 seconds (capture 2026-12-20: eleven draws of one rifle in seven minutes). The holster in between is dropped too."""
 HAND_PORT = "weapon_attach_hand_right"
 """The port an item in the player's hand attaches to; a holstered weapon goes back to a wep_* port."""
+EMPTY_HANDED = frozenset({"incapacitated", "session_start", "user_login"})
+"""After these the player holds nothing, until the log says so again."""
 WEAPON_CLASS = re.compile(r"_(rifle|pistol|smg|shotgun|sniper|lmg|launcher|gren|railgun|knife|melee)(_|$)", re.I)
 
 PARTS = {"head": "head", "torso": "torso", "leftArm": "left_arm", "rightArm": "right_arm", "leftLeg": "left_leg",
@@ -343,6 +345,30 @@ def merge(*sources: Iterable[dict], limit: int = EVENT_LIMIT) -> list[dict]:
 
 # --- the Game.log's state ---------------------------------------------------------------------------------------
 
+def in_hand(log_events: Iterable, player: Optional[str], since: Optional[float] = None) -> Optional[dict]:
+    """What the player holds, from the Game.log's recent events, newest first: the item that went to the hand last,
+    unless it went to a holster, belt or bag since. A downed player, a new session and a new body (`since`, the last
+    respawn) hold nothing."""
+    elsewhere: set[str] = set()
+    for event in log_events:
+        at = _unix(event.time)
+        if event.type in EMPTY_HANDED or (since is not None and at is not None and at < since):
+            return None
+        if event.type != "attachment_received":
+            continue
+        data = event.data
+        entity, cls = data.get("entity_id"), data.get("item_short_name")
+        if not entity or not cls or (player and data.get("player_name") != player):
+            continue
+        if data.get("port") != HAND_PORT:
+            elsewhere.add(entity)
+        elif entity in elsewhere:
+            return None
+        else:
+            return {"item": display_name(None, cls) or cls, "class_name": cls, "since": at}
+    return None
+
+
 def gamelog_section(state: Optional[dict], log_events: list, cleared_at: Optional[float] = None,
                     source: str = "game") -> dict:
     """What the Game.log knows now, for the cockpit. `state` is ScGameLogService.state() (None: no log read yet),
@@ -351,7 +377,7 @@ def gamelog_section(state: Optional[dict], log_events: list, cleared_at: Optiona
     if not state:
         return {"available": False, "source": source, "environment": None, "injuries": [], "armistice": None,
                 "restricted": None, "monitored": None, "jurisdiction": None, "location": None, "system": None,
-                "ship": None, "own_ship": None, "contracts": [], "crime_stat_raised_at": None}
+                "ship": None, "own_ship": None, "contracts": [], "crime_stat_raised_at": None, "in_hand": None}
     injured_at: dict[str, float] = {}
     crime_at = None
     for event in log_events:
@@ -397,6 +423,7 @@ def gamelog_section(state: Optional[dict], log_events: list, cleared_at: Optiona
         "own_ship": state.get("own_ship"),
         "contracts": contracts,
         "crime_stat_raised_at": crime_at,
+        "in_hand": in_hand(log_events, state.get("player_name"), cleared_at),
     }
 
 
