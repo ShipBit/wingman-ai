@@ -14,6 +14,20 @@ CONTRACT = (
     '"Contract Accepted: Big Delivery: " [3] to queue. MissionId[abc-123]\n'
 )
 
+INJURY = (
+    '<2026-09-28T10:00:05.000Z> [Notice] <SHUDEvent_OnNotification> Added notification '
+    '"Minor Injury Detected - Left arm - Tier 3 Treatment Required : " [39] to queue. New queue size: 1, '
+    'MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: []\n'
+)
+NEW_BODY = (
+    "<2026-09-28T10:04:16.512Z> [Notice] <Adding non kept item "
+    "[CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_1001 - "
+    "Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name "
+    "'Body_ItemPort', Class GUID: 'dbaa8a7d-755f-4104-8b24-7b58fd1e76f6', KeptId: '1001' "
+    "[Team_CoreGameplayFeatures][Unknown]\n"
+)
+"""One of the about 45 lines the game writes at once when the player died and gets a new body."""
+
 
 def write_game_log(tmp_path, *lines) -> Path:
     log = tmp_path / "game" / "LIVE" / "Game.log"

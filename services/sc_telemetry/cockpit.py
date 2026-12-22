@@ -347,7 +347,7 @@ def gamelog_section(state: Optional[dict], log_events: list, cleared_at: Optiona
                     source: str = "game") -> dict:
     """What the Game.log knows now, for the cockpit. `state` is ScGameLogService.state() (None: no log read yet),
     `log_events` its recent events, newest first. Injuries from before `cleared_at` (the last respawn the telemetry
-    saw) are gone: the game heals a new body, the log never says so."""
+    saw) are gone: a new body has none. The log's state clears them itself when the log told of the new body."""
     if not state:
         return {"available": False, "source": source, "environment": None, "injuries": [], "armistice": None,
                 "restricted": None, "monitored": None, "jurisdiction": None, "location": None, "system": None,

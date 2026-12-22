@@ -429,6 +429,10 @@ class State:
             for name, healed in f.get("healed_parts", {}).items():
                 if healed is True:
                     s["injuries"].pop(name, None)
+        elif kind == "new_body":
+            # It has none of the old one's injuries. No news of its own: the telemetry tells the respawn.
+            s["injuries"] = {}
+            return []
         elif kind in ("bleeding", "incapacitated"):
             s[kind] = True
         elif kind == "location_change":
