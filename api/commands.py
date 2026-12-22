@@ -184,6 +184,14 @@ class SubscriptionTokenSavedCommand(WebSocketCommandModel):
     command: Literal["subscription_token_saved"] = "subscription_token_saved"
 
 
+class ActionAnsweredCommand(WebSocketCommandModel):
+    """Sent when a Wingman's question before an action is settled (a spoken or written answer, a button on any
+    client), so the client takes its Yes and No buttons away."""
+
+    command: Literal["action_answered"] = "action_answered"
+    proposal_id: str
+
+
 class ScGameLogStateChangedCommand(WebSocketCommandModel):
     """Sent when the Star Citizen log reader starts, stops, finds a Game.log
     or gets new rules, and when the rules cannot be updated."""

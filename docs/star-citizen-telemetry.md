@@ -75,7 +75,7 @@ said (no voice, volume 0), only the Yes/No buttons in the chat answer it. A shor
 German, French and Spanish, also with the Wingman's name ("Computer, ja bitte"), and a bare yes goes to the Wingman
 that asked. Anything else drops the question and is handled as a new request. A yes just after the window closed is
 answered with "too late"; much later it is a new request. A changed seat, ship or stream invalidates the question.
-The model is told in a note what it asked and what happened.
+After a yes the Wingman says in its own words that it is done, or why it did not run. The model is told in a note what it asked and what happened.
 
 Core looks for new data every 30 minutes at [ShipBit's data repository](https://github.com/ShipBit/wingman-star-citizen-data).
 New telemetry revisions take effect on connection. The bundled descriptor continues to decode built-in events.

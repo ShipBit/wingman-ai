@@ -102,7 +102,14 @@ def _play_strokes(config: CommandKeyboardConfig) -> None:
 
 
 class ActionFailure(str):
-    """A tool result that must never produce an executed history entry."""
+    """A tool result that must never produce an executed history entry. `reason`: why, in plain words, when known."""
+
+    reason = ""
+
+    def __new__(cls, text: str, reason: str = ""):
+        failure = super().__new__(cls, text)
+        failure.reason = reason
+        return failure
 
 
 class KeyFallback(str):
@@ -303,7 +310,8 @@ class CommandExecutor:
             spoken = None
             if is_instant and self.on_refused and error.status:
                 spoken = await self.on_refused(command.name, error.status)
-            return spoken, ActionFailure(f"It did not run: {reason_for(error.status) if error.status else error}.")
+            reason = reason_for(error.status) if error.status else str(error)
+            return spoken, ActionFailure(f"It did not run: {reason}.", reason)
         except Exception as e:
             await printr.print_async(
                 f"Error executing command '{command.name}' for Wingman '{self.wingman_name}': {str(e)}",

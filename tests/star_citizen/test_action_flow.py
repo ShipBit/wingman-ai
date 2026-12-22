@@ -12,6 +12,7 @@ from api.interface import CommandConfig, StarCitizenAction
 from services.action_confirmation import Confirmation
 from services.action_origin import player_action, player_initiated
 from services.command_executor import ActionFailure, CommandExecutor
+from services.printr import Printr
 from tests.star_citizen.gamelog import until
 from wingmen.wingman import Wingman
 
@@ -103,6 +104,34 @@ def test_an_approved_command_runs_with_player_authority_and_the_model_learns_it_
         assert await Wingman.finish_answer(wingman, claimed) is True
         assert seen == [True] and not player_initiated()
         assert "said yes; it ran" in wingman._notes[0]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("answer", "failed", "said"),
+    [("yes", False, "Engines are off."), ("yes", True, "Sorry: too fast."), ("no", False, None), ("my fuel?", False, None)],
+)
+def test_an_answer_takes_the_buttons_away_and_a_yes_is_answered_in_words(monkeypatch, answer, failed, said):
+    async def run():
+        async def execute(command):
+            return None, ActionFailure("It did not run: too fast.", "too fast") if failed else "OK"
+
+        async def write(wingman, template, user, question, **values):
+            return {"action-done": "Engines are off.", "action-refused": f"Sorry: {values.get('reason')}."}[template]
+
+        sent = AsyncMock()
+        monkeypatch.setattr("services.action_speech._write", write)
+        monkeypatch.setattr(Printr(), "_connection_manager", SimpleNamespace(broadcast=sent), raising=False)
+        command = CommandConfig(name="Engines off", actions=[{"write": "u"}])
+        wingman = _wingman(command=command)
+        wingman.command_executor.execute_command = execute
+        assert await Wingman.propose_action(wingman, "Engines off", "Engines off?")
+        asked = wingman._confirmation._pending.id
+        await Wingman.finish_answer(wingman, Wingman.claim_answer(wingman, answer=answer))
+        settled = [c.args[0].proposal_id for c in sent.await_args_list if c.args and c.args[0].command == "action_answered"]
+        assert settled == [asked]
+        assert wingman.said[1:] == ([said] if said else [])
 
     asyncio.run(run())
 

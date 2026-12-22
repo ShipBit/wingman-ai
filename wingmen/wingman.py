@@ -34,6 +34,7 @@ from api.interface import (
     WingmanConfig,
     WingmanInitializationError,
 )
+from api.commands import ActionAnsweredCommand
 from api.enums import (
     CommandTag,
     ConversationProvider,
@@ -73,7 +74,7 @@ from services.action_confirmation import Confirmation
 from services import action_speech
 from services.action_origin import player_action
 from services.sc_telemetry.service import ScTelemetryService
-from services.command_executor import ActionFailure, CommandExecutor, KeyFallback
+from services.command_executor import KEY_FALLBACK_NOTE, ActionFailure, CommandExecutor, KeyFallback
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
 from services.skill_registry import SkillRegistry
@@ -666,6 +667,8 @@ class Wingman:
         asked = self._questions.pop(proposal.id, None) or proposal.question or label
         if outcome == EARLY:
             return True
+        if printr._connection_manager:
+            await printr._connection_manager.broadcast(ActionAnsweredCommand(proposal_id=proposal.id))
         if outcome == UNCLEAR:
             self._notes.append(f'You had asked: "{asked}" The player answered something else, so it did not run.')
             return False
@@ -688,11 +691,18 @@ class Wingman:
                 failed = isinstance(status, ActionFailure)
                 line = spoken or ""
                 result = str(status) if failed else "it ran"
+                if failed and not line:
+                    line = await action_speech.refused(self, label, reason=status.reason or "something went wrong")
+                elif not line:
+                    note = KEY_FALLBACK_NOTE if isinstance(status, KeyFallback) else ""
+                    line = await action_speech.done(self, label, note)
             else:
                 status = await ScTelemetryService().trigger(proposal.action.action_name, proposal.action.hold_ms)
                 failed = status != "OK"
                 if failed:
                     line = await action_speech.refused(self, label, status)
+                else:
+                    line = await action_speech.done(self, label)
                 result = action_speech.reason_for(status) if failed else "it ran"
         self._notes.append(f'You had asked: "{asked}" The player said yes; {result}.')
         await printr.print_async(line or f"{label}: {'✗' if failed else '✓'}", color=LogType.POSITIVE,
