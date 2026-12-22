@@ -12,6 +12,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from services.sc_telemetry.events import BASELINE, BY_ID, TelemetryEvent, make_event
+from services.sc_telemetry.ground_seats import ground_vehicle_of
 from services.sc_telemetry.normalize import normalize
 
 GEAR_DOWN = frozenset({"deploying", "deployed", "retracting"})
@@ -359,14 +360,14 @@ class Handler:
         """Ground vehicles send no vehicle frame; only the seat says which vehicle it is
         ('RSI_Ursa_Rover_SCItem_Seat_Pilot_...')."""
         seat = player["seat"] if player and player["locomotion"] == "seated" else ""
-        if not seat or "_SCItem" not in seat:
+        vehicle = ground_vehicle_of(seat) or (seat.split("_SCItem", 1)[0] if "_SCItem" in seat else None)
+        if not vehicle:
             self._seat_without_vehicle = None
             self._ground_vehicle = None
             return []
         if self._seat_without_vehicle is None or self._seat_without_vehicle[0] != seat:
             self._seat_without_vehicle = (seat, t)
         since = self._seat_without_vehicle[1]
-        vehicle = seat.split("_SCItem", 1)[0]
         if t - since < self.timing["GROUND_VEHICLE_AFTER_S"] or vehicle == self._ground_vehicle:
             return []
         self._ground_vehicle = vehicle

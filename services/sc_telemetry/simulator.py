@@ -109,6 +109,8 @@ class Ship:
     """The game's vehicle type: SPACESHIP, or GRAVLEV for a hover bike."""
     systems: tuple[str, ...] | None = None
     """The power groups it has; None for all of POWER_ORDER."""
+    described: bool = True
+    """Whether the game sends the vehicle itself; of a rover only the seat and the weapons come (Ursa recording)."""
 
 
 SHIPS = {
@@ -124,6 +126,8 @@ SHIPS = {
     # A hover bike: no shields, no life support, no countermeasures (the December session's rider said as much).
     "dragonfly": Ship("DRAK_Dragonfly", "Drake Interplanetary", 908250114377, ("KLWE_LaserRepeater_S1",), 0, 0, 0,
                       kind="GRAVLEV", systems=("powerplants", "coolers", "engines", "sensors", "weapons")),
+    "ursa": Ship("RSI_Ursa_Rover", "Roberts Space Industries", 906278872044, ("KLWE_LaserRepeater_S1",) * 2, 0, 0, 0,
+                 kind="GROUND", described=False),
 }
 
 PLACES = {
@@ -546,6 +550,19 @@ def _hover_bike() -> tuple[dict, list[Beat]]:
     ]
 
 
+def _rover() -> tuple[dict, list[Beat]]:
+    """A drive in an Ursa Rover, after the October recording: the game describes no vehicle, so there is no speed, no
+    fuel and no hull, only the seat, the weapons and the player."""
+    rover = dict(temp=21.0, pressure=1.0, breathable=True, planet=True, place="outpost", heart=60.0, linked=True)
+    return {**board("ursa"), **rover}, [
+        beat("Sitting in the Ursa Rover", seconds=8),
+        beat("Driving away from the outpost", place="arccorp", heart=68.0),
+        beat("Bouncing over the rocks", heart=84.0),
+        beat("Back at the outpost", place="outpost", heart=66.0),
+        beat("Standing up", seconds=4, snap=True, **LEAVE_SHIP, heart=64.0),
+    ]
+
+
 def _on_foot_combat() -> tuple[dict, list[Beat]]:
     """A fight at an outpost on foot. The telemetry has no on-foot weapon: health falling is what the game shows of
     it, in steps of hits, and a med pen bringing it back."""
@@ -607,6 +624,8 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
         return _turret()
     if scenario == "hover-bike":
         return _hover_bike()
+    if scenario == "rover":
+        return _rover()
     if scenario == "eva":
         return {"place": "arc_l1"}, _eva()
     if scenario == "flight":
@@ -635,7 +654,7 @@ def _single(scenario: str) -> tuple[dict, list[Beat]]:
 
 
 SCENARIOS = ("tour", "demo", "on-foot", "on-foot-combat", "power-restart", "eva", "flight", "combat", "transit",
-             "turret", "hover-bike")
+             "turret", "hover-bike", "rover")
 
 
 # The test states of the live view, by the mode and the situations each brings on screen (services/sc_telemetry/
@@ -663,7 +682,8 @@ CATALOG: tuple[dict, ...] = (
     {"id": "combat", "mode": "ship", "situations": ("combat",), "video": False,
      "recordings": ("combat_2026-10-28", "countermeasures_2026-10-28")},
     {"id": "turret", "mode": "turret", "situations": (None,), "video": False, "recordings": ()},
-    {"id": "hover-bike", "mode": "ground_vehicle", "situations": (None,), "video": False,
+    {"id": "hover-bike", "mode": "ground_vehicle", "situations": (None,), "video": False, "recordings": ()},
+    {"id": "rover", "mode": "ground_vehicle", "situations": (None,), "video": False,
      "recordings": ("ursa_2026-10-28",)},
 )
 
@@ -752,7 +772,8 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
             actor["state"]["crew_role"] = "ACTOR_CREW_ROLE_GUNNER"
         if s["linked"]:
             actor["state"].setdefault("crew_role", "ACTOR_CREW_ROLE_PILOT")
-            frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
+            if ship.described:
+                frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
             frame["weapons"] = _weapons(s, ship, t)
     return _live_only(frame) if live else frame
 
