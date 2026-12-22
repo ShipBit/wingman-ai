@@ -369,6 +369,9 @@ class CommandHandler:
         # machine arrives as a keepalive too.
         error_reporting.set_user(command.user_id)
 
+        # An upgrade while Core runs comes the same way.
+        self.core.client_plan = command.plan
+
         if self.core.is_client_logged_in:
             # keepalive / token refresh, but the Tower is already initialized
             return
@@ -383,7 +386,7 @@ class CommandHandler:
             await asyncio.sleep(0.1)
 
         self.core.is_client_logged_in = True
-        self.core.client_plan = command.plan
+        self.core.client_was_signed_in = True
         self.core.client_account_name = command.account_name
 
         # Store username in settings for wingman access
