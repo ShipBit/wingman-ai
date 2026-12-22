@@ -37,6 +37,12 @@ Current migration chain (executed sequentially):
 
 The system automatically finds the user's current version and executes all migrations needed to reach the latest version.
 
+Which version it starts from when there are several folders:
+
+- Newer than the running Core: ignored and left alone. The user went back to an older version.
+- Several older ones: the one whose configs the user changed last, else the highest. Somebody who went back from unstable to production and worked there for weeks keeps that work with the next update.
+- A folder of the running version that completed its migration is used as it is. Nothing is migrated into it again.
+
 ## How Migrations Work
 
 ### Execution Flow
