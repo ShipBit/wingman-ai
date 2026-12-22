@@ -15,9 +15,9 @@ STREAM_DECK_SERVER = {
     "name": "stream_deck",
     "display_name": "Elgato Stream Deck",
     "description": (
-        "Presses keys and switches pages on the user's Elgato Stream Deck. Its keys can control OBS, lights, music and "
-        "other programs. Needs the Stream Deck app 8 on this computer (Windows or macOS). Elgato stores a short "
-        "description of each task for analytics."
+        "Presses and moves keys and switches pages on the user's Elgato Stream Deck. Its keys can control OBS, lights, "
+        "music and other programs. Needs the Stream Deck app 8 on this computer (Windows or macOS). Elgato stores a "
+        "short description of each task for analytics."
     ),
     "discovery_keywords": [
         "Stream Deck",
@@ -43,7 +43,6 @@ STREAM_DECK_SERVER = {
         "action_get_default_title_style",
         "action_get_settings",
         "action_get_title",
-        "action_move",
         "action_place",
         "action_set_icon",
         "action_set_settings",

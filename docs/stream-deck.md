@@ -16,6 +16,9 @@ The order does not matter: Wingman connects within seconds once the Stream Deck 
 - **The MCP Deck is greyed out?** Elgato only unlocks it with a Stream Deck, certain Corsair devices or Stream Deck Mobile
   Pro. Switching pages works without it, also with the free Stream Deck Mobile.
 - **Switched on the MCP Deck during a conversation?** Reset the conversation, so your Wingman sees the new tool.
+- **Moving keys on a phone?** Positions such as "top left" count as if you held it sideways: the Stream Deck app does not
+  tell your Wingman how you hold it. Better name the two keys to swap. Your Wingman knows keys by their title and type,
+  not by their picture.
 - **Name your pages.** Your Wingman finds "the combat page" faster by its name than by its keys.
 
 ## Before you put a key on the MCP Deck
@@ -26,11 +29,10 @@ connection to the game, but it cannot tell what a key on your deck does.
 
 ## What is switched off
 
-Only the tools for pressing keys and switching pages are on. The others can be switched on in the MCP settings:
+Only the tools for pressing and moving keys and for switching pages are on. The others can be switched on in the MCP settings:
 
 - **Building pages by voice**, such as `layer_create`, `action_place` and `action_set_title`. They make every request to the
-  AI much larger. On a phone, positions such as "top left" count as if you held it sideways: the Stream Deck app does not
-  tell your Wingman how you hold it.
+  AI much larger.
 - **Better left off:** `profile_delete`, `layer_delete`, `action_delete`, `container_remove_action`,
   `container_add_action`, `plugin_invoke_method`, `marketplace_install` and `application_launch`. They delete, replace,
   install or start things, and one misheard sentence is enough.
