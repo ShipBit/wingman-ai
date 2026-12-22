@@ -29,6 +29,7 @@ sounddevice==0.5.5
 soundfile==0.13.1
 typing_extensions==4.15.0
 uvicorn==0.40.0
+websockets>=15.0
 
 # setuptools vendored dependencies - required for PyInstaller bundling
 jaraco-context>=6.0.0

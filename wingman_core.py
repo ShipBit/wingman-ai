@@ -37,6 +37,11 @@ from api.enums import (
 from api.interface import (
     ScGameLogStatus,
     ScTelemetryCatalogField,
+    CockpitLibraryState,
+    CockpitLibraryUpdate,
+    ObsSendResult,
+    ObsSource,
+    ObsState,
     ScTelemetryLive,
     ScTelemetryPanel,
     ScSimulatorStatus,
@@ -108,6 +113,8 @@ from services.file import (
 from services.audio.device_names import with_full_names
 from services.backstory import parse_enhanced_backstory
 from services.model_downloader import ModelDownloader
+from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
+from services.lan_address import lan_addresses
 from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
 from services.star_citizen.game_folder import inspect_game_folder
@@ -209,6 +216,9 @@ class WingmanCore(WebSocketUser):
         self.system_manager = system_manager
         self.is_client_logged_in: bool = False
         self.client_plan: str = "Free"
+        self.client_was_signed_in = False
+        """Somebody signed in since Core started (services/attribution.py)."""
+        self._started_at = time.monotonic()
         self.client_account_name: str = ""
 
         self.router = APIRouter()
@@ -263,6 +273,16 @@ class WingmanCore(WebSocketUser):
                                   response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/live", self.get_sc_telemetry_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
+        self.router.add_api_route("/cockpit/library", self.get_cockpit_library, methods=["GET"],
+                                  response_model=CockpitLibraryState, tags=tags)
+        self.router.add_api_route("/cockpit/library", self.save_cockpit_library, methods=["PUT"],
+                                  response_model=CockpitLibraryState, tags=tags)
+        self.router.add_api_route("/cockpit/obs", self.get_obs_state, methods=["GET"],
+                                  response_model=ObsState, tags=tags)
+        self.router.add_api_route("/cockpit/obs", self.send_cockpit_to_obs, methods=["POST"],
+                                  response_model=ObsSendResult, tags=tags)
+        self.router.add_api_route("/network/addresses", self.get_network_addresses, methods=["GET"],
+                                  response_model=list[str], tags=tags)
         self.router.add_api_route("/sc-telemetry/simulator/live", self.get_sc_simulator_live, methods=["GET"],
                                   response_model=ScTelemetryLive, tags=tags)
         self.router.add_api_route("/sc-telemetry/preview", self.get_sc_telemetry_preview, methods=["GET"],
@@ -927,6 +947,7 @@ class WingmanCore(WebSocketUser):
         )
 
         self.tower: Tower = None
+        self.cockpit_library = CockpitLibrary()
 
         # HUD Server
         self._hud_server: Optional[HudServer] = None
@@ -1264,6 +1285,8 @@ class WingmanCore(WebSocketUser):
             frame.setdefault("actor", {}).setdefault("state", {})["tracked_contract"] = {
                 "revision": contract["revision"], "details": contract["details"]}
         return ScTelemetryLive(
+            library_revision=self.cockpit_library.revision,
+            attribution=self._cockpit_attribution(),
             live=frame is not None,
             vehicle=status.vehicle,
             frames=service.frames,
@@ -1309,6 +1332,8 @@ class WingmanCore(WebSocketUser):
         entries, alerts = controller.cockpit()
         log_state, log_events = controller.gamelog()
         return ScTelemetryLive(
+            library_revision=self.cockpit_library.revision,
+            attribution=self._cockpit_attribution(),
             live=True,
             vehicle=vehicle.get("class_name") or None,
             frames=preview["frames"],
@@ -1342,6 +1367,8 @@ class WingmanCore(WebSocketUser):
         watch = CockpitWatch()
         watch.update(normalize(frame), time.time())
         return ScTelemetryLive(
+            library_revision=self.cockpit_library.revision,
+            attribution=self._cockpit_attribution(),
             live=False,
             vehicle=vehicle.get("class_name") or None,
             frames=0,
@@ -1353,6 +1380,52 @@ class WingmanCore(WebSocketUser):
             frame=None,
             **cockpit_view([], watch.alerts, log_state, log_events, "preview"),
         )
+
+    def _cockpit_attribution(self) -> bool:
+        from services.attribution import cockpit_attribution
+
+        return cockpit_attribution(self.client_plan, self.is_client_logged_in, self.client_was_signed_in,
+                                   time.monotonic() - self._started_at)
+
+    # GET /cockpit/library
+    def get_cockpit_library(self) -> CockpitLibraryState:
+        """The player's cockpits, the same for every screen that shows them."""
+        revision, data = self.cockpit_library.get()
+        return CockpitLibraryState(revision=revision, data=data)
+
+    # PUT /cockpit/library
+    def save_cockpit_library(self, update: CockpitLibraryUpdate) -> CockpitLibraryState:
+        """Keeps the changed cockpits. 409: another screen changed them since `base_revision`; read them again.
+        Answers without the document, which the caller has."""
+        try:
+            revision = self.cockpit_library.put(update.data, update.base_revision)
+        except Conflict:
+            raise HTTPException(409, "The cockpits changed on another screen") from None
+        except TooLarge:
+            raise HTTPException(413, "The cockpits are too large") from None
+        return CockpitLibraryState(revision=revision, data=None)
+
+    # GET /cockpit/obs
+    async def get_obs_state(self) -> ObsState:
+        """Whether OBS on this computer is ready to take the cockpit."""
+        from services.obs_remote import obs_state
+
+        return await obs_state()
+
+    # POST /cockpit/obs
+    async def send_cockpit_to_obs(self, sources: list[ObsSource]) -> ObsSendResult:
+        """Puts tiles of the cockpit, or all of it, into the current scene of OBS on this computer."""
+        from services.obs_remote import send_to_obs
+
+        try:
+            return await send_to_obs(sources)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    # GET /network/addresses
+    def get_network_addresses(self) -> list[str]:
+        """Where a tablet or a second computer at home reaches this one, the likeliest address first."""
+        return lan_addresses()
 
     # GET /sc-telemetry/fields
     def get_sc_telemetry_fields(self) -> list[ScTelemetryCatalogField]:

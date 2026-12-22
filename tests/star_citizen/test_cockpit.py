@@ -15,6 +15,9 @@ from tests.star_citizen.gamelog import FIRST, LOGIN, until, write_game_log
 
 T0 = 1_800_000_000.0
 
+LIBRARY = SimpleNamespace(revision=0)
+"""Core's cockpits, whose revision the live view carries."""
+
 
 def log_event(kind: str, at: float, status: str = "observed", **data) -> GameEvent:
     return GameEvent(type=kind, status=status, time=datetime.fromtimestamp(at, UTC), environment="LIVE",
@@ -175,7 +178,7 @@ def test_the_simulator_s_cockpit_view_has_its_log_events_and_alerts():
     controller.simulator.update(scenario="combat", playing=False)
     missile = next(i for i, (_, _, item, _, _) in enumerate(controller.simulator._line.spans)
                    if item.label.startswith("Missile inbound"))
-    core = SimpleNamespace(_sc_simulator=lambda: controller)
+    core = SimpleNamespace(cockpit_library=LIBRARY, _cockpit_attribution=lambda: False, _sc_simulator=lambda: controller)
     WingmanCore.get_sc_simulator_live(core)  # the first frame is the handler's baseline
     controller.simulator.update(beat=missile)
     live = WingmanCore.get_sc_simulator_live(core)
@@ -191,7 +194,7 @@ def test_the_simulator_s_cockpit_view_has_its_log_events_and_alerts():
 def test_the_preview_of_a_fight_on_foot_shows_its_injuries():
     from wingman_core import WingmanCore
 
-    live = WingmanCore.get_sc_telemetry_preview(SimpleNamespace(), "on_foot", "combat")
+    live = WingmanCore.get_sc_telemetry_preview(SimpleNamespace(cockpit_library=LIBRARY, _cockpit_attribution=lambda: False), "on_foot", "combat")
     assert live.gamelog.source == "preview"
     assert {(i.part, i.tier) for i in live.gamelog.injuries} == {("torso", 3), ("left_arm", 1)}
     assert any(event.text == "Drew P4-AR Rifle" for event in live.events)
@@ -206,7 +209,7 @@ def test_the_live_view_carries_the_game_s_log(reader, telemetry, tmp_path):
     from wingman_core import WingmanCore
 
     write_game_log(tmp_path, FIRST, LOGIN, INJURY)
-    core = SimpleNamespace(_sc_simulator=SimulatorController)
+    core = SimpleNamespace(cockpit_library=LIBRARY, _cockpit_attribution=lambda: False, _sc_simulator=SimulatorController)
     core._sc_cockpit = lambda service: WingmanCore._sc_cockpit(core, service)
 
     async def run():
