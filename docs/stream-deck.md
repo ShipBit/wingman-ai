@@ -29,7 +29,8 @@ connection to the game, but it cannot tell what a key on your deck does.
 Only the tools for pressing keys and switching pages are on. The others can be switched on in the MCP settings:
 
 - **Building pages by voice**, such as `layer_create`, `action_place` and `action_set_title`. They make every request to the
-  AI much larger.
+  AI much larger. On a phone, positions such as "top left" count as if you held it sideways: the Stream Deck app does not
+  tell your Wingman how you hold it.
 - **Better left off:** `profile_delete`, `layer_delete`, `action_delete`, `container_remove_action`,
   `container_add_action`, `plugin_invoke_method`, `marketplace_install` and `application_launch`. They delete, replace,
   install or start things, and one misheard sentence is enough.
