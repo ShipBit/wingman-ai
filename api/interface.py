@@ -1217,6 +1217,9 @@ class McpServerConfig(BaseModel):
     description: Optional[str] = None
     """Brief description of what this MCP server provides."""
 
+    hint: Optional[LocalizedMetadata] = None
+    """What the user has to set up for this server, shown in the UI. The model does not see it."""
+
     type: McpTransportType
     """Transport type: 'http' for hosted servers, 'stdio' for local processes, 'sse' for Server-Sent Events."""
 
