@@ -1,4 +1,4 @@
-from typing import Optional, Union
+from typing import Literal, Optional, Union
 from typing_extensions import Annotated, TypedDict
 from pydantic import (
     Base64Str,
@@ -1009,6 +1009,17 @@ class SharedEventSwitch(BaseModel):
     wingmen: list[str]
 
 
+class EventSkillWingman(BaseModel):
+    """A Wingman of a config that could react with a skill that has `event_switches`, and whether it does."""
+
+    wingman_file: WingmanConfigFileInfo
+    enabled: bool
+    """The skill is on for this Wingman."""
+    reacts_to: list[SkillRequirement]
+    """The services whose events it speaks about right now. Empty although the skill is on: its master switch or
+    every group is off, or the services do not run."""
+
+
 class LocalizedMetadata(BaseModel):
     en: str
     de: Optional[str] = None
@@ -1670,6 +1681,37 @@ class HudProfilesState(BaseModel):
     """The HUD server runs (switched on, on an OS the HUD supports)."""
 
 
+class ObsSource(BaseModel):
+    """A page of the client's to show in OBS: a tile of the cockpit, or all of it."""
+
+    name: str
+    path: str
+    """/panel/<cockpit>/<tile> or /overlay/<cockpit> (its src/lib/Telemetry/view.ts)."""
+    x: float
+    """Its place in parts of the OBS canvas, 0 to 1, like the other three."""
+    y: float
+    w: float
+    h: float
+
+
+class ObsSendResult(BaseModel):
+    status: Literal["sent", "not_running", "server_off", "wrong_password", "failed"]
+    """server_off: OBS's WebSocket server is not switched on in OBS."""
+    scene: Optional[str]
+    """The scene of OBS the sources are in now; None when they were not sent."""
+    may_need_restart: bool
+    """OBS may show the sources only after it was started again (its first browser source, on a Mac)."""
+
+
+class ObsState(BaseModel):
+    """Whether the cockpit can be sent to OBS, for the hint beside it."""
+
+    ready: bool
+    """OBS runs and lets Wingman in."""
+    switched_on: bool
+    """OBS's WebSocket server is switched on in OBS's settings; OBS may still not run."""
+
+
 class CreateHudProfileRequest(BaseModel):
     name: str
     copy_from: Optional[str] = None
@@ -2118,6 +2160,26 @@ class ScTelemetryLive(BaseModel):
     """The latest events of the log, the telemetry and the cockpit, newest first, at most 20."""
     alerts: list[ScCockpitAlert]
     """What holds right now, worst first; empty while no frame comes."""
+    library_revision: int
+    """The revision of the player's cockpits (CockpitLibraryState): another one than the screen has means to read
+    them again."""
+    attribution: bool
+    """A screen beside the app shows Wingman's mark: the free plan (services/attribution.py)."""
+
+
+class CockpitLibraryState(BaseModel):
+    """The player's cockpits as Core keeps them for every screen (services/cockpit_library.py)."""
+
+    revision: int
+    """Grows with every change; 0 before the first."""
+    data: Optional[dict]
+    """The client's document (its src/lib/Telemetry/skin/shared.ts); None before the first change."""
+
+
+class CockpitLibraryUpdate(BaseModel):
+    base_revision: int
+    """The revision the change was made on; refused with 409 when it is no longer the current one."""
+    data: dict
 
 
 class ScSimulatorBeat(BaseModel):

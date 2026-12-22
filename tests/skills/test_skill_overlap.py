@@ -1,7 +1,13 @@
 """A skill that reacts on every Wingman by itself: the client warns about switches that are on for two."""
 
-from api.interface import SkillConfig
-from services.skill_overlap import active_switches, shared_switches
+from types import SimpleNamespace
+
+import pytest
+
+from api.enums import SkillRequirement
+from api.interface import SkillConfig, WingmanConfigFileInfo
+from services import skill_overlap
+from services.skill_overlap import active_switches, find_event_wingmen, find_shared_switches, shared_switches
 
 
 def manifest():
@@ -66,3 +72,73 @@ def test_a_skill_without_event_switches_never_warns():
     skill = manifest()
     skill.event_switches = None
     assert active_switches(skill, values(), BOTH_ON) == set()
+
+
+@pytest.fixture
+def config(monkeypatch):
+    """A config with the Wingmen given as {name: (disabled, skill on, changed settings)}."""
+
+    def build(wingmen, on=BOTH_ON):
+        skill = manifest()
+        monkeypatch.setattr(
+            skill_overlap.ModuleManager,
+            "read_available_skills",
+            staticmethod(lambda: [SimpleNamespace(name="Events", config=skill)]),
+        )
+        monkeypatch.setattr(skill_overlap, "services_on", lambda settings: on)
+
+        def load(config_dir, wingman_file):
+            disabled, skill_on, changed = wingmen[wingman_file.name]
+            saved = [SimpleNamespace(id=key, value=value) for key, value in changed.items()]
+            return SimpleNamespace(
+                disabled=disabled,
+                discoverable_skills=["Events"] if skill_on else [],
+                skills=[SimpleNamespace(module=skill.module, custom_properties=saved)],
+            )
+
+        return SimpleNamespace(
+            settings_config=None,
+            get_config_dir=lambda name: name,
+            get_wingmen_configs=lambda config_dir: [
+                WingmanConfigFileInfo(name=name, file=f"{name}.yaml", is_deleted=False, avatar="") for name in wingmen
+            ],
+            load_wingman_config=load,
+        )
+
+    return build
+
+
+def test_each_active_wingman_says_which_services_it_speaks_about(config):
+    manager = config(
+        {
+            "Computer": (False, True, {}),
+            "LogOnly": (False, True, {"combat_on": False}),
+            "Silent": (False, True, {"speak": False}),
+            "Without": (False, False, {}),
+            "SwitchedOff": (True, True, {}),
+        }
+    )
+    found = find_event_wingmen(manager, "Star Citizen", "Events")
+    assert [(w.wingman_file.name, w.enabled, set(w.reacts_to)) for w in found] == [
+        ("Computer", True, {SkillRequirement.SC_TELEMETRY, SkillRequirement.SC_GAMELOG}),
+        ("LogOnly", True, {SkillRequirement.SC_GAMELOG}),
+        ("Silent", True, set()),
+        ("Without", False, set()),
+    ]
+
+
+def test_nobody_reacts_to_a_service_that_does_not_run(config):
+    manager = config({"Computer": (False, True, {})}, on={"sc_gamelog": True, "sc_telemetry": False})
+    (computer,) = find_event_wingmen(manager, "Star Citizen", "Events")
+    assert computer.reacts_to == [SkillRequirement.SC_GAMELOG]
+
+
+def test_a_wingman_switched_off_or_without_the_skill_shares_nothing(config):
+    manager = config(
+        {
+            "Computer": (False, True, {}),
+            "Without": (False, False, {}),
+            "SwitchedOff": (True, True, {}),
+        }
+    )
+    assert find_shared_switches(manager, "Star Citizen", "Events") == []
