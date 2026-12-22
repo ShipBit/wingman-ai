@@ -29,9 +29,9 @@ connection to the game, but it cannot tell what a key on your deck does.
 
 ## Pages that follow the game
 
-With the skill **Stream Deck Pages**, the deck shows the page that fits what you are doing in Star Citizen: combat, take-off
+With the skill **Elgato Stream Deck Pages**, the deck shows the page that fits what you are doing in Star Citizen: combat, take-off
 and landing, quantum travel, mining, salvage, scanning, turret, on foot or in a ground vehicle. It needs Star Citizen's
-telemetry.
+telemetry, and the MCP server **Elgato Stream Deck**, which is switched on together with the skill.
 
 Give your pages or profiles the names from the skill's settings, or enter your own names there. It switches when your
 situation changes and leaves the deck alone after that, so a page you open yourself stays. If there is no page for a

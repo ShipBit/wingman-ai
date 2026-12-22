@@ -7,8 +7,8 @@ auto_activate: true
 tags:
   - Utility
 description:
-  en: Changes the voice of your Wingman automatically. Customize it to your liking.
-  de: Wechselt die Stimme deines Wingman automatisch. Konfigurierbar nach eigenen Vorlieben.
+  en: Changes the voice of your Wingman randomly. Customize it to your liking.
+  de: Wechselt die Stimme deines Wingman zufällig. Konfigurierbar nach eigenen Vorlieben.
 discoverable_by_default: false
 custom_properties:
   - id: voice_changer_interval

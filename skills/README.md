@@ -765,6 +765,10 @@ requires:
 # requires_any:
 #   - sc_gamelog
 #   - sc_telemetry
+# MCP servers (their `name` in mcp.yaml) the skill works through, since 3.3.2.
+# The client switches them on for the Wingman together with the skill.
+# requires_mcp:
+#   - stream_deck
 
 # CRITICAL: This is how the AI finds your skill!
 description:

@@ -1,7 +1,7 @@
 module: skills.stream_deck_pages.main
 api_version: 3
 name: StreamDeckPages
-display_name: Stream Deck Pages
+display_name: Elgato Stream Deck Pages
 author: ShipBit
 auto_activate: true
 discoverable_by_default: false
@@ -12,6 +12,8 @@ platforms:
   - darwin
 requires:
   - sc_telemetry
+requires_mcp:
+  - stream_deck
 tags:
   - Star Citizen
   - Stream Deck
@@ -19,8 +21,8 @@ description:
   en: Shows the page of your Stream Deck that fits what you are doing in Star Citizen, such as combat, landing or mining. It works silently and never presses a key.
   de: Zeigt auf deinem Stream Deck die Seite, die zu dem passt, was du in Star Citizen gerade tust, etwa Kampf, Landung oder Mining. Das passiert lautlos, und es wird nie eine Taste gedrückt.
 hint:
-  en: Switch on "Elgato Stream Deck" in the MCP settings of this Wingman, and give your pages or profiles the names below.
-  de: Schalte „Elgato Stream Deck“ in den MCP-Einstellungen dieses Wingman ein und gib deinen Seiten oder Profilen die Namen von unten.
+  en: Give the pages or profiles in the Stream Deck app the names below, or enter your own names here. The app's HTTP server must be on (Preferences > AI).
+  de: Gib den Seiten oder Profilen in der Stream-Deck-App die Namen von unten, oder trag hier deine eigenen ein. In der App muss der HTTP-Server an sein (Einstellungen > AI).
 property_groups:
   - id: ship
     name: In a ship

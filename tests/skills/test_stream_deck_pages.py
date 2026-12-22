@@ -6,13 +6,26 @@ import json
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 import skills.stream_deck_pages.main as module
-from skills.stream_deck_pages.main import StreamDeckPages, find_page, wanted_pages
+from api.interface import SkillConfig
+from services.sc_telemetry.situation import MODES, SITUATIONS
+from skills.stream_deck_pages.main import OPERATOR_MODES, StreamDeckPages, find_page, wanted_pages
+from tests.support import template
 
 
 def player(mode, situation=None, life=None):
     return {"mode": mode, "situation": situation, "life": life}
+
+
+STATES = [
+    (player(mode, situation), operator_mode)
+    for mode in MODES
+    for situation in (None, *SITUATIONS[mode])
+    for operator_mode in ("", *OPERATOR_MODES)
+]
+"""Everything Core can say about a player who is alive."""
 
 
 @pytest.mark.parametrize(
@@ -139,6 +152,19 @@ def test_the_deck_switches_once_and_leaves_the_user_alone_after_that(skill):
     ticks(skill)
     assert skill.deck.visible == "Ship"
     assert "action_execute" not in skill.deck.calls
+
+
+def test_the_skill_names_the_server_it_works_through():
+    """The client switches that server on with the skill."""
+    with open(module.__file__.replace("main.py", "default_config.yaml"), encoding="utf-8") as file:
+        manifest = SkillConfig(**yaml.safe_load(file))
+    servers = [server["name"] for server in template("mcp.template.yaml")["servers"]]
+
+    assert manifest.requires_mcp == [module.SERVER]
+    assert module.SERVER in servers
+    # Every page the skill looks for has a setting for its name.
+    settings = {prop.id for prop in manifest.custom_properties}
+    assert settings == {page for state in STATES for page in wanted_pages(*state)}
 
 
 def test_a_state_that_only_passes_by_switches_nothing(skill):
