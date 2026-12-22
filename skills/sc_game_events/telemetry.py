@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from skills.sc_game_events.notifications import _literal
 
+INJURED_BELOW = 99.5
+"""A maximum health below this means an untreated injury, as Core reads it (services/sc_telemetry/situation.py)."""
+
 # Grouped by when a pilot wants to hear it, not by ship or pilot: the whole stream on at once floods the Wingman
 # (tester feedback, 2026-11-02), and a group is what most users switch.
 COMBAT = "telemetry_combat"
@@ -344,7 +347,28 @@ def ship_summary(state: dict, log_ship: str = "") -> str:
     return "\n".join(lines)
 
 
-def player_summary(state: dict) -> str:
+def injury_list(injuries: dict) -> str:
+    """'left arm (Minor) tier 3, torso (Severe) tier 1' from the game log's injuries."""
+    def one(part: str, info: dict) -> str:
+        name = "".join(f" {c.lower()}" if c.isupper() else c for c in _literal(part))
+        tier = f" tier {info['tier']}" if info.get("tier") else ""
+        return f"{name} ({_literal(info.get('severity'))}){tier}"
+
+    return ", ".join(one(part, info) for part, info in injuries.items())
+
+
+def _injuries(health_max: float, log_state: dict | None) -> str:
+    """The health gauge can be full with an injury: only the game log names them. An untreated one also lowers the
+    maximum health (95.2 and 90.6 with arm injuries), which tells of one the log does not have."""
+    if injuries := (log_state or {}).get("injuries"):
+        return f"Injuries: {injury_list(injuries)}."
+    if 0 < health_max < INJURED_BELOW:
+        return "Injuries: none logged, but the maximum health is lowered: an untreated injury is likely."
+    return "Injuries: not known, there is no game log to read them from." if log_state is None else "Injuries: none logged."
+
+
+def player_summary(state: dict, log_state: dict | None = None) -> str:
+    """`log_state`: the game log's state, None when it is not read."""
     player = state.get("player")
     if not player:
         return "No player telemetry yet (it starts once the player has spawned)."
@@ -356,6 +380,7 @@ def player_summary(state: dict) -> str:
         lines.append("Down or dead (health 0).")
     else:
         lines.append(f"Health {player['health_fraction'] * 100:.0f}%, heart rate {player['heart_rate']:.0f} bpm.")
+    lines.append(_injuries(player.get("health_max", 0.0), log_state))
     lines.append(f"Hunger {player['hunger_fraction'] * 100:.0f}%, thirst {player['thirst_fraction'] * 100:.0f}%, "
                  f"oxygen {player['oxygen_fraction'] * 100:.0f}%"
                  + (f", intoxication {player['intoxication']}" if player["intoxication"] else "") + ".")

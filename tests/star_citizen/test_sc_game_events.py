@@ -16,6 +16,7 @@ from api.interface import SkillConfig
 from tests.star_citizen.gamelog import ARMISTICE, CONTRACT, FIRST, LOGIN, until, write_game_log
 from tests.support import REPO_ROOT
 from services.sc_telemetry.events import make_event
+from services.sc_telemetry.normalize import normalize
 from tests.star_citizen.telemetry import load_frames, replay
 from wingmen.facade import SkillScGameLog, SkillScTelemetry
 
@@ -721,6 +722,26 @@ def test_the_tool_answers_about_the_ship_and_the_pilot():
     _sources(wingman, telemetry=False, released=False)
     answer = asyncio.run(skill.star_citizen_status("pilot"))
     assert "telemetry" not in answer.lower() and "settings" not in answer
+
+
+def test_the_pilot_answer_names_the_injuries_the_health_gauge_does_not_show():
+    # 2026-12-22: "check my left arm" got the health gauge only, and its 100% was told as "no injury".
+    def player(maximum):
+        gauge = {"current": maximum, "max": maximum}
+        return normalize({"actor": {"vitals": {"health": gauge}, "state": {"locomotion": "ACTOR_LOCOMOTION_STATE_ON_FOOT"}}})
+
+    def pilot(maximum, injuries, log=True):
+        wingman = FakeWingman()
+        _sources(wingman, state=player(maximum), log=log)
+        wingman.sc_gamelog.state = lambda: {"injuries": injuries}
+        return asyncio.run(_skill(wingman).star_citizen_status("pilot"))
+
+    assert "Injuries: left arm (Minor) tier 3." in pilot(95.2, {"leftArm": {"severity": "Minor", "tier": 3}})
+    assert "Injuries: none logged." in pilot(100.0, {})
+    # The log missed it, or is not read: the lowered maximum still tells.
+    assert "untreated injury is likely" in pilot(95.2, {})
+    unread = pilot(100.0, {}, log=False)
+    assert "Injuries: not known" in unread and "none" not in unread
 
 
 def test_the_star_system_reads_as_a_system_not_a_ship():

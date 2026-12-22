@@ -580,7 +580,7 @@ class ScGameEvents(Skill):
             "zones and injuries (overview), the active missions, the latest "
             "events (recent_events: check it before saying what just happened). From the live telemetry: the ship the pilot sits in "
             "(speed, altitude, power, shields, warnings, weapons, fuel) or the "
-            "pilot (health, hunger, thirst, oxygen, wallet). Every answer starts "
+            "pilot (health, injuries, hunger, thirst, oxygen, wallet). Every answer starts "
             "with what the user is doing right now (on foot, in a ship, a turret "
             "or a ground vehicle, in a fight, dead, ...). Report its values, "
             "never estimate them."
@@ -654,11 +654,11 @@ class ScGameEvents(Skill):
         state = source.state()
         if state is None:
             return telemetry.not_live(source.status.state.value)
-        if topic == "pilot":
-            return telemetry.player_summary(state)
         log = self.wingman.sc_gamelog
-        log_state = (log.state() if log.available else None) or {}
-        return telemetry.ship_summary(state, _literal(log_state.get("ship") or ""))
+        log_state = log.state() if log.available else None
+        if topic == "pilot":
+            return telemetry.player_summary(state, log_state)
+        return telemetry.ship_summary(state, _literal((log_state or {}).get("ship") or ""))
 
     # Everything below comes from the game log, so it goes through _literal
     # (bounded, no markup) like the reactions do.
@@ -694,10 +694,7 @@ class ScGameEvents(Skill):
             lines.append(f"Jurisdiction: {_literal(state['jurisdiction'])}")
         injuries = state.get("injuries") or {}
         if injuries:
-            lines.append(
-                "Injuries: "
-                + ", ".join(f"{_literal(part)} ({_literal(info.get('severity'))})" for part, info in injuries.items())
-            )
+            lines.append(f"Injuries: {telemetry.injury_list(injuries)}")
         lines.append(f"Active missions: {len(state.get('active_missions') or {})}")
         return "\n".join(lines)
 

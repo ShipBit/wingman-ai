@@ -93,6 +93,18 @@ EVENTS = frozenset(
         "money_sent",
     ]
 )
+NEW_BODY_RULE = {
+    "id": "core.new_body",
+    "event": "new_body",
+    "match": {
+        "contains": "[CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]>",
+        "source": "record.text",
+    },
+    "read": [],
+    "required": [],
+}
+"""The player died and gets a new body: about 45 of these lines at once, some 15 seconds before the respawn. Not
+in the rules file: an older Core refuses a whole file that names an event it does not know."""
 FLAGS = {"IGNORECASE": regex.I, "DOTALL": regex.S}
 
 
@@ -752,10 +764,13 @@ class Reader:
                 return None
             matched = []
             budget.stage = "match"
-            for candidate in self._candidates(text, budget):
-                budget.rule_id = candidate["id"]
-                if matches(candidate["match"]):
-                    matched.append(candidate)
+            if matches(NEW_BODY_RULE["match"]):
+                matched.append(NEW_BODY_RULE)
+            else:
+                for candidate in self._candidates(text, budget):
+                    budget.rule_id = candidate["id"]
+                    if matches(candidate["match"]):
+                        matched.append(candidate)
             budget.check()
             if not matched:
                 return (
