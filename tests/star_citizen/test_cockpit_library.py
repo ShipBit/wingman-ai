@@ -45,3 +45,14 @@ def test_the_home_network_comes_before_vpns_and_virtual_machines():
         "10.8.0.2",
         "172.20.0.1",
     ]
+
+
+def test_a_home_network_outside_the_private_ranges_is_found():
+    assert rank(["11.0.0.5"], route="11.0.0.5") == ["11.0.0.5"]
+    # Before a virtual machine's network, after the usual home ranges.
+    assert rank(["172.20.0.1", "11.0.0.5"], route="11.0.0.5") == ["11.0.0.5", "172.20.0.1"]
+    assert rank(["192.168.1.20"], route="100.90.1.1") == ["192.168.1.20", "100.90.1.1"]
+
+
+def test_a_computer_without_a_network_has_no_address():
+    assert rank(["127.0.0.1", "169.254.3.4"], route="0.0.0.0") == []
