@@ -2,9 +2,9 @@
   "format_version": 1,
   "engine_version": 3,
   "package_id": "sc_log_reader_2",
-  "revision": 10,
-  "version": "0.3.6",
-  "release_notes": "Item and armour kiosk purchases and sales (ShopUIProvider) are booked in aUEC: the game logs their client_price without a currency. Prison and merit shops stay without a currency. Requires reader 0.3.0.",
+  "revision": 11,
+  "version": "0.3.7",
+  "release_notes": "Star Citizen 5.0 no longer shows the end of a contract on the HUD: completed, failed, withdrawn and abandoned contracts are read from the MissionEnded, EndMission and PlayerLeft lines, which carry the mission's id only. Core takes the name from the accepted contract; older Cores ignore these lines.",
   "maintainer": {
     "name": "Mallachi",
     "discord": "mallachi_of_the_north",
@@ -3043,6 +3043,149 @@
       "required": [
         "mission_name",
         "mission_id"
+      ]
+    },
+    {
+      "id": "contract_complete.v2",
+      "event": "contract_complete",
+      "match": {
+        "all": [
+          {
+            "contains": "<MissionEnded>",
+            "source": "record.text"
+          },
+          {
+            "regex": "mission_state MISSION_STATE_(?:COMPLETED)\\b",
+            "source": "record.text"
+          }
+        ]
+      },
+      "read": [
+        {
+          "op": "capture",
+          "source": "record.text",
+          "pattern": "mission_id\\s+([0-9a-fA-F-]+)",
+          "groups": {
+            "1": "mission_id"
+          }
+        }
+      ],
+      "required": [
+        "mission_id"
+      ]
+    },
+    {
+      "id": "contract_failed.v2",
+      "event": "contract_failed",
+      "match": {
+        "all": [
+          {
+            "contains": "<MissionEnded>",
+            "source": "record.text"
+          },
+          {
+            "regex": "mission_state MISSION_STATE_(?:FAILED)\\b",
+            "source": "record.text"
+          }
+        ]
+      },
+      "read": [
+        {
+          "op": "capture",
+          "source": "record.text",
+          "pattern": "mission_id\\s+([0-9a-fA-F-]+)",
+          "groups": {
+            "1": "mission_id"
+          }
+        }
+      ],
+      "required": [
+        "mission_id"
+      ]
+    },
+    {
+      "id": "contract_withdrawn.v2",
+      "event": "contract_withdrawn",
+      "match": {
+        "all": [
+          {
+            "contains": "<MissionEnded>",
+            "source": "record.text"
+          },
+          {
+            "regex": "mission_state MISSION_STATE_(?:WITHDRAWN)\\b",
+            "source": "record.text"
+          }
+        ]
+      },
+      "read": [
+        {
+          "op": "capture",
+          "source": "record.text",
+          "pattern": "mission_id\\s+([0-9a-fA-F-]+)",
+          "groups": {
+            "1": "mission_id"
+          }
+        }
+      ],
+      "required": [
+        "mission_id"
+      ]
+    },
+    {
+      "id": "contract_withdrawn.v3",
+      "event": "contract_withdrawn",
+      "match": {
+        "all": [
+          {
+            "contains": "<EndMission>",
+            "source": "record.text"
+          },
+          {
+            "contains": "CompletionType[Abandon]",
+            "source": "record.text"
+          }
+        ]
+      },
+      "read": [
+        {
+          "op": "bracket_fields",
+          "source": "record.text",
+          "fields": {
+            "mission_id": [
+              "MissionId",
+              "MissionID"
+            ],
+            "player_name": "Player"
+          }
+        }
+      ],
+      "required": [
+        "mission_id",
+        "player_name"
+      ]
+    },
+    {
+      "id": "contract_withdrawn.v4",
+      "event": "contract_withdrawn",
+      "match": {
+        "contains": "<PlayerLeft> Received PlayerLeft push message",
+        "source": "record.text"
+      },
+      "read": [
+        {
+          "op": "capture",
+          "source": "record.text",
+          "pattern": "mission_id\\s+([0-9a-fA-F-]+)\\s+-\\s+player_id\\s+(\\d+)",
+          "groups": {
+            "1": "mission_id",
+            "2": "player_id"
+          }
+        }
+      ],
+      "required": [
+        "mission_id",
+        "player_id"
       ]
     }
   ],

@@ -90,6 +90,7 @@ def _fresh():
         "_inventory_candidate": None,
         "_arrival_time": None,
         "_recent_completions": [],
+        "_ended_missions": [],
         "_reward_notifications": [],
     }
 
@@ -345,6 +346,10 @@ class State:
                 if f.get("player_name"):
                     s["player_name"] = f["player_name"]
             elif kind == "join_pu" and need("shard"):
+                if s["shard"]:
+                    # Back from the menu in the same game launch. No mission
+                    # survives leaving the universe, also on the same shard.
+                    s["active_missions"] = {}
                 if s["shard"] and s["shard"] != f["shard"]:
                     self.invalidate_world("shard_changed", occurrence)
                 s["shard"] = f["shard"]
@@ -374,8 +379,27 @@ class State:
                 "contract_complete",
                 "contract_failed",
                 "contract_withdrawn",
-            ) and need("mission_name"):
+            ):
+                if not need("mission_name"):
+                    # Since 5.0 the end of a mission is logged with its id
+                    # only, and for every player of a shared mission.
+                    if mid not in missions:
+                        return []
+                    if (
+                        s["player_geid"]
+                        and f.get("player_id") not in (None, s["player_geid"])
+                    ) or (
+                        s["player_name"]
+                        and f.get("player_name") not in (None, s["player_name"])
+                    ):
+                        return []
+                    f["mission_name"] = row["data"]["mission_name"] = missions[mid][
+                        "name"
+                    ]
+                elif mid not in missions and mid in s["_ended_missions"]:
+                    return []  # The HUD repeats an end the log already told.
                 missions.pop(mid, None)
+                s["_ended_missions"] = (s["_ended_missions"] + [mid])[-32:]
                 row["event_type"] = (
                     "mission_complete"
                     if kind == "contract_complete"
