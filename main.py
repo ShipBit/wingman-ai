@@ -144,6 +144,7 @@ Printr.set_connection_manager(connection_manager)
 # Before the config is loaded, so a crash in the migration is reported too.
 # Sends nothing until the user has agreed in the client.
 error_reporting.init()
+printr.print(error_reporting.describe(), server_only=True, color=LogType.STARTUP)
 
 app_is_bundled = getattr(sys, "frozen", False)
 app_root_path = sys._MEIPASS if app_is_bundled else path.dirname(path.abspath(__file__))

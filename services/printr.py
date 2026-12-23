@@ -27,6 +27,14 @@ def _redact_sensitive_params(text: str) -> str:
     )
 
 
+class CleanFormatter(Formatter):
+    """Every line of the log file passes here, whichever way it came: Printr,
+    stdout or stderr. Users post their log, so it holds no keys and no user names."""
+
+    def format(self, record):
+        return error_reporting.scrub_log_text(super().format(record))
+
+
 class StreamToLogger:
     def __init__(self, logger, log_level=logging.INFO, stream=sys.stdout):
         self.logger = logger
@@ -36,8 +44,9 @@ class StreamToLogger:
     def write(self, buf):
         try:
             for line in buf.rstrip().splitlines():
-                redacted = _redact_sensitive_params(line.rstrip())
-                self.logger.log(self.log_level, redacted)
+                line = line.rstrip()
+                self.logger.log(self.log_level, line)
+                redacted = _redact_sensitive_params(line)
                 if isinstance(redacted, str):
                     self.stream.write(
                         redacted.encode("utf-8", errors="replace").decode("utf-8")
@@ -99,7 +108,7 @@ class Printr(WebSocketUser):
             )
             fh = RotatingFileHandler(cls.log_file_path, encoding="utf-8")
             fh.setLevel(logging.DEBUG)
-            file_formatter = Formatter(
+            file_formatter = CleanFormatter(
                 "%(asctime)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
             )
             fh.setFormatter(file_formatter)
