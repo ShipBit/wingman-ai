@@ -696,6 +696,7 @@ class ScTelemetryService:
                 if sequence == self._sequence and self._message is not None:
                     # The same frame sent again: nothing new, but the stream is alive.
                     self._last_frame_at = time.monotonic()
+                    self._performance.seen(t, "debug" in (frame.get("game") or {}))
                     return
                 if self._sequence is not None and sequence < self._sequence:
                     # The game started again: its performance before that is another run's.

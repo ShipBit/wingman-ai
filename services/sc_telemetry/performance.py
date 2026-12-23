@@ -8,7 +8,7 @@ went, the way a task manager does.
 
 A value the game leaves out (no GPU time, no server yet) is kept as None, never as zero: a trend shows a gap there.
 The history also covers menus and loading screens, where the rest of the telemetry says nothing, and starts
-again when the game does.
+again when the game does or when the statistics were gone for more than half a minute.
 """
 
 from __future__ import annotations
@@ -33,6 +33,10 @@ NO_GAME = "no_game"
 """No telemetry at all."""
 STALE_SECONDS = 5.0
 """Without a frame for this long the game is taken to be gone."""
+NEW_RUN_SECONDS = 30.0
+"""Statistics that come back after this long are a new run's (the game was started again, or its option was off for
+a while): the history starts over, so one run's lowest and average never mix with another's. A stream that only
+reconnects is back sooner."""
 
 LIMITS = {"vram": "vram_budget"}
 """A value that has a ceiling of its own, and the value that carries it."""
@@ -86,6 +90,10 @@ class PerformanceHistory:
         self.seen(t, isinstance(debug, dict))
         if not self._reporting or not self.due(t):
             return
+        if self._rows and t - self._rows[-1][0] > NEW_RUN_SECONDS:
+            self._rows.clear()
+            self._marks.clear()
+            self._shard = None
         self._latest = {"game": {"debug": debug}}
         shard = (debug.get("shard_name") or debug.get("shard_id") or "").strip() or None
         if shard and shard != self._shard:

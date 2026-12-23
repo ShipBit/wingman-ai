@@ -255,7 +255,7 @@ def performance_summary(trends: dict) -> str | None:
             line += f" ({entry['minimum']:.{digits}f} to {entry['maximum']:.{digits}f})"
         lines.append(line)
     if trends.get("shard"):
-        lines.append(f"Shard: {trends['shard']}")
+        lines.append(f"Shard: {_literal(trends['shard'])}")
     if trends.get("universe_time"):
         lines.append(f"Date and time in the game's universe: {trends['universe_time']}")
     return "\n".join(lines)

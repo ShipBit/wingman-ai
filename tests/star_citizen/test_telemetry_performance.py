@@ -138,6 +138,9 @@ def test_core_records_the_statistics_from_the_stream_also_in_the_menu_and_says_w
         game.send(menu)
         await until(lambda: telemetry.performance()["state"] == "reporting")
         trends = telemetry.performance()
+        telemetry._performance.seen(0.0, reporting=True)  # as if the last frame were long ago
+        game.send(menu)  # the same frame again: nothing new, but the game is there
+        await until(lambda: telemetry.performance()["state"] == "reporting")
         await telemetry.stop()
         return trends
 
@@ -161,3 +164,40 @@ def test_the_simulator_sends_the_statistics_with_a_server_that_stumbles_so_a_tre
     assert len(trends["times"]) == 60 and None not in server["values"]
     assert server["minimum"] < 12 and server["maximum"] > 25
     assert trends["shard"] == "SIMULATOR 010" and trends["universe_time"].startswith("2956-07-20 00:00")
+
+
+def test_statistics_that_come_back_after_a_long_break_are_a_new_run_and_a_short_break_is_not():
+    history = played([debug_frame(fps=50.0), debug_frame(fps=51.0)])
+    history.sample(debug_frame(fps=52.0), 1001.0 + performance.NEW_RUN_SECONDS)  # a reconnect: the same run
+    assert series(history.trends(now=1040.0, seconds=600), "fps")["values"] == [50.0, 51.0, 52.0]
+
+    again = 1100.0 + performance.NEW_RUN_SECONDS
+    history.sample(debug_frame(fps=70.0, shard_name="US_EAST_042"), again)
+
+    trends = history.trends(now=again, seconds=600)
+    assert series(trends, "fps")["values"] == [70.0] and series(trends, "fps")["average"] == 70.0
+    assert trends["marks"] == []  # the first shard of a run is no change of shard
+
+
+def test_a_shard_named_like_a_number_stays_a_name():
+    group = next(g for g in live.view(debug_frame(shard_name="042", shard_id="1e5")) if g["id"] == "performance")
+    shard = {f["id"]: f for f in group["fields"]}
+
+    assert (shard["shard"]["value"], shard["shard"]["number"]) == ("042", None)
+    assert shard["shard_id"]["value"] == "1e5"
+
+
+def test_the_answer_of_the_api_fits_its_model_in_every_state():
+    from api.interface import ScTelemetryTrends
+
+    def answer(history, now):
+        trends = history.trends(now=now, seconds=float("nan"))
+        ScTelemetryTrends(**trends).model_dump_json()
+        return trends
+
+    history = PerformanceHistory()
+    assert answer(history, 1000.0)["state"] == "no_game"
+    history.seen(1000.0, reporting=False)
+    assert answer(history, 1000.0)["state"] == "off"
+    history.sample(debug_frame(fps=float("nan"), gpu_ms=None), 1001.0)
+    assert series(answer(history, 1001.0), "fps")["values"] == [None]  # no number: a gap, and valid JSON

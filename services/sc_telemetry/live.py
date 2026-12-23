@@ -343,6 +343,9 @@ def format_value(field: dict, value: Any) -> str:
         return NO_DATA
     if isinstance(value, bool):
         return (field.get("words") or {}).get("on" if value else "off", "ON" if value else "OFF")
+    if field.get("kind") == "Text":
+        # A name, as it comes: a shard called "042" is no number.
+        return str(value).strip() or NO_DATA
     if isinstance(value, (int, float)) or (isinstance(value, str) and _is_number(value)):
         return _numeric(field, float(value))
     text = str(value).strip()
@@ -413,6 +416,8 @@ def view(frame: Optional[dict]) -> list[dict]:
 def numbers(field: dict, value: Any) -> tuple[Optional[float], Optional[float]]:
     """For gauges and dials: the value in the units shown, and where it stands from 0 to 1 (a ratio field, or a
     gauge's current of its max). None where the value is no number or the catalog says it is unknown."""
+    if field.get("kind") == "Text":
+        return None, None
     current, maximum = value, None
     if isinstance(value, dict) and "current" in value:
         current, maximum = value.get("current"), value.get("max")

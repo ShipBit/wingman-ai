@@ -86,7 +86,7 @@ hitches, the shard and the universe clock. The option is off by default, and Win
 - The live view has them in the group `performance`. No panel shows the group by itself: a tile shows a value where
   the player puts one.
 - Core keeps one sample a second of each number for ten minutes, also in the menus and on loading screens, and starts
-  again when the game does. `GET /sc-telemetry/trends?seconds=60` returns the sample times once and each number's
+  again when the game does or when the statistics were gone for more than half a minute. `GET /sc-telemetry/trends?seconds=60` returns the sample times once and each number's
   values at those times, with what it is now, its lowest, average and highest. A value the game left out is `null`: a
   trend shows a gap there, never a zero. `state` is `reporting`, `off` (telemetry without the statistics: the option
   is off) or `no_game`. `marks` names the moments the player came onto another shard.

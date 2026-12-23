@@ -1919,7 +1919,7 @@ class SkillScTelemetry:
     def performance(self, seconds: float = 60) -> dict:
         """How the game runs, over the last `seconds` (at most 600): `state` is "reporting", "off" (the game's
         option Game Telemetry Debug Info is off) or "no_game"; `series` has one entry per number (fps, frame_ms,
-        main_ms, render_ms, gpu_ms, vram, ping, packet_loss, net_in, net_out, server_fps, server_frame_min,
+        main_ms, render_ms, gpu_ms, vram, vram_budget, ping, packet_loss, net_in, net_out, server_fps, server_frame_min,
         server_frame_max, server_hitches) with `value` (formatted now), `number`, `minimum`, `average`,
         `maximum` and its `values` at `times`, one sample a second, None where the game sent none; `shard` and
         `universe_time` are text."""
