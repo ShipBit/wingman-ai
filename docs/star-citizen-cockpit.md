@@ -33,13 +33,14 @@ has a window comes to the front instead of opening twice. The windows close with
 
 1. Connect the device to the same network as your computer.
 2. In the cockpit, open **Other screens**.
-3. Scan the code with the device's camera, or type the address into its browser.
+3. Under **Tablet and phone**, scan the code with the device's camera, or type the address into its browser.
 
 Nothing to install and no login. Wingman has to run on your computer.
 
 - **The page does not open?** Your computer may have several addresses, for example from a VPN: pick another one
   next to the code. If none works, your firewall blocks Wingman: allow it for private networks. Guest Wi-Fi
   often keeps devices apart.
+- **No network address found?** Your computer is not connected to a network. Connect it and open **Other screens** again.
 - **The browser warns that the page is not secure?** It is a plain `http` address, because it never leaves your network.
 - **Who can see it?** Anyone in the same network who knows the address, and they can change your cockpits too. Use it at home,
   not in a public Wi-Fi, and do not forward the ports 5173 and 49111 in your router.
@@ -49,12 +50,12 @@ Nothing to install and no login. Wingman has to run on your computer.
 1. In OBS, open **Tools > WebSocket Server Settings** and tick **Enable WebSocket server**. Wingman reads the port and the
    password from OBS's settings on this computer; there is nothing to copy.
 2. In the cockpit, open **Other screens**.
-3. Click **Cockpit** for all of it, **All tiles** for one source per tile, or a single tile. It lands in the scene you have open;
+3. Click **Overlay** for all of it, **All tiles** for one source per tile, or a single tile. It lands in the scene you have open;
    in studio mode, in the preview.
 
-The background is transparent. A source you moved or resized in OBS keeps its place when you send it again. With the
-WebSocket server off, drag an entry into OBS instead, or copy its address into a browser source. OBS has to run on the same
-computer as Wingman for this.
+The background is transparent, so these addresses are for OBS only: in a browser the page behind shows. A source you
+moved or resized in OBS keeps its place when you send it again. With the WebSocket server off, drag an entry into OBS
+instead, or copy its address into a browser source. OBS has to run on the same computer as Wingman for this.
 
 One source with the whole cockpit costs your computer less than many sources with one tile each.
 
