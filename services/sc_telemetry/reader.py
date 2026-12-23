@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 import grpc
 
+from services.sc_telemetry.game_settings import valid_passphrase
 from services.sc_telemetry.schema import SERVICE, STREAM_METHOD, message_class, message_classes
 
 ADDRESS = "127.0.0.1:2942"
@@ -30,6 +31,8 @@ LAUNCH_WINDOW_S = 15.0
 ANSWERED = "answered"
 """Detail of WAITING when the game answered but the call failed (lockout, a quitting game): it runs."""
 JOIN_TIMEOUT_S = 5.0
+LOOK_AGAIN_S = 5.0
+"""How often to look for a passphrase the game has not refused yet, while there is none to try."""
 
 WAITING = "waiting"
 CONNECTED = "connected"
@@ -56,13 +59,19 @@ class TelemetryReader:
         on_error: Callable[[Exception], None],
         passphrase: str,
         address: str = ADDRESS,
+        find_passphrases: Callable[[], list[str]] = lambda: [],
+        on_passphrase: Callable[[str], None] = lambda passphrase: None,
     ) -> None:
+        """`find_passphrases`: more to try when the game refuses `passphrase` or there is none, asked again and
+        again. `on_passphrase` hears which of them the game took."""
         host, _, port = address.rpartition(":")
         if host != "127.0.0.1" or not port.isdigit():
             raise ValueError("telemetry is read from loopback only")
         self._on_message, self._on_state, self._on_error = on_message, on_state, on_error
         self._address = address
         self._passphrase = passphrase.strip() if isinstance(passphrase, str) else ""
+        self._find_passphrases, self._on_passphrase = find_passphrases, on_passphrase
+        self._refused: set[str] = set()
         self.actions = ()
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -99,20 +108,38 @@ class TelemetryReader:
             self._detail = detail
             self._on_state(state, detail)
 
+    def _next_passphrase(self) -> bool:
+        """Takes one the game has not refused, the current one first. False when there is none."""
+        try:
+            found = self._find_passphrases()
+        except Exception:  # noqa: BLE001 - files of the game: whatever they hold, the reader goes on
+            found = []
+        for candidate in (self._passphrase, *found):
+            if valid_passphrase(candidate) and candidate not in self._refused:
+                self._passphrase = candidate
+                return True
+        return False
+
     def _run(self) -> None:
-        if not self._passphrase:
-            self._to("passphrase_missing")
-            return
-        if len(self._passphrase) > 128 or not all(" " <= c <= "~" for c in self._passphrase):
-            self._to("passphrase_wrong")
-            return
+        configured = self._passphrase
+        while not self._next_passphrase():
+            self._to("passphrase_wrong" if self._passphrase else "passphrase_missing")
+            if self._stop.wait(LOOK_AGAIN_S):
+                self._to(STOPPED)
+                return
         request_cls, response_cls = message_classes()
         rejected = False
+        looked_at = 0.0
         launch_until = time.monotonic() + LAUNCH_WINDOW_S
         attempt = 0
         while not self._stop.is_set():
+            if rejected and time.monotonic() - looked_at >= LOOK_AGAIN_S:
+                # The player may have made a new one in the game.
+                looked_at = time.monotonic()
+                rejected = not self._next_passphrase()
             started = None
             probing = False
+            refused_now = False
             channel = grpc.insecure_channel(self._address, options=(("grpc.max_receive_message_length", 1 << 20), ("grpc.enable_retries", 0)))
             with self._lock:
                 self._channel = channel
@@ -121,6 +148,7 @@ class TelemetryReader:
                     break
                 if not self._connect(channel):
                     rejected = False
+                    self._refused.clear()  # the next game may be another version, with a passphrase of its own
                     attempt = -1  # nothing listens: no backoff, the next game starts fresh
                 elif not rejected:
                     probing = True
@@ -131,6 +159,10 @@ class TelemetryReader:
                     )
                     result = probe(message_class("ListTriggerableActionsRequest")(), timeout=5, metadata=self._metadata())
                     probing = False
+                    self._refused.clear()
+                    if self._passphrase != configured:
+                        configured = self._passphrase
+                        self._on_passphrase(configured)
                     with self._lock:
                         self.actions = tuple(result.actions)
                     started = time.monotonic()
@@ -140,8 +172,13 @@ class TelemetryReader:
                     break
                 code = error.code()
                 if code == grpc.StatusCode.UNAUTHENTICATED:
-                    rejected = True
-                    self._to("passphrase_wrong")
+                    self._refused.add(self._passphrase)
+                    looked_at = time.monotonic()
+                    rejected = not self._next_passphrase()
+                    if rejected:
+                        self._to("passphrase_wrong")
+                    # The game takes no call for a second after several wrong ones: one try per second.
+                    refused_now = True
                 elif probing and code == grpc.StatusCode.UNAVAILABLE:
                     self._to("passphrase_pending")
                 elif code in INCOMPATIBLE_CODES:
@@ -164,7 +201,7 @@ class TelemetryReader:
             else:
                 delay = RETRY_S[min(attempt, len(RETRY_S) - 1)]
                 cap = 2 if time.monotonic() < launch_until else 30
-                wait = 1.0 if rejected else min(cap, delay * random.uniform(0.8, 1.2))
+                wait = 1.0 if rejected or refused_now else min(cap, delay * random.uniform(0.8, 1.2))
             self._stop.wait(wait)
             attempt += 1
         self._to(STOPPED)

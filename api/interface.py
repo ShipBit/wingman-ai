@@ -2293,8 +2293,8 @@ class ScTelemetryStatus(BaseModel):
     detail: Optional[str] = None
     """Why the stream is incompatible or unavailable, for a bug report."""
     set_up_in: list[str]
-    """The game versions whose user.cfg already switches telemetry on with Wingman's passphrase: the settings
-    need not ask for a passphrase or offer to set it up there."""
+    """The game versions with telemetry on and a passphrase Wingman can read (user.cfg or the player's profile): the
+    settings need not ask for a passphrase or offer to set it up there."""
 
 
 class SettingsConfig(BaseModel):

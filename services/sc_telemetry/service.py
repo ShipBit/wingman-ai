@@ -33,7 +33,8 @@ from services.sc_telemetry.events import TelemetryEvent
 from services.sc_telemetry.ground_seats import ground_vehicle_of
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.health import GameLogCheck
-from services.sc_telemetry.setup import set_up_in
+from services.sc_telemetry.game_settings import passphrases
+from services.sc_telemetry.setup import release_passphrase, set_up_in
 from services.sc_gamelog.item_names import vehicle_name
 from services.star_citizen.game_folder import ENVIRONMENTS
 
@@ -121,6 +122,8 @@ class ScTelemetryService:
     def _init(self) -> None:
         self.status_callback: Optional[Callable[[ScTelemetryStatus], Awaitable[None]]] = None
         """Set by WingmanCore to tell the client when the status changes."""
+        self.passphrase_callback: Optional[Callable[[str], Awaitable[None]]] = None
+        """Set by WingmanCore to keep a passphrase that was read from the game and that the game took."""
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._switching = asyncio.Lock()
         """Settings saved twice in a row must not start a second reader while the first is still stopping."""
@@ -272,6 +275,8 @@ class ScTelemetryService:
             on_state=lambda state, detail: self._on_reader_state(generation, state, detail),
             on_error=lambda error: self._on_frame_error(generation, error),
             address=address,
+            find_passphrases=lambda: passphrases(self._game_path),
+            on_passphrase=lambda found: self._on_passphrase(generation, found),
         )
         self._reader.start()
         self._monitor_task = self._loop.create_task(self._monitor())
@@ -292,6 +297,8 @@ class ScTelemetryService:
             on_state=lambda state, detail: None,
             on_error=lambda error: None,
             address=address,
+            find_passphrases=lambda: passphrases(self._game_path),
+            on_passphrase=lambda found: self._on_passphrase(generation, found),
         )
         self._game_watch.start()
 
@@ -578,7 +585,7 @@ class ScTelemetryService:
             detail=self._unavailable or self._detail or (
                 f"{self.schema['sdk_release']} ({self.schema['source']})" if self.answering else None
             ),
-            set_up_in=set_up_in(self._game_path, self._connection[1]) if self.running else [],
+            set_up_in=set_up_in(self._game_path) if self.running else [],
         )
 
     def _current_state(self) -> ScTelemetryState:
@@ -608,7 +615,7 @@ class ScTelemetryService:
         before = self._published
         if before is None or before.state != status.state or before.set_up_in != status.set_up_in:
             # Every step the reader takes, for support: waiting, connected, live, a wrong passphrase, the game
-            # running without telemetry, and in which game versions Wingman's passphrase is.
+            # running without telemetry, and which game versions are set up.
             _log(
                 f"state {_name(before.state) if before else 'none'} -> {_name(status.state)}"
                 + (f", set up in {', '.join(status.set_up_in)}" if status.set_up_in else ", set up in no game version")
@@ -649,6 +656,22 @@ class ScTelemetryService:
             await asyncio.sleep(MONITOR_S)
 
     # --- the reader thread --------------------------------------------------
+
+    def _on_passphrase(self, generation: int, passphrase: str) -> None:
+        """The game took a passphrase from its own files: Wingman keeps it, without connecting again for it."""
+
+        async def keep() -> None:
+            if generation != self._generation:
+                return
+            self._connection = (self._connection[0], passphrase)
+            _log("the game took the passphrase from its own settings: Wingman uses that one now", LogType.INFO)
+            if self.passphrase_callback:
+                try:
+                    await self.passphrase_callback(passphrase)
+                except Exception as error:
+                    _log(f"cannot keep the passphrase: {type(error).__name__}")
+
+        asyncio.run_coroutine_threadsafe(keep(), self._loop)
 
     def _on_message(self, generation: int, message: Any) -> None:
         if generation != self._generation:
@@ -781,6 +804,8 @@ class ScTelemetryService:
                 self._detail = None
         if state == reader.CONNECTED:
             self._remember_actions()
+            if self._simulation is None:
+                release_passphrase(self._game_path)
         if state == reader.INCOMPATIBLE:
             self._log_limited("incompatible", f"the game answers in a way Wingman does not know: {detail}")
         elif state in (reader.CONNECTED, reader.LIVE):

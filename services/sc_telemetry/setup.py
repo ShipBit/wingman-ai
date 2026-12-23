@@ -5,20 +5,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import secrets
 import tempfile
 
 from api.enums import LogType
 from services.printr import Printr
+from services.sc_telemetry import game_settings
+from services.sc_telemetry.game_settings import ACTIONS, ENABLED, PASSPHRASE, valid_passphrase
 from services.star_citizen.game_folder import ENVIRONMENTS
 
 printr = Printr()
-
-KEYS = (
-    "server.game.telemetry.enabled",
-    "server.game.telemetry.passphrase",
-    "server.game.telemetry.trigger.actions.enabled",
-)
 
 
 def _log(message: str, color: LogType = LogType.INFO) -> None:
@@ -44,14 +41,11 @@ def _replace(path: Path, content: bytes) -> None:
         temp.unlink(missing_ok=True)
 
 
-def updated(original: bytes, passphrase: str, actions: bool) -> bytes:
-    """Preserve unrelated bytes, comments, BOM and the local newline convention. Actions are always written,
-    on or off, so switching them off in Wingman switches them off in the game too."""
-    keys = {
-        b"server.game.telemetry.enabled": b"1",
-        b"server.game.telemetry.passphrase": passphrase.encode("ascii"),
-        b"server.game.telemetry.trigger.actions.enabled": b"1" if actions else b"0",
-    }
+def updated(original: bytes, changes: dict[str, str]) -> bytes:
+    """The user.cfg with these settings. Preserves unrelated bytes, comments, BOM and the local newline convention."""
+    if not changes:
+        return original
+    keys = {key.encode("ascii"): value.encode("ascii") for key, value in changes.items()}
     newline = b"\r\n" if b"\r\n" in original else b"\n"
     bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
     lines = []
@@ -63,31 +57,60 @@ def updated(original: bytes, passphrase: str, actions: bool) -> bytes:
     return bom + b"".join(lines + [k + b" = " + v + newline for k, v in keys.items()])
 
 
-def valid_passphrase(value: str) -> bool:
-    """What the game takes: 1 to 128 printable ASCII characters."""
-    return 0 < len(value or "") <= 128 and all(" " <= c <= "~" for c in value)
+def without(original: bytes, key: str) -> bytes:
+    """The user.cfg without this setting, every other byte as it was."""
+    name = key.encode("ascii")
+    return b"".join(
+        line for line in original.splitlines(keepends=True)
+        if b"=" not in line or line.partition(b"=")[0].removeprefix(b"\xef\xbb\xbf").strip().lower() != name
+    )
 
 
-def set_up_in(folder: str, passphrase: str) -> list[str]:
-    """The game versions whose user.cfg switches telemetry on with this passphrase: there the game will answer
-    Wingman once it runs, so the settings need not ask for anything. Never raises."""
-    if not folder or not valid_passphrase(passphrase):
-        return []
-    found = []
-    for env in ENVIRONMENTS:
+def set_up_in(folder: str) -> list[str]:
+    """The game versions that have telemetry on and a passphrase Wingman can read: there the game will answer once
+    it runs, so the settings need not ask for anything. Never raises."""
+    return [env for env in ENVIRONMENTS if game_settings.read(folder, env).ready]
+
+
+def _own_passphrase(path: Path, content: bytes, passphrase: str) -> bool:
+    """Whether Wingman put this passphrase into the user.cfg and not the player: it looks like the ones Wingman
+    makes, it was not there before Wingman's first change, or the file holds nothing but what Wingman writes."""
+    if re.fullmatch(r"[0-9a-f]{64}", passphrase):
+        return True
+    try:
+        return passphrase.encode("ascii") not in path.with_name(BACKUP_NAME).read_bytes()
+    except OSError:
+        pass
+    keys = {line.partition(b"=")[0].strip().lower() for line in content.splitlines() if line.strip()}
+    return keys <= {key.encode("ascii") for key in (ENABLED, PASSPHRASE, ACTIONS)}
+
+
+def release_passphrase(folder: str) -> list[str]:
+    """Takes Wingman's passphrase out of user.cfg again once the game has saved one in the profile. The game copies
+    user.cfg over the profile at every start, so a line that stays there undoes "Regenerate" each time. The game
+    goes on with the one in the profile. A line of the player's own stays. Returns the versions; never raises."""
+    released = []
+    for env in ENVIRONMENTS if folder else ():
+        path = Path(folder) / env / "user.cfg"
         try:
-            text = (Path(folder) / env / "user.cfg").read_bytes()
-        except OSError:
-            continue
-        values = {}
-        for line in text.splitlines():
-            key, equals, value = line.partition(b"=")
-            if equals:
-                values[key.strip().lower().lstrip(b"\xef\xbb\xbf")] = value.strip()
-        if (values.get(b"server.game.telemetry.enabled") == b"1"
-                and values.get(b"server.game.telemetry.passphrase") == passphrase.encode("ascii")):
-            found.append(env)
-    return found
+            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+                continue
+            content = path.read_bytes()
+            set_by_file, saved = game_settings.passphrase_sources(folder, env)
+            # One the game does not take (umlauts) is not Wingman's either.
+            if not valid_passphrase(set_by_file) or saved is None or not _own_passphrase(path, content, set_by_file):
+                continue
+            passphrase, changed_at = saved
+            # Another one in an older profile: the game has not started since Wingman wrote user.cfg.
+            if passphrase != set_by_file and changed_at <= path.stat().st_mtime:
+                continue
+            _replace(path, without(content, PASSPHRASE))
+            released.append(env)
+        except OSError as error:
+            _log(f"{env}: the passphrase stays in user.cfg: {error!r}", LogType.WARNING)
+    if released:
+        _log(f"{', '.join(released)}: the game has saved the passphrase, so it is out of user.cfg again")
+    return released
 
 
 class OnlyLinks(ValueError):
@@ -96,8 +119,10 @@ class OnlyLinks(ValueError):
 
 class Setup:
     def __init__(self, folder: str, environments: list[str], actions: bool, passphrase: str = ""):
-        """`passphrase`: the one Wingman already has (typed in or set up before), kept so a game that has it
-        goes on working; a new one when there is none. A version whose folder or user.cfg is a link is left out
+        """Switches telemetry on where it is off. A passphrase the game has always stays, because other tools use it
+        too. A version without one gets that of another version, else `passphrase` (the one Wingman has), else a new
+        one. `actions` are only ever switched on: off, they would stop working for other tools as well, and Wingman
+        sends none without the player's permission anyway. A version whose folder or user.cfg is a link is left out
         (`linked`): Wingman does not write outside the game folder."""
         if not folder or not environments or not set(environments) <= set(ENVIRONMENTS):
             raise ValueError("Select installed environments")
@@ -105,7 +130,10 @@ class Setup:
         self.linked = {}
         self.saved = {}
         self.actions = actions
-        self.secret = passphrase if valid_passphrase(passphrase) else secrets.token_hex(32)
+        self.folder = folder
+        known = game_settings.passphrases(folder) or [passphrase]
+        self.secret = known[0] if valid_passphrase(known[0]) else secrets.token_hex(32)
+        """The passphrase for the versions that have none."""
         for env in dict.fromkeys(environments):
             directory = Path(folder) / env
             path = directory / "user.cfg"
@@ -126,10 +154,11 @@ class Setup:
         for path in self.paths:
             env = path.parent.name
             original = path.read_bytes() if path.exists() else None
-            content = updated(original or b"", self.secret, self.actions)
-            if original == content:
-                _log(f"{env}: {path} holds the settings already, unchanged")
+            changes = self._missing(env)
+            if not changes:
+                _log(f"{env}: set up already, unchanged")
                 continue
+            content = updated(original or b"", changes)
             # One backup per folder: the file as it was before Wingman first changed it. A new one on every
             # setup would pile up copies of old passphrases in the game folder.
             backup = path.with_name(BACKUP_NAME)
@@ -141,9 +170,21 @@ class Setup:
             _log(
                 f"{env}: wrote {path} ({'new file' if original is None else 'updated'}; "
                 f"backup {'created' if backed_up else 'kept' if backup.exists() else 'none, there was no file'}): "
-                f"{KEYS[0]} = 1, {KEYS[1]} set ({len(self.secret)} characters), "
-                f"{KEYS[2]} = {1 if self.actions else 0}"
+                + ", ".join(f"{key} {'set' if key == PASSPHRASE else '= ' + value}" for key, value in changes.items())
+                + ("" if PASSPHRASE in changes else "; the game's own passphrase stays")
             )
+
+    def _missing(self, environment: str) -> dict[str, str]:
+        """What this version still needs."""
+        game = game_settings.read(self.folder, environment)
+        changes = {}
+        if not game.enabled:
+            changes[ENABLED] = "1"
+        if not game.passphrases:
+            changes[PASSPHRASE] = self.secret
+        if self.actions and not game.actions:
+            changes[ACTIONS] = "1"
+        return changes
 
     def run(self):
         """write(), undone as a whole when one file fails: no game version is left half set up."""
