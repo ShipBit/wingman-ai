@@ -1028,6 +1028,7 @@ class WingmanCore(WebSocketUser):
         )
         self.secret_keeper.secret_events.subscribe("secrets_saved", self._telemetry_secret_saved)
         ScTelemetryService().status_callback = self._broadcast_sc_telemetry_status
+        ScTelemetryService().passphrase_callback = self._keep_sc_telemetry_passphrase
 
         self.parakeet = Parakeet(
             settings=self.settings_service.settings.stt.parakeet,
@@ -1243,6 +1244,10 @@ class WingmanCore(WebSocketUser):
     # GET /sc-gamelog/status
     async def get_sc_gamelog_status(self) -> ScGameLogStatus:
         return ScGameLogService().status()
+
+    async def _keep_sc_telemetry_passphrase(self, passphrase: str):
+        self.secret_keeper.secrets["sc_telemetry_passphrase"] = passphrase
+        await self.secret_keeper.save()
 
     async def _telemetry_secret_saved(self, secrets: dict):
         if ScTelemetryService().running:
@@ -1483,9 +1488,9 @@ class WingmanCore(WebSocketUser):
     async def setup_sc_telemetry(
         self, environments: Optional[list[str]] = Body(None, embed=True), actions: Optional[bool] = Body(None, embed=True)
     ) -> list[str]:
-        """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
-        game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
-        has, so a game set up before goes on working; `actions` defaults to the setting."""
+        """Switches Game Telemetry on in the game: writes it into the user.cfg of each game version that lacks it
+        (all installed ones unless named) and returns those versions. A passphrase the game has stays, and Wingman
+        takes it over; `actions` defaults to the setting."""
         from services.sc_telemetry.setup import OnlyLinks, Setup, set_up_in
         from services.star_citizen.game_folder import inspect_game_folder
 
@@ -1510,19 +1515,20 @@ class WingmanCore(WebSocketUser):
         async with self._sc_setup_lock:
             key = "sc_telemetry_passphrase"
             previous = self.secret_keeper.secrets.get(key)
-            # Why it runs: the client asks when a version lacks Wingman's passphrase, or the actions changed.
-            ready = await asyncio.to_thread(set_up_in, game_path, previous or "")
+            # Why it runs: the client asks when a version is not set up, or the actions changed.
+            ready = await asyncio.to_thread(set_up_in, game_path)
             missing = [env for env in environments if env not in ready]
             log(
                 f"setting up {', '.join(environments) or 'nothing'}: "
                 + (f"not set up yet in {', '.join(missing)}" if missing else "set up already, checking the actions")
-                + f"; passphrase {'kept' if previous else 'new'}, actions {'on' if actions else 'off'}"
+                + f"; actions {'on' if actions else 'off'}"
             )
             setup = None
             try:
                 setup = Setup(game_path, environments, actions, previous or "")
                 await asyncio.to_thread(setup.run)
-                self.secret_keeper.secrets[key] = setup.secret
+                # The one that works stays; the reader also tries what the game's files hold.
+                self.secret_keeper.secrets[key] = previous or setup.secret
                 if not await self.secret_keeper.save():
                     raise OSError("Cannot save passphrase")
             except (OSError, ValueError) as error:
@@ -1544,7 +1550,7 @@ class WingmanCore(WebSocketUser):
                     400, str(error) if links else "Check the selected folders and write permissions"
                 ) from error
             # A linked version may be set up all the same: PTU linked to LIVE reads the file just written there.
-            ready = await asyncio.to_thread(set_up_in, game_path, setup.secret) if setup.linked else []
+            ready = await asyncio.to_thread(set_up_in, game_path) if setup.linked else []
         left_out = {env: reason for env, reason in setup.linked.items() if env not in ready}
         if left_out:
             await self.printr.print_async(

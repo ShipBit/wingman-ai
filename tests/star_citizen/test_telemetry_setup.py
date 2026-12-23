@@ -39,7 +39,7 @@ def test_a_failed_write_restores_every_file_already_written(tmp_path):
         setup.run()
 
     assert live.read_bytes() == b"r_displayInfo = 1\n"
-    assert set_up_in(str(tmp_path), setup.secret) == []
+    assert set_up_in(str(tmp_path)) == []
 
 
 def test_a_new_file_is_removed_again_when_a_later_one_fails(tmp_path):
@@ -66,7 +66,7 @@ def test_a_game_set_up_already_is_not_written_again(tmp_path):
     assert path.stat().st_mtime_ns == written
     # Nothing written, so no backup of Wingman's own file either.
     assert not path.with_name(BACKUP_NAME).exists()
-    assert set_up_in(str(tmp_path), first.secret) == ["LIVE"]
+    assert set_up_in(str(tmp_path)) == ["LIVE"]
 
 
 def test_a_new_game_version_is_set_up_beside_one_that_is_set_up(tmp_path):
@@ -79,14 +79,17 @@ def test_a_new_game_version_is_set_up_beside_one_that_is_set_up(tmp_path):
     again.run()
 
     assert list(again.saved) == [tmp_path / "PTU/user.cfg"]
-    assert set_up_in(str(tmp_path), first.secret) == ["LIVE", "PTU"]
+    assert set_up_in(str(tmp_path)) == ["LIVE", "PTU"]
 
 
-def test_switching_the_actions_rewrites_a_game_set_up_already(tmp_path):
+def test_actions_are_switched_on_in_a_game_set_up_already_and_never_off(tmp_path):
     (tmp_path / "LIVE").mkdir()
     first = Setup(str(tmp_path), ["LIVE"], False)
     first.run()
     Setup(str(tmp_path), ["LIVE"], True, first.secret).run()
+    assert b"trigger.actions.enabled = 1" in (tmp_path / "LIVE/user.cfg").read_bytes()
+    # Off in Wingman does not take them from the player's other tools.
+    Setup(str(tmp_path), ["LIVE"], False, first.secret).run()
     assert b"trigger.actions.enabled = 1" in (tmp_path / "LIVE/user.cfg").read_bytes()
 
 

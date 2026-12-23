@@ -8,13 +8,24 @@ and the pilot. The cockpit shows it on screen: [The Star Citizen cockpit](star-c
 ## Setup
 
 1. In Wingman, open **Settings > Star Citizen**, switch on **Telemetry** and agree.
-2. Tick **Set up Star Citizen for me** before you agree. Wingman then switches Game Telemetry on in every installed
-   version (LIVE, PTU, ...) and sets the passphrase, again whenever a version loses it or a new one is installed.
-   To do it once, use **Enable telemetry in game** in the settings.
-3. Restart Star Citizen. Data comes once you have spawned.
+2. Do you use Game Telemetry with another tool already? Then you are done: Wingman takes the passphrase from the game.
+   Otherwise click **Set up**. Wingman switches Game Telemetry on in every installed version (LIVE, PTU, ...).
+3. Restart Star Citizen if it was running. Data comes once you have spawned.
 
-By hand: switch on Game Telemetry in the game's options under Comms and copy its passphrase to **Game passphrase** in
-Wingman's Star Citizen settings.
+By hand: switch on Game Telemetry in the game's options under Comms. If Wingman does not find the passphrase, copy it to
+**Game passphrase** under **Advanced** in Wingman's Star Citizen settings.
+
+### The passphrase
+
+The game has one passphrase for all tools. It makes it when Game Telemetry is switched on for the first time and saves it
+in the player's profile, `<version>/USER/Client/<n>/Profiles/default/attributes.xml`, as `GameTelemetryPassphrase`.
+`server.game.telemetry.passphrase` in `<version>/user.cfg` sets it as well.
+
+- Wingman reads both files of every version and never replaces a passphrase it finds there: every other tool would lose
+  its connection. It makes one only for a game that has none.
+- When the game refuses the passphrase, for example after **Regenerate** in the game, Wingman looks again every few
+  seconds and tries the ones the game has not refused yet. The one that works becomes Wingman's.
+- **Set up** writes only what is missing to `user.cfg`. It never switches the game's actions off.
 
 **Game actions** are a switch of their own. With it, your commands can use the game's own actions, such as the lights,
 instead of key presses. [More below](#actions-and-data-updates).
@@ -49,6 +60,7 @@ The Windows environment switch from earlier builds is removed only if Wingman re
 | `cockpit.py` | What the cockpit shows besides the instruments: the game log, one list of events, the alerts |
 | `simulator.py`, `simulator_control.py` | The scenes played without the game, and their timeline |
 | `preview.py` | Sample values for each mode and situation, for the cockpit editor |
+| `game_settings.py` | Reads what each game version has set: telemetry on or off, the passphrase |
 | `setup.py` | Switches telemetry on in the game's `user.cfg` |
 | `updates.py`, `field_events.py` | Newer telemetry data from the data repository, and the small event language in it |
 | `windows_env.py` | The Windows user variable |

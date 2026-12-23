@@ -79,6 +79,7 @@ class FakeGame:
         self._frames: list[dict] = []
         self._new = threading.Condition()
         self._closed = False
+        self.passphrase = "test"
         self.calls = 0
         self.triggered = []
         self.holds = []
@@ -118,12 +119,17 @@ class FakeGame:
             self._closed = True
             self._new.notify_all()
 
+    def open_stream(self) -> None:
+        """Takes streams again after `close_stream`."""
+        with self._new:
+            self._closed = False
+
     def stop(self) -> None:
         self.close_stream()
         self.server.stop(0)
 
     def _authorize(self, context):
-        if dict(context.invocation_metadata()).get("authorization") != "Bearer test":
+        if dict(context.invocation_metadata()).get("authorization") != f"Bearer {self.passphrase}":
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid passphrase")
 
     def _probe(self, request, context):
