@@ -549,6 +549,20 @@ def test_event_loop_handler_drops_windows_noise(sentry):
     assert [e["exception"]["values"][-1]["type"] for e in sentry.events] == ["ValueError"]
 
 
+def test_the_log_says_whether_errors_are_sent_and_under_which_id(sentry):
+    error_reporting.init()
+    assert error_reporting.describe() == "Error reports: off, not chosen yet. Installation ID: none yet"
+
+    error_reporting.set_enabled(True)
+    log_error("Failed", ValueError("boom"))
+    flush()
+    install_id = sentry.events[0]["tags"]["install_id"]
+    assert error_reporting.describe() == f"Error reports: on. Installation ID: {install_id}"
+
+    error_reporting.set_enabled(False)
+    assert error_reporting.describe() == f"Error reports: off. Installation ID: {install_id}"
+
+
 # ─── Session log attachment ───────────────────────────────────────────────────
 
 

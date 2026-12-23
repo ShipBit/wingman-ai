@@ -234,6 +234,20 @@ def get_enabled() -> Optional[bool]:
     return _enabled
 
 
+def describe() -> str:
+    """For the start of the log: whether errors are sent, and the ID they carry, so
+    a log a user posts can be matched with its reports."""
+    if _started:
+        state = "on"
+    elif _enabled:
+        state = "on, but this run sends none"
+    elif _enabled is None:
+        state = "off, not chosen yet"
+    else:
+        state = "off"
+    return f"Error reports: {state}. Installation ID: {_install_id or 'none yet'}"
+
+
 def set_enabled(enabled: bool):
     global _enabled, _install_id, _started
     state = _read_state()
@@ -583,14 +597,20 @@ def _dedup_key(event: dict) -> str:
 
 
 def _secret_values() -> list[str]:
+    """The stored secrets as they are now. Read anew each time: the user adds and
+    changes them while Core runs."""
     try:
-        from services.secret_keeper import SecretKeeper
-
+        # Not imported here: this runs for every log line, also one written while
+        # another thread is importing, and the two locks would wait for each other.
         # The instance, not SecretKeeper(): a crash before startup created it
         # must not be the moment it loads the secrets file.
-        keeper = SecretKeeper._instance
+        module = sys.modules.get("services.secret_keeper")
+        keeper = getattr(getattr(module, "SecretKeeper", None), "_instance", None)
         secrets = getattr(keeper, "secrets", None) or {}
-        return [v for v in secrets.values() if isinstance(v, str) and len(v) >= 8]
+        # list(): another thread may save a secret meanwhile. The longest first: one
+        # that starts like another would otherwise leave its end behind.
+        values = [v for v in list(secrets.values()) if isinstance(v, str) and len(v) >= 8]
+        return sorted(values, key=len, reverse=True)
     except Exception:
         return []
 
@@ -620,6 +640,15 @@ def _scrub_text(text: str, secrets: list[str], homes: list[str]) -> str:
     for pattern in _USER_DIR_PATTERNS:
         text = pattern.sub("~", text)
     return text
+
+
+def scrub_log_text(text: str) -> str:
+    """A log line without secrets and user folders. Never raises: the log handler
+    would report the failure to stderr, which is written to the log again."""
+    try:
+        return _scrub_text(text, _secret_values(), _home_paths())
+    except Exception:
+        return "[line left out: it could not be cleaned]"
 
 
 def _scrub(obj: Any, secrets: list[str], homes: list[str]) -> Any:
