@@ -19,12 +19,15 @@ By hand: switch on Game Telemetry in the game's options under Comms. If Wingman 
 
 The game has one passphrase for all tools. It makes it when Game Telemetry is switched on for the first time and saves it
 in the player's profile, `<version>/USER/Client/<n>/Profiles/default/attributes.xml`, as `GameTelemetryPassphrase`.
-`server.game.telemetry.passphrase` in `<version>/user.cfg` sets it as well.
+`server.game.telemetry.passphrase` in `<version>/user.cfg` sets it as well: the game copies it over the profile at
+every start, so a line that stays there undoes **Regenerate** each time.
 
 - Wingman reads both files of every version and never replaces a passphrase it finds there: every other tool would lose
   its connection. It makes one only for a game that has none.
 - When the game refuses the passphrase, for example after **Regenerate** in the game, Wingman looks again every few
   seconds and tries the ones the game has not refused yet. The one that works becomes Wingman's.
+- A passphrase Wingman wrote to `user.cfg` leaves that file again once the game has saved one in the profile. A line of
+  the player's own stays.
 - **Set up** writes only what is missing to `user.cfg`. It never switches the game's actions off.
 
 **Game actions** are a switch of their own. With it, your commands can use the game's own actions, such as the lights,

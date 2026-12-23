@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import secrets
 import tempfile
 
@@ -56,10 +57,59 @@ def updated(original: bytes, changes: dict[str, str]) -> bytes:
     return bom + b"".join(lines + [k + b" = " + v + newline for k, v in keys.items()])
 
 
+def without(original: bytes, key: str) -> bytes:
+    """The user.cfg without this setting, every other byte as it was."""
+    name = key.encode("ascii")
+    return b"".join(
+        line for line in original.splitlines(keepends=True)
+        if b"=" not in line or line.partition(b"=")[0].removeprefix(b"\xef\xbb\xbf").strip().lower() != name
+    )
+
+
 def set_up_in(folder: str) -> list[str]:
     """The game versions that have telemetry on and a passphrase Wingman can read: there the game will answer once
     it runs, so the settings need not ask for anything. Never raises."""
     return [env for env in ENVIRONMENTS if game_settings.read(folder, env).ready]
+
+
+def _own_passphrase(path: Path, content: bytes, passphrase: str) -> bool:
+    """Whether Wingman put this passphrase into the user.cfg and not the player: it looks like the ones Wingman
+    makes, it was not there before Wingman's first change, or the file holds nothing but what Wingman writes."""
+    if re.fullmatch(r"[0-9a-f]{64}", passphrase):
+        return True
+    try:
+        return passphrase.encode("ascii") not in path.with_name(BACKUP_NAME).read_bytes()
+    except OSError:
+        pass
+    keys = {line.partition(b"=")[0].strip().lower() for line in content.splitlines() if line.strip()}
+    return keys <= {key.encode("ascii") for key in (ENABLED, PASSPHRASE, ACTIONS)}
+
+
+def release_passphrase(folder: str) -> list[str]:
+    """Takes Wingman's passphrase out of user.cfg again once the game has saved one in the profile. The game copies
+    user.cfg over the profile at every start, so a line that stays there undoes "Regenerate" each time. The game
+    goes on with the one in the profile. A line of the player's own stays. Returns the versions; never raises."""
+    released = []
+    for env in ENVIRONMENTS if folder else ():
+        path = Path(folder) / env / "user.cfg"
+        try:
+            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+                continue
+            content = path.read_bytes()
+            set_by_file, saved = game_settings.passphrase_sources(folder, env)
+            if not set_by_file or saved is None or not _own_passphrase(path, content, set_by_file):
+                continue
+            passphrase, changed_at = saved
+            # Another one in an older profile: the game has not started since Wingman wrote user.cfg.
+            if passphrase != set_by_file and changed_at <= path.stat().st_mtime:
+                continue
+            _replace(path, without(content, PASSPHRASE))
+            released.append(env)
+        except OSError as error:
+            _log(f"{env}: the passphrase stays in user.cfg: {error!r}", LogType.WARNING)
+    if released:
+        _log(f"{', '.join(released)}: the game has saved the passphrase, so it is out of user.cfg again")
+    return released
 
 
 class OnlyLinks(ValueError):

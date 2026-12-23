@@ -34,7 +34,7 @@ from services.sc_telemetry.ground_seats import ground_vehicle_of
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.health import GameLogCheck
 from services.sc_telemetry.game_settings import passphrases
-from services.sc_telemetry.setup import set_up_in
+from services.sc_telemetry.setup import release_passphrase, set_up_in
 from services.sc_gamelog.item_names import vehicle_name
 from services.star_citizen.game_folder import ENVIRONMENTS
 
@@ -804,6 +804,8 @@ class ScTelemetryService:
                 self._detail = None
         if state == reader.CONNECTED:
             self._remember_actions()
+            if self._simulation is None:
+                release_passphrase(self._game_path)
         if state == reader.INCOMPATIBLE:
             self._log_limited("incompatible", f"the game answers in a way Wingman does not know: {detail}")
         elif state in (reader.CONNECTED, reader.LIVE):

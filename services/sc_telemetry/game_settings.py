@@ -1,7 +1,8 @@
 """What each installed game version says about Game Telemetry: whether it is on, and its passphrase.
 
 The game keeps both in two places. The options menu saves them in the player's profile
-(`USER/Client/<n>/Profiles/default/attributes.xml`), and `user.cfg` can set the same variables by hand. The game makes
+(`USER/Client/<n>/Profiles/default/attributes.xml`), and `user.cfg` can set the same variables by hand: the game copies
+that over the profile at every start. The game makes
 a passphrase of its own the first time Game Telemetry is switched on, and every other tool uses that one, so Wingman
 reads it instead of making another. Read only, and nothing here is ever logged."""
 
@@ -62,6 +63,16 @@ def read(folder: str, environment: str) -> GameTelemetry:
         actions=first(ACTIONS) == "1",
         passphrases=tuple(dict.fromkeys(p for p in passphrases if valid_passphrase(p))),
     )
+
+
+def passphrase_sources(folder: str, environment: str) -> tuple[str, tuple[str, float] | None]:
+    """The passphrase in user.cfg ("" when there is none), and the newest profile's with the time it was saved."""
+    root = Path(folder) / environment
+    for path in _profiles(root):
+        saved = _settings(path).get(PASSPHRASE, "")
+        if valid_passphrase(saved):
+            return _settings(root / "user.cfg").get(PASSPHRASE, ""), (saved, path.stat().st_mtime)
+    return _settings(root / "user.cfg").get(PASSPHRASE, ""), None
 
 
 def passphrases(folder: str) -> list[str]:

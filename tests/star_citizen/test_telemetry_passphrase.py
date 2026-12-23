@@ -9,7 +9,7 @@ import pytest
 from api.enums import ScTelemetryState
 from services.sc_telemetry import game_settings
 from services.sc_telemetry import reader as reader_module
-from services.sc_telemetry.setup import Setup, set_up_in
+from services.sc_telemetry.setup import BACKUP_NAME, Setup, release_passphrase, set_up_in
 from tests.star_citizen.gamelog import until
 
 
@@ -111,6 +111,49 @@ def test_a_new_version_gets_the_passphrase_of_the_one_in_use(tmp_path):
     assert game_settings.read(str(tmp_path), "PTU").passphrases == ("game's own",)
 
 
+# --- taking Wingman's own passphrase out of user.cfg again ------------------
+
+WINGMANS = "ab" * 32
+LINES = f"r_displayInfo = 1\r\nserver.game.telemetry.enabled = 1\r\nserver.game.telemetry.passphrase = {WINGMANS}\r\n".encode()
+
+
+def test_wingmans_passphrase_leaves_user_cfg_once_the_game_has_saved_it(tmp_path):
+    path = config(tmp_path, LINES)
+    assert release_passphrase(str(tmp_path)) == []  # the game has not saved one yet
+    profile(tmp_path, passphrase=WINGMANS)
+    assert release_passphrase(str(tmp_path)) == ["LIVE"]
+    assert path.read_bytes() == b"r_displayInfo = 1\r\nserver.game.telemetry.enabled = 1\r\n"
+    assert set_up_in(str(tmp_path)) == ["LIVE"] and game_settings.passphrases(str(tmp_path)) == [WINGMANS]
+    assert release_passphrase(str(tmp_path)) == []
+
+
+def test_after_regenerate_the_new_one_wins_but_not_an_older_profile(tmp_path):
+    path = config(tmp_path, LINES)
+    # Wingman wrote user.cfg after the game last ran: the game takes it at its next start.
+    profile(tmp_path, passphrase="before", age=600)
+    assert release_passphrase(str(tmp_path)) == [] and WINGMANS.encode() in path.read_bytes()
+    profile(tmp_path, passphrase="regenerated", age=-5)
+    assert release_passphrase(str(tmp_path)) == ["LIVE"]
+    assert game_settings.passphrases(str(tmp_path)) == ["regenerated"]
+
+
+def test_a_line_of_the_players_own_stays(tmp_path):
+    path = config(tmp_path, b"r_displayInfo = 1\nserver.game.telemetry.passphrase = my own words\n")
+    profile(tmp_path, passphrase="my own words")
+    assert release_passphrase(str(tmp_path)) == []
+    # Set up by Wingman with a passphrase the player had typed in there: that line is Wingman's.
+    path.with_name(BACKUP_NAME).write_bytes(b"r_displayInfo = 1\n")
+    assert release_passphrase(str(tmp_path)) == ["LIVE"]
+    assert path.read_bytes() == b"r_displayInfo = 1\n"
+
+
+def test_nothing_is_written_through_a_link(tmp_path):
+    (tmp_path / "shared.cfg").write_bytes(LINES)
+    profile(tmp_path, passphrase=WINGMANS)
+    (tmp_path / "LIVE/user.cfg").symlink_to(tmp_path / "shared.cfg")
+    assert release_passphrase(str(tmp_path)) == [] and (tmp_path / "shared.cfg").read_bytes() == LINES
+
+
 # --- connecting ------------------------------------------------------------
 
 
@@ -190,3 +233,16 @@ def test_telemetry_switched_on_in_the_game_later_is_noticed(telemetry, game, qui
         await until(lambda: telemetry.status().state == ScTelemetryState.CONNECTED)
 
     assert connect(telemetry, tmp_path, "", steps)[0] == ["made just now"]
+
+
+def test_when_the_game_answers_the_passphrase_leaves_user_cfg(telemetry, game, quick, tmp_path):
+    game.passphrase = WINGMANS
+    path = config(tmp_path, LINES)
+    profile(tmp_path, passphrase=WINGMANS)
+
+    async def steps():
+        await until(lambda: telemetry.status().state == ScTelemetryState.CONNECTED)
+        await until(lambda: b"passphrase" not in path.read_bytes())
+        assert telemetry.status().set_up_in == ["LIVE"]
+
+    connect(telemetry, tmp_path, WINGMANS, steps)
