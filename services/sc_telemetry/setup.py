@@ -90,22 +90,35 @@ def set_up_in(folder: str, passphrase: str) -> list[str]:
     return found
 
 
+class OnlyLinks(ValueError):
+    """Every chosen game version is a link; the text says which, for the player."""
+
+
 class Setup:
     def __init__(self, folder: str, environments: list[str], actions: bool, passphrase: str = ""):
         """`passphrase`: the one Wingman already has (typed in or set up before), kept so a game that has it
-        goes on working; a new one when there is none."""
+        goes on working; a new one when there is none. A version whose folder or user.cfg is a link is left out
+        (`linked`): Wingman does not write outside the game folder."""
         if not folder or not environments or not set(environments) <= set(ENVIRONMENTS):
             raise ValueError("Select installed environments")
         self.paths = []
+        self.linked = {}
         self.saved = {}
         self.actions = actions
         self.secret = passphrase if valid_passphrase(passphrase) else secrets.token_hex(32)
         for env in dict.fromkeys(environments):
             directory = Path(folder) / env
             path = directory / "user.cfg"
-            if not directory.is_dir() or directory.is_symlink() or path.is_symlink():
+            if not directory.is_dir():
                 raise ValueError("Invalid game folder")
-            self.paths.append(path)
+            if directory.is_symlink():
+                self.linked[env] = f"the folder {env} is a link"
+            elif path.is_symlink():
+                self.linked[env] = f"the user.cfg in {env} is a link"
+            else:
+                self.paths.append(path)
+        if not self.paths:
+            raise OnlyLinks("; ".join(self.linked.values()))
 
     def write(self):
         """Writes each user.cfg that does not hold the settings yet. A file that does stays untouched: setting up

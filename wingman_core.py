@@ -1486,7 +1486,7 @@ class WingmanCore(WebSocketUser):
         """Switches Game Telemetry on in the game: writes it with Wingman's passphrase into the user.cfg of each
         game version (all installed ones unless named) and returns those versions. Keeps the passphrase Wingman
         has, so a game set up before goes on working; `actions` defaults to the setting."""
-        from services.sc_telemetry.setup import Setup, set_up_in
+        from services.sc_telemetry.setup import OnlyLinks, Setup, set_up_in
         from services.star_citizen.game_folder import inspect_game_folder
 
         def log(message: str, color: LogType = LogType.INFO) -> None:
@@ -1533,17 +1533,31 @@ class WingmanCore(WebSocketUser):
                 if setup:
                     await asyncio.to_thread(setup.rollback)
                 log(f"failed: {error!r}", LogType.ERROR)
+                links = isinstance(error, OnlyLinks)
                 await self.printr.print_async(
-                    "Star Citizen telemetry could not be set up in the game: check the game folder in "
-                    "Settings > Star Citizen.",
+                    "Star Citizen telemetry could not be set up in the game: "
+                    + (f"{error}. Wingman does not write through links." if links
+                       else "check the game folder in Settings > Star Citizen."),
                     color=LogType.ERROR,
                 )
-                raise HTTPException(400, "Check the selected folders and write permissions") from error
+                raise HTTPException(
+                    400, str(error) if links else "Check the selected folders and write permissions"
+                ) from error
+            # A linked version may be set up all the same: PTU linked to LIVE reads the file just written there.
+            ready = await asyncio.to_thread(set_up_in, game_path, setup.secret) if setup.linked else []
+        left_out = {env: reason for env, reason in setup.linked.items() if env not in ready}
+        if left_out:
+            await self.printr.print_async(
+                f"Star Citizen telemetry was not set up in {', '.join(left_out)}: {'; '.join(left_out.values())}. "
+                "Wingman does not write through links.",
+                color=LogType.WARNING,
+            )
+        missing = [env for env in missing if env not in left_out]
         if missing:
             await self.printr.print_async(
                 f"Star Citizen telemetry set up in {', '.join(missing)}.", color=LogType.INFO
             )
-        return list(dict.fromkeys(environments))
+        return [env for env in dict.fromkeys(environments) if env not in left_out]
 
     async def answer_action(self, wingman_name: str, proposal_id: str, approved: bool) -> bool:
         """The Yes or No button under a Wingman's question. The proposal is claimed here, under its lock, so the
