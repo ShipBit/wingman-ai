@@ -60,6 +60,7 @@ The Windows environment switch from earlier builds is removed only if Wingman re
 | `health.py` | Whether a running game has telemetry, from its `Game.log` |
 | `situation.py` | What the player is doing: the mode (on foot, ship, turret, ground vehicle), the situation (combat, quantum, landing) and the finer activity. The cockpit, the events and the skills all use this one verdict |
 | `live.py` | Every value named and formatted for people, with CIG's field catalog; computed only while a cockpit asks |
+| `performance.py` | How the game runs: one sample a second of its debug statistics, for trends |
 | `cockpit.py` | What the cockpit shows besides the instruments: the game log, one list of events, the alerts |
 | `simulator.py`, `simulator_control.py` | The scenes played without the game, and their timeline |
 | `preview.py` | Sample values for each mode and situation, for the cockpit editor |
@@ -74,6 +75,27 @@ them into OBS, `services/lan_address.py` finds the address for a tablet.
 The status the client shows: `off`, `waiting` (nothing answers), `game_without_telemetry` (the game runs, its log has
 no telemetry line, check the in-game setting), `connected` (menus, loading), `live`, `incompatible` (the game answers in
 a shape Wingman does not know: a game patch changed it) and `unavailable` (this build cannot read gRPC).
+
+## How the game runs
+
+With **Game Telemetry Debug Info** on in the game's options (`server.game.telemetry.debug.displayinfo`), the game adds
+its debug statistics to every frame and refreshes them about once a second: frame rate and frame time, main thread,
+render thread and GPU time, video memory, ping, packet loss, data rates, the server's frame rate, frame times and
+hitches, the shard and the universe clock. The option is off by default, and Wingman does not switch it.
+
+- The live view has them in the group `performance`. No panel shows the group by itself: a tile shows a value where
+  the player puts one.
+- Core keeps one sample a second of each number for ten minutes, also in the menus and on loading screens, and starts
+  again when the game does. `GET /sc-telemetry/trends?seconds=60` returns the sample times once and each number's
+  values at those times, with what it is now, its lowest, average and highest. A value the game left out is `null`: a
+  trend shows a gap there, never a zero. `state` is `reporting`, `off` (telemetry without the statistics: the option
+  is off) or `no_game`. `marks` names the moments the player came onto another shard.
+- A skill reads the same with `self.wingman.sc_telemetry.performance(seconds)`. Star Citizen Events answers questions
+  about it ("what is the server frame rate?", "which shard am I on?").
+- The simulator sends the statistics too, with a server that stumbles for a few seconds every minute.
+
+Not yet seen from the live game: whether the server's hitch count keeps growing or starts again each second. The
+value is passed on as the game sends it.
 
 ## Passphrases, files and providers
 
