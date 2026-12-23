@@ -147,6 +147,13 @@ def test_a_line_of_the_players_own_stays(tmp_path):
     assert path.read_bytes() == b"r_displayInfo = 1\n"
 
 
+def test_a_line_the_game_does_not_take_stays_and_does_not_get_in_the_way(tmp_path):
+    line = "server.game.telemetry.passphrase = Schlüssel\n".encode()
+    path = config(tmp_path, line)
+    profile(tmp_path, passphrase="game's own")
+    assert release_passphrase(str(tmp_path)) == [] and path.read_bytes() == line
+
+
 def test_nothing_is_written_through_a_link(tmp_path):
     (tmp_path / "shared.cfg").write_bytes(LINES)
     profile(tmp_path, passphrase=WINGMANS)

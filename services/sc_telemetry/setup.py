@@ -97,7 +97,8 @@ def release_passphrase(folder: str) -> list[str]:
                 continue
             content = path.read_bytes()
             set_by_file, saved = game_settings.passphrase_sources(folder, env)
-            if not set_by_file or saved is None or not _own_passphrase(path, content, set_by_file):
+            # One the game does not take (umlauts) is not Wingman's either.
+            if not valid_passphrase(set_by_file) or saved is None or not _own_passphrase(path, content, set_by_file):
                 continue
             passphrase, changed_at = saved
             # Another one in an older profile: the game has not started since Wingman wrote user.cfg.
