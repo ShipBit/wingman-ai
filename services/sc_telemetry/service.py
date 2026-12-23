@@ -41,6 +41,8 @@ from services.star_citizen.game_folder import ENVIRONMENTS
 FRAME_STALE_S = 3.0
 """No frame for this long on an open stream: the player is in a menu or loading. The state is old then."""
 RECENT_EVENTS = 200
+GAME_GONE_S = 15.0
+"""The game answered and is away for this long: it quit. Less is a stream that broke or a way through the menus."""
 MONITOR_S = 1.0
 GAME_LOG_CHECK_S = 5.0
 FAILED_FRAMES_INCOMPATIBLE = 50
@@ -65,6 +67,26 @@ def _log(message: str, color: LogType = LogType.WARNING) -> None:
 
 def _name(state: Any) -> str:
     return getattr(state, "value", str(state))
+
+
+class _GameStart:
+    """Tells a game that starts from one that runs already, by the states of the reader that waits for it."""
+
+    def __init__(self, waiting: str, answers: tuple[str, ...]) -> None:
+        self._waiting, self._answers = waiting, answers
+        self._met = False
+        self._away_since: Optional[float] = None
+        self.started = False
+
+    def state(self, state: str, detail: Optional[str]) -> None:
+        if state == self._waiting and detail is None:
+            if self._away_since is None:
+                self._away_since = time.monotonic()
+        elif state in self._answers:
+            away, self._away_since = self._away_since, None
+            if away is not None and (not self._met or time.monotonic() - away >= GAME_GONE_S):
+                self.started = True
+            self._met = True
 
 
 class _StateSubscriber:
@@ -134,7 +156,7 @@ class ScTelemetryService:
         self._connection = (None, "")
         self._enabled = False
         self._simulation = None
-        # While the simulator plays, a second reader waits for the game: its first frame ends the simulation.
+        # While the simulator plays, a second reader waits for the game: when it starts, the simulation ends.
         self._game_watch = None
         """The dev-mode simulator (simulator_control.SimulatorController) while it stands in for the game."""
         self.actions_allowed = False
@@ -283,18 +305,21 @@ class ScTelemetryService:
         _log(f"waiting for the game on {address}", LogType.INFO)
 
     def _watch_for_game(self, reader, address: str, passphrase: str, generation: int) -> None:
-        """Waits for the game behind the simulator; when it sends its first frame, the simulator steps aside, so
-        the game and the simulator never feed the Wingmen at the same time. Only with telemetry switched on."""
+        """Waits for the game behind the simulator; when the game starts and sends its first frame, the simulator
+        steps aside, so nobody plays with a forgotten simulator. Switched on while the game runs, it is what the
+        player wants and stays until the game starts anew. The Wingmen get only the simulator's data meanwhile.
+        Only with telemetry switched on."""
         loop = self._loop
+        start = _GameStart(reader.WAITING, (reader.CONNECTED, reader.LIVE, reader.INCOMPATIBLE))
 
         def game_sent(_message) -> None:
-            if generation == self._generation and self._game_watch is not None:
+            if start.started and generation == self._generation and self._game_watch is not None:
                 asyncio.run_coroutine_threadsafe(self._game_returned(generation), loop)
 
         self._game_watch = reader.TelemetryReader(
             passphrase=passphrase,
             on_message=game_sent,
-            on_state=lambda state, detail: None,
+            on_state=start.state,
             on_error=lambda error: None,
             address=address,
             find_passphrases=lambda: passphrases(self._game_path),
@@ -307,7 +332,7 @@ class ScTelemetryService:
             return
         from services.sc_telemetry.simulator_control import controller
 
-        _log("the game sends telemetry: the simulator steps aside", LogType.INFO)
+        _log("the game started: the simulator steps aside", LogType.INFO)
         await controller.set_active(False)
 
     async def _stop(self) -> None:

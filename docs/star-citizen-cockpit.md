@@ -11,8 +11,9 @@ the unstable update channel for now.
 
 Open the cockpit and click **Start the simulator**. If telemetry is still off, the cockpit asks for it first; you can say later. It plays scenes such as a flight, a fight, a quantum jump
 or a walk outside, and the cockpit, your Wingmen and every other screen react as if the game sent them. Pause it,
-jump along its timeline or repeat one step while you arrange your tiles. As soon as the real game sends data, the simulator
-steps aside.
+jump along its timeline or repeat one step while you arrange your tiles. When you start the game while the
+simulator runs, the simulator switches itself off. Switch it on again and it stays on, also next to the running game:
+the cockpit and your Wingmen then get the simulator's data, not the game's, until you switch it off or restart the game.
 
 ## Your own cockpit
 
