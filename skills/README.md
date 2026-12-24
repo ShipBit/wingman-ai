@@ -2002,6 +2002,7 @@ telemetry knows the ship and the body. A skill that needs it declares
 | `.snapshot()` | One coherent frame, normalized state, contract, session, sequence, age and schema, or None outside live play. |
 | `.schema` | SDK version, game build when known, revision and source. |
 | `.history(seconds=60)` | Up to five minutes of local instrument samples at approximately 1 Hz. |
+| `.performance(seconds=60)` | How the game runs, up to ten minutes at 1 Hz: `state` (`reporting`, `off` when the game's option Game Telemetry Debug Info is off, `no_game`), `times`, and per number in `series` its `value`, `number`, `minimum`, `average`, `maximum` and `values` (`None` where the game sent none). |
 | `.tracked_contract()` | `revision`, `details`, `details_revision`, `pending`: the game sends the details once per revision, Core keeps them like the SDK's `ContractLatch`. While `pending` is true, `details` belong to the previous revision: do not present them as current. |
 | `.actions()` | Action names, categories and hold support: from the connected game, else the list it gave last. |
 | `await .trigger(action_name, hold_ms=None)` | One player-requested action. Returns `OK` or the rejection reason. Never retry automatically. |

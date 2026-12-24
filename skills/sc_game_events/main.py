@@ -580,7 +580,8 @@ class ScGameEvents(Skill):
             "zones and injuries (overview), the active missions, the latest "
             "events (recent_events: check it before saying what just happened). From the live telemetry: the ship the pilot sits in "
             "(speed, altitude, power, shields, warnings, weapons, fuel) or the "
-            "pilot (health, injuries, hunger, thirst, oxygen, wallet). Every answer starts "
+            "pilot (health, injuries, hunger, thirst, oxygen, wallet), or how the game runs "
+            "(performance: frame rate, video memory, ping, packet loss, server frame rate, shard). Every answer starts "
             "with what the user is doing right now (on foot, in a ship, a turret "
             "or a ground vehicle, in a fight, dead, ...). Report its values, "
             "never estimate them."
@@ -588,10 +589,10 @@ class ScGameEvents(Skill):
     )
     async def star_citizen_status(
         self,
-        topic: Literal["overview", "missions", "recent_events", "ship", "pilot"] = "overview",
+        topic: Literal["overview", "missions", "recent_events", "ship", "pilot", "performance"] = "overview",
     ) -> str:
         """Args:
-        topic: overview, missions or recent_events (game log), ship or pilot (telemetry).
+        topic: overview, missions or recent_events (game log), ship, pilot or performance (telemetry).
         """
         now = self._player_line()
         answer = self._status_answer(topic)
@@ -599,7 +600,7 @@ class ScGameEvents(Skill):
         return f"Now: {now}\n{answer}" if now else answer
 
     def _status_answer(self, topic: str) -> str:
-        if topic in ("ship", "pilot"):
+        if topic in ("ship", "pilot", "performance"):
             return self._telemetry_answer(topic)
         log = self.wingman.sc_gamelog
         if not log.available:
@@ -651,6 +652,12 @@ class ScGameEvents(Skill):
             return "Live values of the ship and the pilot are not available. Use the overview instead."
         if not source.available:
             return "Star Citizen telemetry is switched off in the settings."
+        if topic == "performance":
+            # Also in the menus and while loading, where there is no ship and no pilot to tell of.
+            trends = source.performance(60)
+            if trends["state"] == "no_game":
+                return telemetry.not_live(source.status.state.value)
+            return telemetry.performance_summary(trends) or telemetry.PERFORMANCE_OFF
         state = source.state()
         if state is None:
             return telemetry.not_live(source.status.state.value)

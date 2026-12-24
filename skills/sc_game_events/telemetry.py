@@ -231,6 +231,36 @@ def not_live(state: str) -> str:
     return NOT_LIVE.get(state, "No telemetry from Star Citizen right now.")
 
 
+PERFORMANCE_OFF = ("Star Citizen does not report how it runs. The user can switch that on in the game's options: "
+                   "Game Telemetry Debug Info.")
+PERFORMANCE_TOLD = ("fps", "frame_ms", "gpu_ms", "vram", "ping", "packet_loss", "server_fps", "server_frame_max",
+                    "server_hitches")
+"""The numbers worth a sentence; the rest (thread times, data rates) only fill the answer."""
+
+
+def performance_summary(trends: dict) -> str | None:
+    """How the game runs now and over the time the trends cover, from sc_telemetry.performance(). None when the
+    game reports nothing of it."""
+    if trends.get("state") != "reporting":
+        return None
+    lines = [f"How Star Citizen runs right now (lowest to highest over the last {trends['seconds']:.0f} s):"]
+    for entry in trends["series"]:
+        if entry["id"] not in PERFORMANCE_TOLD or entry["number"] is None:
+            continue
+        line = f"{entry['long_label']}: {entry['value']}"
+        if entry["id"] == "vram" and entry.get("limit"):
+            line += f" of {entry['limit']:,.0f} MB"
+        elif entry["minimum"] is not None and entry["minimum"] != entry["maximum"]:
+            digits = entry["precision"]
+            line += f" ({entry['minimum']:.{digits}f} to {entry['maximum']:.{digits}f})"
+        lines.append(line)
+    if trends.get("shard"):
+        lines.append(f"Shard: {_literal(trends['shard'])}")
+    if trends.get("universe_time"):
+        lines.append(f"Date and time in the game's universe: {trends['universe_time']}")
+    return "\n".join(lines)
+
+
 ROUTINE_GROUPS = {
     # Every flight: paced like the log's routine lines (routine_gap_minutes).
     "gear_deployed": "flight",

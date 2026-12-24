@@ -46,6 +46,7 @@ from api.interface import (
     ObsState,
     ScTelemetryLive,
     ScTelemetryPanel,
+    ScTelemetryTrends,
     ScSimulatorStatus,
     ScSimulatorUpdate,
     ScTelemetryStatus,
@@ -270,6 +271,8 @@ class WingmanCore(WebSocketUser):
         self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
         self.router.add_api_route("/sc-telemetry/panels", self.get_sc_telemetry_panels, methods=["GET"],
                                   response_model=list[ScTelemetryPanel], tags=tags)
+        self.router.add_api_route("/sc-telemetry/trends", self.get_sc_telemetry_trends, methods=["GET"],
+                                  response_model=ScTelemetryTrends, tags=tags)
         self.router.add_api_route("/sc-telemetry/simulator", self.get_sc_simulator, methods=["GET"],
                                   response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/simulator", self.update_sc_simulator, methods=["POST"],
@@ -1449,6 +1452,14 @@ class WingmanCore(WebSocketUser):
         from services.sc_telemetry.situation import panels
 
         return [ScTelemetryPanel(**panel) for panel in panels()]
+
+    # GET /sc-telemetry/trends
+    def get_sc_telemetry_trends(self, seconds: float = 60) -> ScTelemetryTrends:
+        """The game's debug statistics (frame rate and times, video memory, ping, packet loss, data rates, the
+        server's frame rate, frame times and hitches) over the last `seconds`, at most ten minutes, one sample a
+        second: for a tile that draws a value as a trend. The game sends them only while its option Game Telemetry
+        Debug Info is on; `state` says whether it does."""
+        return ScTelemetryTrends(**ScTelemetryService().performance(seconds))
 
     def _sc_simulator(self):
         """The telemetry simulator, which the cockpit switches to instead of the game."""

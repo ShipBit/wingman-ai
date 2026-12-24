@@ -2013,7 +2013,7 @@ class ScTelemetryLiveField(BaseModel):
 
 class ScTelemetryLiveGroup(BaseModel):
     """One thing a player looks at: flight, altitude, fuel, defense, systems, power, quantum, weapons, assists,
-    vehicle, vitals, environment, location or player (services/sc_telemetry/live.py GROUPS)."""
+    vehicle, vitals, environment, location, contract, player or performance (services/sc_telemetry/live.py GROUPS)."""
 
     id: str
     fields: list[ScTelemetryLiveField]
@@ -2154,6 +2154,65 @@ class ScCockpitAlert(BaseModel):
     text: str
     since: float
     """Unix time it began."""
+
+
+class ScTelemetryTrend(BaseModel):
+    """One number of the game's debug statistics over time (services/sc_telemetry/performance.py)."""
+
+    id: str
+    """The value's id, as in the live view's group performance: fps, frame_ms, ping, server_fps and so on."""
+    label: str
+    long_label: str
+    unit: Optional[str]
+    """None for a plain count."""
+    precision: int
+    """Decimals the value is shown with."""
+    value: str
+    """What it is now, formatted as in the live view; "—" when the game sends none."""
+    number: Optional[float]
+    """What it is now, in the unit shown; None when the game sends none."""
+    minimum: Optional[float]
+    average: Optional[float]
+    maximum: Optional[float]
+    """The lowest, the average and the highest of the samples asked for; None without any."""
+    limit: Optional[float]
+    """The value's own ceiling where it has one (video memory: the budget); None otherwise."""
+    values: list[Optional[float]]
+    """One per entry of `ScTelemetryTrends.times`, oldest first. None: the game sent no value then, which draws
+    as a gap, never as zero."""
+
+
+class ScTelemetryTrendMark(BaseModel):
+    """Something that happened during the trend and explains a step in it."""
+
+    time: float
+    kind: str
+    """shard: the player came onto another shard."""
+    text: str
+    """For a shard, its name."""
+
+
+class ScTelemetryTrends(BaseModel):
+    """The game's debug statistics over the last seconds, for drawing each as a trend."""
+
+    state: str
+    """reporting: the game sends the statistics. off: it sends telemetry without them, so its option Game
+    Telemetry Debug Info is off. no_game: no telemetry at all."""
+    seconds: float
+    """The time span the samples cover, as asked for and at most ten minutes."""
+    interval_seconds: float
+    """The time between two samples."""
+    now: float
+    """Core's Unix time of this answer: the right edge of a trend."""
+    times: list[float]
+    """The Unix time of each sample, oldest first. A span without samples (the game was closed, the option was
+    off) is simply missing."""
+    series: list[ScTelemetryTrend]
+    marks: list[ScTelemetryTrendMark]
+    shard: Optional[str]
+    shard_id: Optional[str]
+    universe_time: Optional[str]
+    """The in-game universe's date and time, YYYY-MM-DD HH:MM:SS."""
 
 
 class ScTelemetryLive(BaseModel):
