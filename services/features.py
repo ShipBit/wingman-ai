@@ -20,11 +20,7 @@ from services import build_channel
 
 SC_TELEMETRY = "sc_telemetry"
 
-RELEASED_ON: dict[str, tuple[str, ...]] = {
-    # Star Citizen's telemetry stream (services/sc_telemetry). Production
-    # follows once testers on unstable have used it for a while.
-    SC_TELEMETRY: ("unstable",),
-}
+RELEASED_ON: dict[str, tuple[str, ...]] = {}
 """The channels each feature is released on. A feature not listed is released everywhere."""
 
 
