@@ -281,20 +281,75 @@ def test_duplicate_frames_and_menu_do_not_report_leaving_ship(telemetry, game):
     asyncio.run(run())
 
 
-def test_the_simulator_steps_aside_when_the_game_starts_sending(telemetry, game):
+def test_the_simulator_steps_aside_when_the_game_starts_and_stays_when_switched_on_again(telemetry, monkeypatch):
+    from services.sc_telemetry import reader
     from services.sc_telemetry.simulator_control import controller
+
+    monkeypatch.setattr(reader, "CONNECT_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(reader, "NOTHING_LISTENS_S", 0.1)
+    port = FakeGame.free_port()
+    monkeypatch.setattr(reader, "ADDRESS", f"127.0.0.1:{port}")
+    games = []
+
+    def from_the_game():
+        return str(((telemetry.frame() or {}).get("actor") or {}).get("state", {}).get("uec_balance")) == "4242"
 
     async def run():
         await telemetry.apply_settings(True, "", passphrase="test")
         await controller.set_active(True)
         try:
             await until(lambda: telemetry.frame() is not None)
-            assert controller.active
+            await asyncio.sleep(0.5)
+            games.append(FakeGame(port=port))
+            game = games[0]
             await until(lambda: game.calls)
-            await _stream(game, _ship(), 1.0)
+            assert controller.active  # the game is in its menu
+            await _stream(game, _ship(balance=4242), 1.0)
             await until(lambda: not controller.active)
+            await until(lambda: game.calls > 1)
+            await _stream(game, _ship(balance=4242), 0.5)
+            await until(from_the_game)
+
+            calls = game.calls
+            await controller.set_active(True)
+            await until(lambda: game.calls > calls)
+            await _stream(game, _ship(balance=4242), 1.0)
+            assert controller.active
+            assert telemetry.frame() is not None and not from_the_game()  # only the simulator feeds the Wingmen
+        finally:
+            await controller.set_active(False)
+            await telemetry.stop()
+
+    try:
+        asyncio.run(run())
+    finally:
+        for game in games:
+            game.stop()
+
+
+def test_the_simulator_stays_through_a_broken_stream_and_steps_aside_for_the_next_game(telemetry, game, monkeypatch):
+    from services.sc_telemetry.simulator_control import controller
+
+    async def reconnect():
+        calls = game.calls
+        game.close_stream()
+        await asyncio.sleep(0.3)
+        game.open_stream()
+        await until(lambda: game.calls > calls)
+        await asyncio.sleep(0.3)  # the stream that stays open
+        await _stream(game, _ship(), 1.0)
+
+    async def run():
+        await telemetry.apply_settings(True, "", passphrase="test")
+        await controller.set_active(True)
+        try:
+            await until(lambda: game.calls)
             await _stream(game, _ship(), 0.5)
-            await until(lambda: telemetry.status().vehicle == "DRAK Cutter")
+            await reconnect()
+            assert controller.active
+            monkeypatch.setattr(service_module, "GAME_GONE_S", 0.1)  # away for as long as a restart takes
+            await reconnect()
+            await until(lambda: not controller.active)
         finally:
             await controller.set_active(False)
             await telemetry.stop()
