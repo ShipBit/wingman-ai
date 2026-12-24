@@ -2,7 +2,8 @@
 
 The cockpit shows what Star Citizen reports about your ship and your pilot, live, on tiles you arrange yourself. It
 changes its layout with what you do: on foot, in a ship, in a turret, in a ground vehicle, and again for combat, quantum
-travel, take-off and landing. It runs in Wingman, in windows of its own, on a tablet or phone, and in OBS.
+travel, take-off and landing. It runs in Wingman, [on a second monitor](#on-a-second-monitor),
+[on a second PC, tablet or phone](#on-a-second-pc-tablet-or-phone), and [in OBS](#in-obs).
 
 It needs Star Citizen's telemetry. See [how to switch it on](star-citizen-telemetry.md#setup).
 
@@ -24,22 +25,50 @@ the cockpit and your Wingmen then get the simulator's data, not the game's, unti
 Wingman keeps your cockpits on your computer, and every screen shows the same ones: change a tile on the tablet, and it
 changes in the app too.
 
-## In a window of its own
+<a id="in-a-window-of-its-own"></a>
 
-In the dropdown, click the arrow next to a cockpit. You can open several windows, one per cockpit. A cockpit that already
-has a window comes to the front instead of opening twice. The windows close with Wingman.
+## On a second monitor
 
-## On a tablet or phone
+For another monitor on the same computer you need no network, only a window. Open the dropdown at the top left and click
+the arrow next to a cockpit (**Own window**), then drag the window over. You can open several, one per cockpit. A cockpit
+that already has a window comes to the front instead of opening twice. The windows close with Wingman.
 
-1. Connect the device to the same network as your computer.
-2. In the cockpit, open **Other screens**.
-3. Under **Tablet and phone**, scan the code with the device's camera, or type the address into its browser.
+<a id="on-a-tablet-or-phone"></a>
 
-Nothing to install and no login. Wingman has to run on your computer.
+## On a second PC, tablet or phone
 
-- **The page does not open?** Your computer may have several addresses, for example from a VPN: pick another one
-  next to the code. If none works, your firewall blocks Wingman: allow it for private networks. Guest Wi-Fi
-  often keeps devices apart.
+Any device with a browser can show the cockpit. Wingman runs only on the computer you play on: nothing to install on the
+other one, and no login.
+
+1. Connect both to the same network.
+2. On the computer you play on, open the cockpit and click **Other screens** (the monitor with a phone).
+3. Under **Tablet and phone**, scan the code with the device's camera. On a second PC, type the address into the browser,
+   exactly as it stands there.
+
+**A different cockpit on each device:** pick one in the dropdown at the top left of that device. The others keep theirs.
+
+### The page does not open
+
+Go through these on the computer you play on, in this order:
+
+1. **Try another address.** With a VPN, for example, your computer has several. They are next to the code under
+   **Other screens**.
+2. **Check the network.** A guest Wi-Fi often keeps devices apart. Put both into your normal network.
+3. **Set the network to private** (Windows). Open **Settings > Network & internet**, then **Ethernet**, or **Wi-Fi** and your
+   network. Under **Network profile type**, select **Private network**. Do this only at home.
+4. **Let Wingman through the firewall** (Windows):
+   1. Open **Windows Security > Firewall & network protection > Allow an app through firewall**.
+   2. Click **Change settings**.
+   3. Find `WingmanAI` and `WingmanAiCore`. The second one may be listed as `wingmanaicore.exe`. Tick the box in front of both,
+      and **Private** behind them.
+   4. One is missing? Click **Allow another app** and pick `WingmanAI.exe` or `WingmanAiCore.exe` from the folder Wingman is
+      installed in, usually `C:\Program Files\WingmanAI`. Then tick **Private** for it.
+   5. Click **OK** and load the page again.
+
+With another firewall, or on Linux, allow incoming TCP connections to the ports 5173 and 49111 from your own network.
+
+### Good to know
+
 - **No network address found?** Your computer is not connected to a network. Connect it and open **Other screens** again.
 - **The browser warns that the page is not secure?** It is a plain `http` address, because it never leaves your network.
 - **Who can see it?** Anyone in the same network who knows the address, and they can change your cockpits too. Use it at home,
