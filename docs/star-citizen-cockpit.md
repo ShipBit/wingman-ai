@@ -4,8 +4,7 @@ The cockpit shows what Star Citizen reports about your ship and your pilot, live
 changes its layout with what you do: on foot, in a ship, in a turret, in a ground vehicle, and again for combat, quantum
 travel, take-off and landing. It runs in Wingman, in windows of its own, on a tablet or phone, and in OBS.
 
-It needs Star Citizen's telemetry. See [how to switch it on](star-citizen-telemetry.md#setup). Telemetry and cockpit are on
-the unstable update channel for now.
+It needs Star Citizen's telemetry. See [how to switch it on](star-citizen-telemetry.md#setup).
 
 ## Try it without the game
 

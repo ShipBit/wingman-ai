@@ -11,7 +11,7 @@ import pytest
 
 from api.enums import StarCitizenFeatureKind
 from api.interface import ConfigDirInfo, WingmanConfigFileInfo
-from services import build_channel
+from services import build_channel, features
 from services.star_citizen import setup as sc_setup
 from services.star_citizen.setup import StarCitizenSetupService
 from tests.support import template
@@ -290,6 +290,7 @@ def test_the_start_line_says_what_support_needs_to_know(tmp_path, monkeypatch):
     assert "does not play" in summary(_summary_settings(tmp_path, plays=False), True)
 
     monkeypatch.setattr(build_channel, "CHANNEL", "production")
+    monkeypatch.setattr(features, "RELEASED_ON", {features.SC_TELEMETRY: ("unstable",)})
     assert "telemetry not in this build" in summary(_summary_settings(tmp_path), True)
 
 

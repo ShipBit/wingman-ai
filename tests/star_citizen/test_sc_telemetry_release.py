@@ -1,5 +1,5 @@
-"""Star Citizen telemetry in a production build, which it has not reached yet:
-the code ships, but the stream never starts and the UI shows none of it."""
+"""Star Citizen telemetry is released on every channel. The gate it had stays tested: where a feature is not
+released, its code ships, but the stream never starts and the UI shows none of it."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +20,7 @@ SC_EVENTS = Path(REPO_ROOT) / "skills" / "sc_game_events" / "default_config.yaml
 @pytest.fixture
 def unreleased(monkeypatch):
     monkeypatch.setattr(build_channel, "CHANNEL", "production")
+    monkeypatch.setattr(features, "RELEASED_ON", {features.SC_TELEMETRY: ("unstable",)})
 
 
 @pytest.fixture
@@ -33,6 +34,14 @@ def _sc_events() -> dict:
 
 def _telemetry_groups(manifest: dict) -> set[str]:
     return {group["id"] for group in manifest["property_groups"] if group.get("feature") == features.SC_TELEMETRY}
+
+
+@pytest.mark.parametrize("channel", ["production", "unstable", "internal"])
+def test_every_channel_offers_telemetry(monkeypatch, channel):
+    monkeypatch.setattr(build_channel, "CHANNEL", channel)
+    assert features.released(features.SC_TELEMETRY)
+    assert ScTelemetryService().status().released is True
+    assert _telemetry_groups(drop_unreleased_features(_sc_events()))
 
 
 def test_unreleased_telemetry_never_runs_even_when_switched_on(unreleased):
@@ -87,6 +96,7 @@ def test_star_citizen_events_names_ship_events_where_telemetry_is_released(relea
 @pytest.mark.parametrize("channel, offered", [("production", False), ("unstable", True)])
 def test_a_skill_that_is_nothing_without_telemetry_is_only_offered_with_it(monkeypatch, channel, offered):
     monkeypatch.setattr(build_channel, "CHANNEL", channel)
+    monkeypatch.setattr(features, "RELEASED_ON", {features.SC_TELEMETRY: ("unstable",)})
 
     skills = {skill.name for skill in ModuleManager.read_available_skills()}
 

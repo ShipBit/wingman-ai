@@ -64,13 +64,13 @@ Things you can say:
 
 A transparent overlay on top of your game, on Windows, macOS and Linux. It is part of Core, no skill or MCP server needed. Your Wingmen show their replies there, pin info panels like your current trade run, and add progress bars and timers. HUD profiles lay it out per game, and you place them by dragging them on screen. Details in [docs/hud.md](docs/hud.md). Community member JayMatthew created it.
 
-### Star Citizen telemetry (unstable)
+### Star Citizen telemetry
 
 Star Citizen 5.0 sends live data about your ship and your pilot: shields, quantum travel, fuel, damage, health. Your Wingmen react to it and answer questions about it. Switch it on in **Settings > Star Citizen**, and Wingman sets up the game for you; restart Star Citizen afterwards.
 
 With game actions switched on as well, your commands can use the game's own actions, like the lights or the landing gear, with the key as the fallback. They only run when you ask for them or say yes. For ejecting, the emergency exit and the self-destruct your Wingman always asks first, and you can switch that on for any other command. See the [setup and data flow](docs/star-citizen-telemetry.md).
 
-### Star Citizen cockpit (unstable)
+### Star Citizen cockpit
 
 The same data on a cockpit you arrange yourself. It follows what you do, from walking around to combat and quantum travel. Put it in windows on a second screen, open it on a tablet or phone by scanning a code, or send it to OBS with a click. The store has cockpits other players made, and a simulator plays everything without the game. See [docs/star-citizen-cockpit.md](docs/star-citizen-cockpit.md).
 
@@ -161,7 +161,7 @@ Wingman AI is deeply rooted in the _Star Citizen_ community, and most of our mem
 - live data from UEX Corp and StarHead, local times from VerseTime and lore from Galactapedia
 - Star Citizen pronunciation and transcription lists, so terms like aUEC or QT come out right
 
-[Telemetry](#star-citizen-telemetry-unstable), which the [cockpit](#star-citizen-cockpit-unstable) needs, stays off until you switch it on and agree.
+[Telemetry](#star-citizen-telemetry), which the [cockpit](#star-citizen-cockpit) needs, stays off until you switch it on and agree.
 
 You can change the answer, the game folder and every single feature later in **Settings > Star Citizen**.
 
