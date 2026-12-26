@@ -12,10 +12,10 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT))
+# The writer alone: the package around it would need everything Core needs.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from hud_server.openxr.shared_frame import ANCHOR_WORLD, Placement, SharedFrameWriter  # noqa: E402
+from shared_frame import ANCHOR_WORLD, Placement, SharedFrameWriter  # noqa: E402
 
 HEAD, WORLD = 1, 2
 """OpenXR's numbers for the spaces VIEW and LOCAL."""
