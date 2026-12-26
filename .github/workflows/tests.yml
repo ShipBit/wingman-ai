@@ -52,3 +52,43 @@ jobs:
       - name: Run tests
         # One worker per CPU core of the runner.
         run: python -m pytest -n auto
+
+  # The library that shows the HUD in VR games (hud_server/openxr/layer), with a
+  # stand-in for game and headset on software renderers.
+  openxr-layer:
+    name: OpenXR layer (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Vulkan, os: ubuntu-24.04}
+          - {name: Direct3D, os: windows-2022}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Build
+        run: |
+          cmake -S hud_server/openxr/layer -B build/openxr -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/openxr --config Release
+
+      - name: Test with Vulkan
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
+          python hud_server/openxr/layer/test/run.py build/openxr vulkan libvulkan.so.1 validate
+
+      - name: Test with Direct3D 11
+        if: runner.os == 'Windows'
+        run: python hud_server/openxr/layer/test/run.py build/openxr d3d11
+
+      - name: Test with Direct3D 12
+        if: runner.os == 'Windows'
+        run: python hud_server/openxr/layer/test/run.py build/openxr d3d12

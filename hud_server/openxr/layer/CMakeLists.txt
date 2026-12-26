@@ -12,9 +12,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include(FetchContent)
 FetchContent_Declare(openxr
     URL https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-1.1.49.tar.gz
+    URL_HASH SHA256=74e9260a1876b0540171571a09bad853302ec68a911200321be8b0591ca94111
     SOURCE_SUBDIR headers-only)
 FetchContent_Declare(vulkan_headers
     URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.290.tar.gz
+    URL_HASH SHA256=f38a653bf93cab7a2a229a53d2d53b1cba9a2819e4c0a7de13c54085bde9bcf5
     SOURCE_SUBDIR headers-only)
 FetchContent_MakeAvailable(openxr vulkan_headers)
 
