@@ -1630,18 +1630,23 @@ class WingmanCore(WebSocketUser):
 
         try:
             validated = self._get_validated_hud_settings(hud_settings)
+            openxr_config = validated.get("openxr", {})
             self._hud_server = HudServer()
             # Run blocking start() in executor to avoid blocking the event loop
             loop = asyncio.get_event_loop()
+            import functools as _functools
             success = await loop.run_in_executor(
                 None,
-                self._hud_server.start,
-                validated["host"],
-                validated["port"],
-                validated["framerate"],
-                validated["layout_margin"],
-                validated["layout_spacing"],
-                validated["screen"],
+                _functools.partial(
+                    self._hud_server.start,
+                    validated["host"],
+                    validated["port"],
+                    validated["framerate"],
+                    validated["layout_margin"],
+                    validated["layout_spacing"],
+                    validated["screen"],
+                    openxr_config,
+                ),
             )
             if not success:
                 self.printr.print(
@@ -1684,6 +1689,9 @@ class WingmanCore(WebSocketUser):
                     layout_margin=validated["layout_margin"],
                     layout_spacing=validated["layout_spacing"],
                     screen=validated["screen"],
+                )
+                self._hud_server.update_openxr_settings(
+                    validated.get("openxr", {})
                 )
             except Exception as e:
                 self.printr.print(

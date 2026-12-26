@@ -91,6 +91,11 @@ num2words==0.5.14 # numbers spelled out before Pocket TTS reads them (services/s
 torch==2.8.0 # don't upgrade!
 torchaudio==2.8.0 # don't upgrade!
 
+# OpenXR VR overlay (hud_server/openxr)
+pyopenxr==1.1.6501; sys_platform != 'darwin'
+glfw>=2.7.0; sys_platform != 'darwin'
+PyOpenGL>=3.1.0; sys_platform != 'darwin'
+
 # =============================================================================
 # SKILL DEPENDENCIES
 # These are requirements from built-in skills. TODO: Refactor skills to reduce deps.

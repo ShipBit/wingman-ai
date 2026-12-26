@@ -63,6 +63,16 @@ jobs:
           # which would put Parakeet on the CPU without a word in the log.
           python scripts/check_onnxruntime_gpu.py
 
+      - name: Build OpenXR API Layer
+        run: |
+          cmake -S hud_server/openxr/layer -B hud_server/openxr/layer/build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build hud_server/openxr/layer/build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path hud_server/openxr/bin/win64 | Out-Null
+          Copy-Item hud_server/openxr/layer/build/Release/XrApiLayer_wingman.dll hud_server/openxr/bin/win64/XrApiLayer_wingman.dll -Force
+          Copy-Item hud_server/openxr/layer/build/Release/XrApiLayer_wingman.json hud_server/openxr/bin/win64/XrApiLayer_wingman.json -Force
+
       - name: Set build channel
         run: python scripts/set_build_channel.py ${{ inputs.channel }}
 

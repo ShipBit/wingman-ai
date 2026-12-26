@@ -1593,6 +1593,36 @@ class DuplicateConfigRequest(BaseModel):
     new_name: str
 
 
+class HudOpenXrSettings(BaseModel):
+    """Settings for the optional OpenXR (VR) HUD overlay.
+
+    When enabled, WingmanAI renders the HUD as a floating quad panel inside
+    any running OpenXR session (SteamVR, Oculus/Meta, etc.) using pyopenxr.
+    Requires the OpenXR loader to be installed on the system.
+    """
+
+    enabled: bool
+    """Show the HUD as a quad panel in VR when an OpenXR session is active."""
+
+    panel_width_m: float
+    """Physical width of the HUD panel in metres (e.g. 0.4 = 40 cm wide)."""
+
+    panel_distance_m: float
+    """How far in front of the anchor point the panel floats (metres)."""
+
+    panel_vertical_offset_m: float
+    """Vertical offset from the anchor (negative = below centre)."""
+
+    anchor: str
+    """Where the panel is anchored: 'head' (view-locked) or 'world' (room-space)."""
+
+    refresh_hz: int
+    """How often the OpenXR swapchain is updated per second. Lower saves GPU time."""
+
+    opacity: float
+    """Overall opacity of the HUD panel, 0.0 (invisible) to 1.0 (fully opaque)."""
+
+
 class HudServerSettings(BaseModel):
     """HUD Server settings for global configuration."""
 
@@ -1616,6 +1646,10 @@ class HudServerSettings(BaseModel):
 
     screen: int
     """Which screen/monitor to render the HUD on (1 = primary, 2 = secondary, etc.)."""
+
+    openxr: HudOpenXrSettings
+    """Optional OpenXR (VR) overlay display settings."""
+
 
 
 class HudArea(BaseModel):

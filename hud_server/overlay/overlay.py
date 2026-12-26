@@ -206,6 +206,64 @@ class HeadsUpOverlay(PreviewMixin):
             self._obs.set_framerate(self._global_framerate)
             self._update_obs_containers()
 
+        # Optional SharedFrameWriter for the OpenXR VR overlay subprocess
+        self._xr_writer = None
+
+    def set_xr_writer(self, writer) -> None:
+        """Attach (or detach with None) the shared-memory writer for the OpenXR subprocess."""
+        self._xr_writer = writer
+
+    def _flush_to_xr(self) -> None:
+        """Composite all visible HUD windows into one RGBA image and push to
+        shared memory so the OpenXR subprocess can present it as a quad layer.
+        """
+        if self._xr_writer is None:
+            return
+
+        offset_x, offset_y = self._layout_manager.screen_offset
+
+        frames = []
+        for win in list(self._windows.values()):
+            canvas = win.get("canvas")
+            rect = win.get("_rect")
+            opacity = win.get("opacity", 0)
+            if canvas is None or rect is None or opacity <= 0:
+                continue
+            if win.get("hidden", False) or self._is_suppressed(win):
+                continue
+            rel_x = rect[0] - offset_x
+            rel_y = rect[1] - offset_y
+            frames.append((canvas, rel_x, rel_y, int(opacity)))
+
+        if not frames:
+            self._xr_writer.clear()
+            return
+
+        min_x = min(x for _, x, _, _ in frames)
+        min_y = min(y for _, _, y, _ in frames)
+        max_x = max(x + c.width for c, x, _, _ in frames)
+        max_y = max(y + c.height for c, _, y, _ in frames)
+
+        w, h = max(1, max_x - min_x), max(1, max_y - min_y)
+        composite = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+        for canvas, x, y, opacity in frames:
+            px = max(0, x - min_x)
+            py = max(0, y - min_y)
+            if opacity < 255:
+                faded = canvas.copy()
+                alpha = faded.getchannel("A")
+                alpha = alpha.point(lambda a, op=opacity: a * op // 255)
+                faded.putalpha(alpha)
+                composite.alpha_composite(faded, (px, py))
+            else:
+                composite.alpha_composite(canvas, (px, py))
+
+        try:
+            self._xr_writer.write(composite)
+        except Exception as e:
+            self._report_exception("flush_to_xr", e)
+
     def _update_obs_containers(self) -> None:
         if not self._obs:
             return
@@ -2005,6 +2063,9 @@ class HeadsUpOverlay(PreviewMixin):
                     # UPDATE AND RENDER ALL UNIFIED WINDOWS (includes chat windows now)
                     # =========================================================
                     self._update_all_windows()
+
+                    # Push composite frame to the OpenXR shared-memory region
+                    self._flush_to_xr()
 
                     elapsed = time.time() - start
                     if elapsed < frame_time:
