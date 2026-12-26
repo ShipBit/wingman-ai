@@ -30,7 +30,11 @@ void* load_library(const char* path) {
 #ifdef _WIN32
     return reinterpret_cast<void*>(LoadLibraryA(path));
 #else
+#ifdef __linux__
+    return dlopen(path, RTLD_NOW | RTLD_LOCAL);  // Like Wine: the layer has to find Vulkan by itself.
+#else
     return dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+#endif
 #endif
 }
 void* find_function(void* library, const char* name) {

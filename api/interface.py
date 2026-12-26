@@ -1594,7 +1594,7 @@ class DuplicateConfigRequest(BaseModel):
 
 
 class HudOpenXrSettings(BaseModel):
-    """The HUD in VR games that use OpenXR (Windows)."""
+    """The HUD in VR games that use OpenXR (Windows and Linux)."""
 
     enabled: bool
     """Show the HUD in VR. Puts Wingman's OpenXR layer into every OpenXR game that starts while this is on."""

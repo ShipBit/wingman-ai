@@ -1617,7 +1617,7 @@ class WingmanCore(WebSocketUser):
 
     @staticmethod
     def _openxr_settings(hud_settings) -> dict:
-        """The settings of the HUD in VR. On only when games can get it: on Windows, in a build with the layer."""
+        """The settings of the HUD in VR. On only when games can get it: on Windows and Linux, in a build with the layer."""
         openxr = hud_settings.openxr
         return {**openxr.model_dump(), "enabled": sync_layer(openxr.enabled)}
 

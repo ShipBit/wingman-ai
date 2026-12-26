@@ -156,8 +156,8 @@ URL instead of `127.0.0.1`. The page only connects through an IP address or
 
 ## The HUD in VR
 
-On Windows, the HUD can appear inside VR games that use OpenXR, with nothing
-else installed. It is new and off at first. Switch it on with `enabled: true` under
+On Windows and Linux, the HUD can appear inside VR games that use OpenXR, with
+nothing else installed. It is new and off at first. Switch it on with `enabled: true` under
 `hud_server` → `openxr` in `settings.yaml`, while Wingman is closed, then start
 Wingman and after it the game.
 
@@ -170,7 +170,7 @@ Wingman and after it the game.
 | `opacity` | From 0 to 1. |
 
 How it works: only the running game can show something in the headset. So
-Wingman tells Windows about a small OpenXR layer (`XR_APILAYER_WINGMAN_hud`),
+Wingman tells the system about a small OpenXR layer (`XR_APILAYER_WINGMAN_hud`),
 and every OpenXR game that starts then loads it and lays the HUD over its
 picture. Switching the setting off, or the HUD, takes the layer away again.
 
@@ -182,6 +182,15 @@ Good to know:
   promise that a game accepts the layer. It does not start with VR on? Switch
   the setting off, or set the environment variable `WINGMAN_XR_DISABLE=1`.
 - A game that runs as administrator does not load it.
+
+On Linux it is meant for native games and for Windows games under Proton or
+Wine, but nobody has tried it with a headset yet. Two things to know:
+
+- Steam runs games in a container that may hide the layer. Set this as the
+  game's launch option: `PRESSURE_VESSEL_IMPORT_OPENXR_1_LAYERS=1 %command%`.
+  Valve calls it experimental.
+- Steam as a Flatpak keeps its own shared memory, so the HUD may not reach the
+  game there.
 
 ## Skills on the HUD
 

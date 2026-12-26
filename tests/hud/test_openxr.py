@@ -182,7 +182,7 @@ def windows(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     source = tmp_path / "XrApiLayer_wingman.dll"
     source.write_bytes(b"first")
-    monkeypatch.setattr(layer_registration, "SOURCE", source)
+    monkeypatch.setattr(layer_registration, "BUILT", tmp_path)
     return types.SimpleNamespace(registry=registry, source=source, folder=tmp_path / "local" / "WingmanAI" / "openxr")
 
 
@@ -208,6 +208,48 @@ def test_a_build_without_the_layer_leaves_nothing_registered(windows):
 
     assert not layer_registration.sync_layer(True)
     assert windows.registry == {}
+
+
+# ── the layer on Linux ─────────────────────────────────────────────────
+
+
+@pytest.fixture(params=["XDG_DATA_HOME", "HOME"])
+def linux(tmp_path, monkeypatch, request):
+    """A Linux with and without a data folder of the user's choice, and a build that has the layer."""
+    monkeypatch.setattr(layer_registration.platform, "system", lambda: "Linux")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data") if request.param == "XDG_DATA_HOME" else "")
+    data = tmp_path / "data" if request.param == "XDG_DATA_HOME" else tmp_path / "home" / ".local" / "share"
+    source = tmp_path / "XrApiLayer_wingman.so"
+    source.write_bytes(b"first")
+    monkeypatch.setattr(layer_registration, "BUILT", tmp_path)
+    return types.SimpleNamespace(
+        source=source, folder=data / "WingmanAI" / "openxr", manifests=data / "openxr" / "1" / "api_layers" / "implicit.d"
+    )
+
+
+def test_on_linux_the_loader_finds_the_layer_in_the_users_folder(linux):
+    assert layer_registration.sync_layer(True)
+    linux.source.write_bytes(b"second")
+    assert layer_registration.sync_layer(True)
+
+    [manifest] = linux.manifests.iterdir()
+    assert manifest.suffix == ".json", "the loader reads no other files"
+    library = json.loads(manifest.read_text())["api_layer"]["library_path"]
+    [copy] = linux.folder.iterdir()
+    assert library == str(copy) and copy.read_bytes() == b"second"
+
+    assert not layer_registration.sync_layer(False)
+    assert not list(linux.manifests.iterdir()) and not list(linux.folder.iterdir())
+    assert not layer_registration.sync_layer(False), "already gone"
+
+
+def test_on_linux_a_build_without_the_layer_leaves_nothing_registered(linux):
+    layer_registration.sync_layer(True)
+    linux.source.unlink()
+
+    assert not layer_registration.sync_layer(True)
+    assert not list(linux.manifests.iterdir())
 
 
 # ── settings ───────────────────────────────────────────────────────────

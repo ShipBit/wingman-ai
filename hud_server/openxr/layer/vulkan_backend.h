@@ -113,7 +113,11 @@ private:
                                            reinterpret_cast<void*>(GetProcAddress(library, "vkGetInstanceProcAddr")))
                                      : nullptr;
 #else
-        auto instance_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(RTLD_DEFAULT, "vkGetInstanceProcAddr"));
+        // The game has loaded it. Wine and many engines keep it to themselves, so RTLD_DEFAULT alone does not see it.
+        void* library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_NOLOAD);
+        auto instance_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+            dlsym(library ? library : RTLD_DEFAULT, "vkGetInstanceProcAddr"));
+        if (library) dlclose(library);  // Only our reference; the game's keeps it loaded.
 #endif
         if (!instance_proc || !binding.instance || !binding.physicalDevice || !binding.device) return false;
         auto memory_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(

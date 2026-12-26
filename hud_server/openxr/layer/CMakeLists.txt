@@ -30,6 +30,12 @@ endif()
 add_library(XrApiLayer_wingman SHARED layer.cpp)
 target_link_libraries(XrApiLayer_wingman PRIVATE headers ${CMAKE_DL_LIBS})
 set_target_properties(XrApiLayer_wingman PROPERTIES PREFIX "")
+if(UNIX AND NOT APPLE)
+    # The same on Linux: nothing but the C library, and no symbol a game or its container could mix up with its own.
+    target_link_libraries(XrApiLayer_wingman PRIVATE rt)
+    target_link_options(XrApiLayer_wingman PRIVATE
+        -static-libstdc++ -static-libgcc -Wl,-z,defs -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+endif()
 
 # A stand-in for game and headset, see test/run.py.
 add_executable(layer_test test/layer_test.cpp)

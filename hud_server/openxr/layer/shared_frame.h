@@ -10,7 +10,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-// Only for the test, which runs on Linux and macOS too. The layer itself is shipped for Windows.
+// macOS only for the test, the layer itself is for Windows and Linux.
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
