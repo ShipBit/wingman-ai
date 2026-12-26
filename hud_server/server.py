@@ -6,7 +6,6 @@ It runs in its own thread with its own event loop.
 """
 
 import asyncio
-import platform
 import threading
 import queue
 import time
@@ -52,6 +51,7 @@ from hud_server.models import (
 # The overlay renders on every OS; the platform backend puts it on screen
 from hud_server.overlay.overlay import HeadsUpOverlay, PIL_AVAILABLE
 from hud_server.platform import create_backend
+from hud_server.openxr.panel import HudPanel
 from hud_server.obs import ObsBroadcaster, obs_html, same_origin
 
 printr = Printr()
@@ -108,10 +108,9 @@ class HudServer:
         self._error_queue: Optional[queue.Queue] = None
         self._error_thread: Optional[threading.Thread] = None
 
-        # OpenXR VR overlay support (optional)
-        self._xr_writer = None
-        self._xr_launcher = None
-        self._openxr_config: dict = {}
+        # The HUD in VR games: its settings, and the panel while it is on
+        self._openxr: dict = {}
+        self._vr_panel = None
 
         # Called with overlay events (e.g. preview_changed), from the overlay thread
         self._event_listeners: list = []
@@ -725,6 +724,7 @@ class HudServer:
             # Register callback to send commands to overlay
             self.manager.register_command_callback(self._send_to_overlay)
 
+            self._apply_openxr()
             self._overlay_thread = threading.Thread(
                 target=self._overlay.run,
                 daemon=True,
@@ -746,9 +746,6 @@ class HudServer:
                 server_only=True
             )
 
-            # Start the OpenXR shared-memory writer and overlay subprocess if enabled
-            self._start_xr_overlay()
-
         except Exception as e:
             printr.print(
                 f"[HUD Server] Failed to start overlay: {type(e).__name__}: {e}",
@@ -757,84 +754,39 @@ class HudServer:
             )
             # Overlay is optional, so we continue without it
 
-    def _start_xr_overlay(self) -> None:
-        """Start the OpenXR shared-memory writer and register/launch the VR overlay."""
-        if not self._openxr_config.get("enabled", False):
-            return
-        if self._overlay is None:
-            return
+    def _apply_openxr(self):
+        """Share the HUD with VR games, or stop that, as the settings say."""
+        wanted = self._overlay is not None and self._openxr.get("enabled", False)
         try:
-            from hud_server.openxr.shared_frame import SharedFrameWriter
-            self._xr_writer = SharedFrameWriter(config=self._openxr_config)
-            self._xr_writer.start()
-            self._overlay.set_xr_writer(self._xr_writer)
-
-            layer_active = False
-            if platform.system() == "Windows":
-                from hud_server.openxr.layer_registration import ensure_layer_registered
-                layer_active = ensure_layer_registered()
-
-            if not layer_active:
-                from hud_server.openxr.process_launcher import OpenXrProcessLauncher
-                self._xr_launcher = OpenXrProcessLauncher(self._openxr_config)
-                self._xr_launcher.start()
-                printr.print(
-                    "[HUD OpenXR] Overlay subprocess started.",
-                    color=LogType.INFO,
-                    server_only=True,
-                )
+            if wanted and self._vr_panel is None:
+                self._vr_panel = HudPanel(self._openxr)
+                self._overlay.set_vr_panel(self._vr_panel)
+            elif wanted:
+                self._vr_panel.configure(self._openxr)
+            else:
+                self._close_vr_panel()
         except Exception as e:
             printr.print(
-                f"[HUD OpenXR] Failed to start: {type(e).__name__}: {e}",
-                color=LogType.WARNING,
-                server_only=True,
+                f"[HUD Server] The HUD in VR failed: {type(e).__name__}: {e}",
+                color=LogType.ERROR,
+                server_only=True
             )
-            self._xr_writer = None
-            self._xr_launcher = None
 
-    def _stop_xr_overlay(self) -> None:
-        """Stop the OpenXR subprocess and shared-memory writer."""
-        if self._xr_launcher is not None:
-            try:
-                self._xr_launcher.stop()
-            except Exception:
-                pass
-            self._xr_launcher = None
-        if self._xr_writer is not None:
-            try:
-                self._xr_writer.stop()
-            except Exception:
-                pass
-            if self._overlay is not None:
-                self._overlay.set_xr_writer(None)
-            self._xr_writer = None
+    def _close_vr_panel(self):
+        if self._vr_panel is None:
+            return
+        self._overlay.set_vr_panel(None)
+        panel, self._vr_panel = self._vr_panel, None
+        panel.close()
 
-    def update_openxr_settings(self, openxr_config: dict) -> None:
-        """Apply new OpenXR settings, updating shared config or restarting as needed."""
-        old_enabled = self._openxr_config.get("enabled", False)
-        new_enabled = openxr_config.get("enabled", False)
-        config_changed = openxr_config != self._openxr_config
-        self._openxr_config = dict(openxr_config)
-
-        if new_enabled and not old_enabled:
-            self._stop_xr_overlay()
-            self._start_xr_overlay()
-        elif new_enabled and old_enabled and config_changed:
-            if self._xr_writer is not None and self._xr_launcher is None:
-                # Windows API layer reads config directly from shared memory.
-                self._xr_writer.set_config(self._openxr_config)
-            else:
-                self._stop_xr_overlay()
-                self._start_xr_overlay()
-        elif not new_enabled and old_enabled:
-            self._stop_xr_overlay()
-            if platform.system() == "Windows":
-                from hud_server.openxr.layer_registration import unregister_layer
-                unregister_layer()
+    def update_openxr(self, openxr: dict):
+        """Apply the settings of the HUD in VR without a restart."""
+        self._openxr = dict(openxr)
+        self._apply_openxr()
 
     def _stop_overlay(self):
         """Stop the overlay renderer."""
-        self._stop_xr_overlay()
+        self._close_vr_panel()
         if not self._command_queue and not self._overlay_thread:
             return
 
@@ -950,7 +902,7 @@ class HudServer:
 
     def start(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, framerate: int = DEFAULT_FRAMERATE,
                layout_margin: int = DEFAULT_LAYOUT_MARGIN, layout_spacing: int = DEFAULT_LAYOUT_SPACING,
-               screen: int = DEFAULT_SCREEN, openxr_config: dict = None) -> bool:
+               screen: int = DEFAULT_SCREEN, openxr: dict = None) -> bool:
         """
         Start the HUD server in a background thread.
 
@@ -980,7 +932,7 @@ class HudServer:
         self._layout_margin = layout_margin
         self._layout_spacing = layout_spacing
         self._screen = max(1, screen)
-        self._openxr_config = openxr_config or {}
+        self._openxr = dict(openxr or {})
 
         self._thread = threading.Thread(
             target=self._run_server,

@@ -27,12 +27,6 @@ if len(sys.argv) > 1 and sys.argv[1] == "--hud-host":
 
     sys.exit(_hud_host())
 
-# The OpenXR HUD overlay runs in its own process (hud_server/openxr/process_launcher.py).
-if len(sys.argv) > 1 and sys.argv[1] == "--openxr-overlay":
-    from hud_server.openxr.openxr_overlay import main as _openxr_overlay
-
-    sys.exit(_openxr_overlay())
-
 # Diagnostics: dump a Python + all-thread traceback to stderr if the process
 # dies on a native fault (SIGSEGV/SIGABRT/SIGBUS/SIGFPE) from a C extension
 # (llama.cpp/Metal, onnxruntime, torch, PortAudio, SDL). Without this, such a

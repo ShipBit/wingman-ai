@@ -3,46 +3,37 @@ project(wingman-openxr-layer VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-# Static CRT so XrApiLayer_wingman.dll has zero VC++ redistributable dependencies.
+# Static runtime: the layer runs inside games and must not depend on what is installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# OpenXR headers only — an API layer must NOT link the OpenXR loader.
-if(DEFINED OPENXR_SDK_PATH AND EXISTS "${OPENXR_SDK_PATH}/include/openxr/openxr_loader_negotiation.h")
-    set(WINGMAN_OPENXR_INCLUDE "${OPENXR_SDK_PATH}/include")
-else()
-    include(FetchContent)
-    FetchContent_Declare(
-        openxr_sdk
-        GIT_REPOSITORY https://github.com/KhronosGroup/OpenXR-SDK.git
-        GIT_TAG release-1.1.49
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_GetProperties(openxr_sdk)
-    if(NOT openxr_sdk_POPULATED)
-        FetchContent_Populate(openxr_sdk)
-    endif()
-    set(WINGMAN_OPENXR_INCLUDE "${openxr_sdk_SOURCE_DIR}/include")
+# Headers only. A layer must not link the OpenXR loader, and Vulkan comes from the game.
+include(FetchContent)
+FetchContent_Declare(openxr
+    URL https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-1.1.49.tar.gz
+    SOURCE_SUBDIR headers-only)
+FetchContent_Declare(vulkan_headers
+    URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.290.tar.gz
+    SOURCE_SUBDIR headers-only)
+FetchContent_MakeAvailable(openxr vulkan_headers)
+
+add_library(headers INTERFACE)
+target_include_directories(headers INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR} ${openxr_SOURCE_DIR}/include ${vulkan_headers_SOURCE_DIR}/include)
+target_compile_definitions(headers INTERFACE VK_NO_PROTOTYPES XR_USE_GRAPHICS_API_VULKAN)
+if(WIN32)
+    target_compile_definitions(headers INTERFACE
+        NOMINMAX WIN32_LEAN_AND_MEAN XR_USE_PLATFORM_WIN32 XR_USE_GRAPHICS_API_D3D11 XR_USE_GRAPHICS_API_D3D12)
 endif()
 
-add_library(XrApiLayer_wingman SHARED
-    layer.cpp
-)
+add_library(XrApiLayer_wingman SHARED layer.cpp)
+target_link_libraries(XrApiLayer_wingman PRIVATE headers ${CMAKE_DL_LIBS})
+set_target_properties(XrApiLayer_wingman PROPERTIES PREFIX "")
 
-target_include_directories(XrApiLayer_wingman PRIVATE "${WINGMAN_OPENXR_INCLUDE}")
-target_compile_definitions(XrApiLayer_wingman PRIVATE
-    NOMINMAX
-    WIN32_LEAN_AND_MEAN
-    XR_USE_PLATFORM_WIN32
-    XR_USE_GRAPHICS_API_D3D11
-    XR_USE_GRAPHICS_API_D3D12
-    XR_USE_GRAPHICS_API_OPENGL
-)
-target_link_libraries(XrApiLayer_wingman PRIVATE d3d11 d3d12 dxgi opengl32)
-
-# Copy manifest next to the built DLL.
-add_custom_command(TARGET XrApiLayer_wingman POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/XrApiLayer_wingman.json"
-        "$<TARGET_FILE_DIR:XrApiLayer_wingman>/XrApiLayer_wingman.json"
-)
+# A stand-in for game and headset, see test/run.py.
+add_executable(layer_test test/layer_test.cpp)
+target_link_libraries(layer_test PRIVATE headers ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(layer_test PRIVATE d3d11 d3d12 dxgi)
+endif()

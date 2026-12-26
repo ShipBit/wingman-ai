@@ -91,10 +91,6 @@ if os.path.exists('explicit_deps'):
 if os.path.exists('lib/python3.dll'):
     datas.append(('lib/python3.dll', '.'))
 
-# Bundle Wingman AI's implicit OpenXR API layer on Windows
-if sys.platform == 'win32' and os.path.exists('hud_server/openxr/bin/win64'):
-    datas.append(('hud_server/openxr/bin/win64', 'hud_server/openxr/bin/win64'))
-
 # ============================================================================
 # BINARY FILES (DLLs)
 # ============================================================================
@@ -238,14 +234,6 @@ hiddenimports = [
 
     # NVIDIA packages (ensure they're included even if DLL collection fails)
     'nvidia',
-    # OpenXR VR overlay
-    'xr',
-    'pyopenxr',
-    'glfw',
-    'OpenGL',
-    'OpenGL.GL',
-    'OpenGL.platform',
-    'OpenGL.arrays',
 
 	# for pocket-tts
 	'engineio.async_drivers.threading',
@@ -350,16 +338,6 @@ hiddenimports += hud_platform_hidden
 # ============================================================================
 # ANALYSIS
 # ============================================================================
-# Collect OpenXR, GLFW, and PyOpenGL for VR HUD overlay
-for pkg in ('xr', 'glfw', 'OpenGL'):
-    try:
-        p_datas, p_binaries, p_hidden = collect_all(pkg)
-        datas += p_datas
-        binaries += p_binaries
-        hiddenimports += p_hidden
-    except Exception as e:
-        print(f"Warning: Could not collect {pkg}: {e}")
-
 a = Analysis(
     ['main.py'],
     pathex=[SITE_PACKAGES],

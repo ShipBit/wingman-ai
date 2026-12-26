@@ -1,18 +1,10 @@
-"""OpenXR overlay support for the WingmanAI HUD.
+"""The HUD in VR, for games that use OpenXR on Windows.
 
-This package provides an optional OpenXR display path that renders the HUD
-as a quad layer inside any running OpenXR session (SteamVR, Oculus, etc.).
+Only one program can show something in a headset, so the picture has to come from inside the game. That is what
+OpenXR's API layers are for: `layer/` is a small DLL the game's OpenXR loader puts between the game and the headset.
+It takes the HUD's picture from shared memory and lays it over the game's.
 
-The implementation is pure Python using pyopenxr, which wraps the system's
-OpenXR loader DLL/SO with ctypes bindings. No compiled code is needed.
+    overlay thread -> HudPanel (panel.py) -> SharedFrameWriter (shared_frame.py) -> layer/ inside the game
 
-Architecture:
-  HudServer (main process)
-    └── HeadsUpOverlay (overlay thread)
-          └── SharedFrameWriter  ──shared memory──►  OpenXrOverlayProcess
-                                                         └── OpenXR session
-                                                               └── XrCompositionLayerQuad
-
-The OpenXR process is spawned as a subprocess so that its blocking
-xrWaitFrame render loop does not affect the rest of WingmanAI.
+layer_registration.py tells Windows about the layer, and takes it away again when the setting is off.
 """

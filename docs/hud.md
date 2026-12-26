@@ -154,6 +154,35 @@ For a second streaming PC, set the HUD server's host to `0.0.0.0`
 URL instead of `127.0.0.1`. The page only connects through an IP address or
 `localhost`, not a host name.
 
+## The HUD in VR
+
+On Windows, the HUD can appear inside VR games that use OpenXR, with nothing
+else installed. It is new and off at first. Switch it on with `enabled: true` under
+`hud_server` → `openxr` in `settings.yaml`, while Wingman is closed, then start
+Wingman and after it the game.
+
+| Setting | |
+|---|---|
+| `anchor` | `head`: the HUD moves with your view. `world`: it stays in front of the place you recentered to. |
+| `panel_width_m` | How wide the whole HUD screen is in VR, in meters. |
+| `panel_distance_m` | How far away it is. |
+| `panel_vertical_offset_m` | Moves it up, or down when negative. |
+| `opacity` | From 0 to 1. |
+
+How it works: only the running game can show something in the headset. So
+Wingman tells Windows about a small OpenXR layer (`XR_APILAYER_WINGMAN_hud`),
+and every OpenXR game that starts then loads it and lays the HUD over its
+picture. Switching the setting off, or the HUD, takes the layer away again.
+
+Good to know:
+
+- It works in games on Vulkan, Direct3D 11 and Direct3D 12, not in OpenGL or
+  SteamVR's older OpenVR.
+- Anti-cheat software decides itself what it lets into a game. We cannot
+  promise that a game accepts the layer. It does not start with VR on? Switch
+  the setting off, or set the environment variable `WINGMAN_XR_DISABLE=1`.
+- A game that runs as administrator does not load it.
+
 ## Skills on the HUD
 
 Skills write to the shared containers or draw a group of their own, such as

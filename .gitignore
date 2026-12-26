@@ -189,3 +189,6 @@ evals/
 .claude/settings.json
 
 scripts/mic_check.wav
+
+# Built from hud_server/openxr/layer
+hud_server/openxr/bin/

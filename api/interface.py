@@ -1594,33 +1594,25 @@ class DuplicateConfigRequest(BaseModel):
 
 
 class HudOpenXrSettings(BaseModel):
-    """Settings for the optional OpenXR (VR) HUD overlay.
-
-    When enabled, WingmanAI renders the HUD as a floating quad panel inside
-    any running OpenXR session (SteamVR, Oculus/Meta, etc.) using pyopenxr.
-    Requires the OpenXR loader to be installed on the system.
-    """
+    """The HUD in VR games that use OpenXR (Windows)."""
 
     enabled: bool
-    """Show the HUD as a quad panel in VR when an OpenXR session is active."""
+    """Show the HUD in VR. Puts Wingman's OpenXR layer into every OpenXR game that starts while this is on."""
 
-    panel_width_m: float
-    """Physical width of the HUD panel in metres (e.g. 0.4 = 40 cm wide)."""
+    anchor: Literal["head", "world"]
+    """'head': the HUD moves with the view. 'world': it stays where the player looked when they last recentered."""
 
-    panel_distance_m: float
-    """How far in front of the anchor point the panel floats (metres)."""
+    panel_width_m: float = Field(ge=0.1, le=10)
+    """Width of the whole HUD screen in VR, in meters."""
 
-    panel_vertical_offset_m: float
-    """Vertical offset from the anchor (negative = below centre)."""
+    panel_distance_m: float = Field(ge=0.2, le=10)
+    """Distance from the eyes in meters."""
 
-    anchor: str
-    """Where the panel is anchored: 'head' (view-locked) or 'world' (room-space)."""
+    panel_vertical_offset_m: float = Field(ge=-3, le=3)
+    """Moves the HUD up, or down when negative, in meters."""
 
-    refresh_hz: int
-    """How often the OpenXR swapchain is updated per second. Lower saves GPU time."""
-
-    opacity: float
-    """Overall opacity of the HUD panel, 0.0 (invisible) to 1.0 (fully opaque)."""
+    opacity: float = Field(ge=0, le=1)
+    """0 is invisible, 1 as on the monitor."""
 
 
 class HudServerSettings(BaseModel):
@@ -1648,8 +1640,7 @@ class HudServerSettings(BaseModel):
     """Which screen/monitor to render the HUD on (1 = primary, 2 = secondary, etc.)."""
 
     openxr: HudOpenXrSettings
-    """Optional OpenXR (VR) overlay display settings."""
-
+    """The HUD in VR."""
 
 
 class HudArea(BaseModel):
