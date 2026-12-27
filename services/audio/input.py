@@ -267,9 +267,14 @@ class AudioInput:
 
     def _consume(self) -> None:
         while True:
+            stalled = False
             try:
                 block = self._queue.get(timeout=self._stall_seconds)
             except queue.Empty:
+                stalled = True
+            if stalled:
+                # Outside the except: a microphone that is gone is no bug, and
+                # what is logged in there goes to error reporting.
                 self._on_stall()
                 continue
             if block is None:

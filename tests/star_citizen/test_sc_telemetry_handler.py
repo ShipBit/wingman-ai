@@ -114,6 +114,24 @@ def test_combat_reports_hits_shields_engines_lock_and_powerplant():
         assert expected in found, expected
 
 
+def test_being_targeted_claims_no_missile():
+    """The radar light says that something has the ship targeted. In the recorded fight the missile light stayed out."""
+    from services.sc_telemetry.cockpit import TELEMETRY_WORDS, CockpitWatch
+    from skills.sc_game_events.telemetry import report
+
+    handler, watch, alerts, events = Handler(), CockpitWatch(), {}, []
+    for t, frame in load_frames("combat_2026-10-28.jsonl"):
+        events.extend(handler.update(frame, t))
+        assert handler.state["vehicle"]["lights"]["misl"] == "nominal"
+        watch.update(handler.state, t, handler)
+        alerts.update({alert["id"]: alert["text"] for alert in watch.alerts})
+    assert "locked_on" in alerts and "missile_inbound" not in alerts
+    targeted = next(event for event in events if event.type == "locked_on")
+    for text in (alerts["locked_on"], TELEMETRY_WORDS["locked_on"][1], targeted.text):
+        assert "targeted" in text and "lock" not in text.lower() and "missile" not in text.lower(), text
+    assert "lock" not in report(targeted) and "no missile warning" in report(targeted)
+
+
 def test_grenade_then_respawn():
     # Health at 0 with no word from the Game.log that the player is only downed: a death.
     _, events, _ = replay(load_frames("grenade_respawn_2026-10-28.jsonl"))

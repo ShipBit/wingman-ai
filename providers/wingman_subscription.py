@@ -1,4 +1,5 @@
 import asyncio
+import unicodedata
 import uuid
 from typing import TYPE_CHECKING, Optional
 import openai
@@ -63,6 +64,12 @@ def _voice_gender(value) -> Optional[TtsVoiceGender]:
         return TtsVoiceGender(value) if value else TtsVoiceGender.UNKNOWN
     except ValueError:
         return TtsVoiceGender.UNKNOWN
+
+
+def _nothing_to_say(text: Optional[str]) -> bool:
+    """Empty, or only punctuation like "..." where a model had nothing to
+    add. The backend refuses the first; for the second no voice has a sound."""
+    return all(unicodedata.category(char)[0] in "PZC" for char in text or "")
 
 
 class WingmanSubscription:
@@ -270,8 +277,8 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if not text or not text.strip():
-            return  # the backend refuses an empty input with a 400
+        if _nothing_to_say(text):
+            return
         data = {
             "provider": "inworld",
             "input": text,
@@ -324,8 +331,8 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if not text or not text.strip():
-            return  # the backend refuses an empty input with a 400
+        if _nothing_to_say(text):
+            return
         data = {
             "provider": "azure",
             "input": text,

@@ -922,13 +922,18 @@ class VoiceSelection(BaseModel):
     def check_voice_config(cls, values):
 
         def __parse_voice(provider: any, voice: any):
+            # The provider is text from a file or the client, but the enum when
+            # another model is the source: a skill's settings are dumped and
+            # parsed again on every load. The voice can be the read-only view a
+            # skill has of its config, hence from_attributes.
+            provider = getattr(provider, "value", provider)
             if provider == "elevenlabs":
-                return ElevenlabsVoiceConfig.model_validate(voice)
+                return ElevenlabsVoiceConfig.model_validate(voice, from_attributes=True)
             if provider == "xvasynth":
-                return XVASynthVoiceConfig.model_validate(voice)
+                return XVASynthVoiceConfig.model_validate(voice, from_attributes=True)
             if provider == "hume":
-                return HumeVoiceConfig.model_validate(voice)
-            return str(voice)
+                return HumeVoiceConfig.model_validate(voice, from_attributes=True)
+            return str(getattr(voice, "value", voice))
 
         if isinstance(values, list):
             for value in values:

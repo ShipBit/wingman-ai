@@ -8,6 +8,7 @@ Skills that legitimately need to change something use a sanctioned capability
 """
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -216,6 +217,21 @@ def _wrap(value: Any) -> Any:
         return MappingProxyType({k: _wrap(v) for k, v in value.items()})
     # Scalars, enums, tuples, None, callables (e.g. model_dump) pass through as-is.
     return value
+
+
+_AZURE_VOICE_ID = re.compile(r"[a-z]{2,3}-[A-Z][A-Za-z]+-")
+"""How every Azure voice id starts: its locale, as in "de-DE-KatjaNeural".
+Inworld's are names ("Sabine")."""
+
+
+def _voice_fits_subscription(config: Any, voice: Any) -> bool:
+    """False for a voice of the subscription's other voice provider: Azure
+    refuses "Sabine", Inworld "de-DE-KatjaNeural", and the line is not spoken.
+    Told by the id, because not every caller knows where a voice is from."""
+    from api.enums import WingmanProTtsProvider
+
+    is_azure = bool(_AZURE_VOICE_ID.match(str(voice)))
+    return is_azure == (config.wingman_pro.tts_provider == WingmanProTtsProvider.AZURE)
 
 
 def apply_voice_to_current_provider(config: Any, voice: Any) -> tuple[Any, str] | None:
@@ -1048,6 +1064,20 @@ class SkillTts:
         # XVASynth) needs a secret and/or network call we don't make here.
         return []
 
+    def can_speak(self, selection: Any) -> bool:
+        """Whether a voice picked in a skill's settings (``VoiceSelection``)
+        belongs to the provider the wingman speaks with right now. For the
+        subscription that includes whether it is an Azure or an Inworld voice."""
+        from api.enums import TtsProvider
+
+        config = self._wingman.config
+        provider = config.features.tts_provider
+        if selection.provider != provider:
+            return False
+        return provider != TtsProvider.WINGMAN_PRO or _voice_fits_subscription(
+            config, selection.voice
+        )
+
     async def missing_voices(self, voices: list) -> list:
         """The voices in ``voices`` the current provider does not have, e.g. a
         Pocket TTS voice whose file is gone from the custom voices folder.
@@ -1115,9 +1145,19 @@ class SkillTts:
         same type that provider's config field holds). Returns a human-readable
         result string suitable for a ``respond="speak"`` command action.
         """
+        from api.enums import TtsProvider
         from services.provider_factory import ProviderFactory
 
         config = self._wingman.config
+        if (
+            config.features.tts_provider == TtsProvider.WINGMAN_PRO
+            and not _voice_fits_subscription(config, voice)
+        ):
+            return (
+                f"Voice change failed: '{voice}' is not a voice of "
+                f"{config.wingman_pro.tts_provider.value.capitalize()}, which "
+                f"{self._wingman.name} speaks with."
+            )
         # A missing voice would fail on every line the wingman speaks.
         if await self.missing_voices([voice]):
             provider = config.features.tts_provider

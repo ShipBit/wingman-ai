@@ -65,8 +65,9 @@ def test_a_voice_without_audio_is_reported_not_raised(monkeypatch):
         def __init__(self, **kwargs):
             pass
 
-        async def save(self, file_path):
+        async def stream(self):
             raise NoAudioReceived("No audio was received.")
+            yield
 
     toasts = []
     monkeypatch.setattr(edge_module, "Communicate", SilentCommunicate)
@@ -83,3 +84,44 @@ def test_a_voice_without_audio_is_reported_not_raised(monkeypatch):
     )
 
     assert "en-US-EmmaNeural" in toasts[0]
+
+
+def test_lines_that_overlap_each_play_their_own_audio(monkeypatch):
+    """The answer is synthesized while the line before it still arrives. Both
+    used to go into one file: one was cut off or could not be read at all."""
+
+    class SlowCommunicate:
+        def __init__(self, text, voice):
+            self.text = text
+
+        async def stream(self):
+            for letter in self.text:
+                await asyncio.sleep(0)
+                yield {"type": "audio", "data": letter.encode()}
+                yield {"type": "SentenceBoundary", "text": self.text}
+
+    class Player:
+        def __init__(self):
+            self.played = []
+
+        async def play_with_effects(self, input_data, config, wingman_name):
+            self.played.append(input_data)
+
+    monkeypatch.setattr(edge_module, "Communicate", SlowCommunicate)
+    player = Player()
+
+    async def say(text):
+        await Edge().play_audio(
+            text=text,
+            config=EdgeTtsConfig(voice="en-US-EmmaNeural"),
+            sound_config=None,
+            audio_player=player,
+            wingman_name="system",
+        )
+
+    async def both():
+        await asyncio.gather(say("One moment."), say("Shields are up."))
+
+    asyncio.run(both())
+
+    assert sorted(player.played) == [b"One moment.", b"Shields are up."]

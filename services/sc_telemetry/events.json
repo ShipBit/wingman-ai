@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "minimum_core_version": "3.3.0",
-  "revision": 3,
+  "revision": 4,
   "thresholds": {
     "health_low": 0.3,
     "oxygen_low": 0.2,
@@ -202,7 +202,7 @@
     {
       "id": "locked_on",
       "group": "ship",
-      "text": "Something has a lock on the ship.",
+      "text": "Something has the ship targeted.",
       "cooldown_s": 90
     },
     {

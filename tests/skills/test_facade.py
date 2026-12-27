@@ -280,3 +280,63 @@ def test_a_skill_calls_an_mcp_server_in_the_background():
         asyncio.run(tools.call_server("other", "show"))
     with pytest.raises(facade.FacadeError, match="switched it off"):
         asyncio.run(tools.call_server("deck", "delete"))
+
+
+def _picked(voice, provider=TtsProvider.WINGMAN_PRO):
+    return SimpleNamespace(provider=provider, voice=voice)
+
+
+def test_the_subscriptions_two_voice_providers_do_not_share_voices():
+    """Voice Changer and Radio Chatter sent "Sabine" to Azure: the backend
+    refused it and nothing was spoken until the voice changed again."""
+    azure = facade.SkillTts(SimpleNamespace(config=_subscription_config(WingmanProTtsProvider.AZURE)))
+    inworld = facade.SkillTts(SimpleNamespace(config=_subscription_config(WingmanProTtsProvider.INWORLD)))
+
+    for voice in ("de-DE-KatjaNeural", "sr-Latn-RS-NicholasNeural", "zh-CN-shaanxi-XiaoniNeural"):
+        assert azure.can_speak(_picked(voice)) and not inworld.can_speak(_picked(voice))
+    for voice in ("Sabine", "Hélène", "Jean-Pierre", "workspace__my-voice"):
+        assert inworld.can_speak(_picked(voice)) and not azure.can_speak(_picked(voice))
+    assert not azure.can_speak(_picked("de-DE-KatjaNeural", TtsProvider.EDGE_TTS))
+
+
+def test_a_voice_of_the_other_voice_provider_is_not_set():
+    wingman = SimpleNamespace(
+        name="ATC", config=_subscription_config(WingmanProTtsProvider.AZURE)
+    )
+
+    result = _run(facade.SkillTts(wingman).set_voice("Sabine"))
+
+    assert "Sabine" in result and "ATC" in result
+    assert wingman.config.wingman_pro.azure.voice == "en-US-AndrewMultilingualNeural"
+
+
+def test_the_voice_changer_only_picks_voices_the_wingman_can_speak():
+    from skills.voice_changer.main import VoiceChanger
+
+    tts = facade.SkillTts(SimpleNamespace(config=_subscription_config(WingmanProTtsProvider.AZURE)))
+    tts.set_voice = AsyncMock(return_value="ok")
+    skill = object.__new__(VoiceChanger)
+    skill.wingman = SimpleNamespace(name="ATC", tts=tts)
+    skill.voice_current_index = None
+
+    for _ in range(5):
+        _run(skill._switch_voice([_picked("Sabine"), _picked("de-DE-KatjaNeural"), _picked("Josef")]))
+
+    assert {call.args[0] for call in tts.set_voice.await_args_list} == {"de-DE-KatjaNeural"}
+    assert "No configured voice" in _run(skill._switch_voice([_picked("Sabine")]))
+
+
+def test_radio_chatter_keeps_the_wingmans_voice_for_a_voice_it_cannot_speak():
+    from skills.radio_chatter.main import RadioChatter
+
+    config = _subscription_config(WingmanProTtsProvider.AZURE)
+    tts = facade.SkillTts(SimpleNamespace(config=config))
+    tts.set_voice = AsyncMock()
+    skill = object.__new__(RadioChatter)
+    skill.wingman = SimpleNamespace(name="ATC", tts=tts, config=config)
+    skill.settings = SimpleNamespace(debug_mode=False)
+
+    _run(skill._switch_voice(_picked("Sabine")))
+    tts.set_voice.assert_not_awaited()
+    _run(skill._switch_voice(_picked("de-DE-KatjaNeural")))
+    tts.set_voice.assert_awaited_once_with("de-DE-KatjaNeural")
