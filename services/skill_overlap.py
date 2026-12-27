@@ -86,7 +86,8 @@ def reacting_services(manifest, active: set[str]) -> list[SkillRequirement]:
 
 
 def _event_skill(skill_name: str):
-    skill = next((s for s in ModuleManager.read_available_skills() if s.name == skill_name), None)
+    skills = ModuleManager.read_available_skills()
+    skill = next((s for s in skills if s.name == skill_name and not s.duplicate_of), None)
     return skill if skill and skill.config.event_switches else None
 
 

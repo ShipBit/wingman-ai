@@ -29,6 +29,7 @@ def service(monkeypatch, tmp_path):
             lambda: [
                 SimpleNamespace(
                     name=name,
+                    duplicate_of=None,
                     config=SimpleNamespace(
                         display_name=name,
                         platforms=None,

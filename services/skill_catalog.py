@@ -6,7 +6,7 @@ Pure data + dedup; broadcasting is done by WingmanCore.
 """
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Optional
 
@@ -14,6 +14,7 @@ from api.interface import SkillConfig
 from services.module_manager import ModuleManager
 from services.platform_utils import normalize_platform
 from services.printr import Printr
+from services.skill_copies import SkillCopy, find_duplicates
 from api.enums import LogType
 
 SKILL_API_VERSION = 3
@@ -86,6 +87,7 @@ class SkillCatalogEntry:
     verdict: SkillVerdict
     reason: str
     id_hash: str
+    module: Optional[str] = None
 
     @property
     def outcome(self) -> str:
@@ -101,6 +103,7 @@ class SkillCatalog:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._entries = []
+            cls._instance._duplicates = {}  # folder -> folder that runs instead
             cls._instance._runtime_outcomes = {}  # id_hash -> dict (deduped)
         return cls._instance
 
@@ -112,6 +115,7 @@ class SkillCatalog:
         self._runtime_outcomes = {}
         for folder, config_path, is_custom, _is_local in ModuleManager.read_available_skill_configs():
             self._entries.append(self._evaluate(folder, config_path, is_custom))
+        self._update_duplicates()
 
         ok = [e.folder for e in self._entries if e.verdict == SkillVerdict.OK]
         skipped = [(e.folder, e.verdict.value) for e in self._entries if e.verdict != SkillVerdict.OK]
@@ -121,7 +125,41 @@ class SkillCatalog:
         )
         return self._entries
 
+    def rescan_folder(self, folder: str) -> None:
+        """Look at one folder again after it was added, replaced or removed."""
+        self._entries = [e for e in self._entries if e.folder != folder]
+        self._runtime_outcomes.pop(_id_hash(folder), None)
+        for found, config_path, is_custom, _is_local in ModuleManager.read_available_skill_configs():
+            if found == folder:
+                self._entries.append(self._evaluate(folder, config_path, is_custom))
+        self._update_duplicates()
+
+    def _update_duplicates(self) -> None:
+        self._duplicates = find_duplicates(
+            SkillCopy(
+                folder=e.folder,
+                name=e.name,
+                module=e.module,
+                version=e.version,
+                is_custom=e.origin == "custom",
+                can_run=e.verdict == SkillVerdict.OK,
+            )
+            for e in self._entries
+        )
+        for folder, running in self._duplicates.items():
+            entry = self.entry_for_folder(folder)
+            printr.print(
+                f"Skill '{entry.name}' is installed twice: '{running}' runs, "
+                f"'{folder}' does not. One of the two folders can go.",
+                color=LogType.WARNING, server_only=True,
+            )
+
     def _evaluate(self, folder: str, config_path: str, is_custom: bool) -> SkillCatalogEntry:
+        raw = ModuleManager.read_config(config_path)
+        entry = self._judge(folder, raw, is_custom)
+        return replace(entry, module=raw.get("module")) if raw else entry
+
+    def _judge(self, folder: str, raw: Optional[dict], is_custom: bool) -> SkillCatalogEntry:
         origin = "custom" if is_custom else "bundled"
         h = _id_hash(folder)
 
@@ -129,7 +167,6 @@ class SkillCatalog:
             return SkillCatalogEntry(folder, None, None, origin, None,
                                      SkillVerdict.INVALID, REPLACED_BY_CORE[folder], h)
 
-        raw = ModuleManager.read_config(config_path)
         if not raw:
             return SkillCatalogEntry(folder, None, None, origin, None,
                                      SkillVerdict.INVALID, "manifest unreadable", h)
@@ -178,14 +215,22 @@ class SkillCatalog:
 
     def ineligible_skill_names(self) -> set[str]:
         """Skill class names that are NOT eligible (legacy/invalid). Used to auto-disable
-        them from Wingman configs. Excludes entries with no name."""
-        return {e.name for e in self._entries if e.verdict != SkillVerdict.OK and e.name}
+        them from Wingman configs. Excludes entries with no name, and copies that do not
+        run: the name stands for the copy that does."""
+        return {e.name for e in self._running() if e.verdict != SkillVerdict.OK and e.name}
 
     def ineligible_folders(self) -> set[str]:
         """Skill FOLDER names that are NOT eligible. Needed next to
         ineligible_skill_names() because `discoverable_skills` stores skill names
         while a Wingman's `skills` entries are addressed by module/folder."""
         return {e.folder for e in self._entries if e.verdict != SkillVerdict.OK}
+
+    def _running(self) -> list[SkillCatalogEntry]:
+        return [e for e in self._entries if e.folder not in self._duplicates]
+
+    def is_duplicate(self, folder: str) -> bool:
+        """Whether another copy of the skill runs instead of this one."""
+        return folder in self._duplicates
 
     def is_eligible(self, folder: str) -> bool:
         return folder in self.eligible_folders()
@@ -227,7 +272,8 @@ class SkillCatalog:
         return list(by_hash.values())
 
     def telemetry_records(self) -> list[dict]:
-        """Scan verdicts (one per skill) as telemetry records."""
+        """Scan verdicts (one per skill) as telemetry records. The client looks
+        them up by name, so a copy that does not run has none."""
         return [
             {
                 "skill": e.name or e.folder,
@@ -237,7 +283,7 @@ class SkillCatalog:
                 "api_version": e.api_version,
                 "id_hash": e.id_hash,
             }
-            for e in self._entries
+            for e in self._running()
         ]
 
     def drain_runtime_records(self) -> list[dict]:

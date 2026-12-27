@@ -17,6 +17,7 @@ from services.file import get_custom_skills_dir
 from services.features import drop_unreleased_features, released
 from services.platform_utils import drop_other_platform_properties
 from services.printr import Printr
+from services.skill_copies import SkillCopy, find_duplicates
 from skills.skill_base import Skill
 
 if TYPE_CHECKING:
@@ -347,6 +348,29 @@ class ModuleManager:
                 printr.toast_error(
                     f"Could not load skill from '{skill_config_path}': {str(e)}"
                 )
+        return ModuleManager._mark_duplicates(skills)
+
+    @staticmethod
+    def _mark_duplicates(skills: list[SkillBase]) -> list[SkillBase]:
+        """Tell the copies of a skill that do not run from the one that does."""
+        from services.skill_catalog import SkillCatalog
+
+        catalog = SkillCatalog()
+        # Nothing is known before the first scan.
+        scanned = bool(catalog.entries())
+        duplicates = find_duplicates(
+            SkillCopy(
+                folder=skill.folder_name,
+                name=skill.name,
+                module=skill.config.module,
+                version=skill.config.version,
+                is_custom=skill.is_custom,
+                can_run=not scanned or catalog.is_eligible(skill.folder_name),
+            )
+            for skill in skills
+        )
+        for skill in skills:
+            skill.duplicate_of = duplicates.get(skill.folder_name)
         return skills
 
     @staticmethod

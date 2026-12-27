@@ -345,7 +345,9 @@ class StarCitizenSetupService:
         available: dict[tuple[StarCitizenFeatureKind, str], tuple[str, list]] = {}
         platform = normalize_platform()
         skills: dict[str, SkillBase] = {
-            skill.name: skill for skill in ModuleManager.read_available_skills()
+            skill.name: skill
+            for skill in ModuleManager.read_available_skills()
+            if not skill.duplicate_of
         }
         mcp_config = self.config_manager.mcp_config
         servers = {server.name: server for server in (mcp_config.servers if mcp_config else [])}
