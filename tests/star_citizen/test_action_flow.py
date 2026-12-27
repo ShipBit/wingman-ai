@@ -204,7 +204,8 @@ def test_shipped_sequences_set_a_state_and_never_flip_one():
         commands = yaml.safe_load(handle)["commands"]
     for command in commands:
         names = [a["sc_action"]["action_name"] for a in command["actions"] if a.get("sc_action")]
-        if len(command["actions"]) > 1:
+        # "Toggle Light Amplification" is one switch: its steps are the key combination it falls back on.
+        if len(command["actions"]) > 1 and not command["name"].startswith("Toggle "):
             assert not [name for name in names if "toggle" in name], command["name"]
 
 

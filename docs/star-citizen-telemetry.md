@@ -117,12 +117,36 @@ Computer's launch and landing sequences:
         hotkey: l
 ```
 
+A fallback of several steps, like Alt Gr + R, starts with the key that is held down. Everything up to the step that
+releases that key again belongs to it and is skipped when the game did the action:
+
+```yaml
+- name: Flight Ready
+  actions:
+    - sc_action:
+        action_name: v_flightready
+      keyboard:
+        hotkey: alt gr
+        press: true
+    - wait: 0.55
+    - keyboard:
+        hotkey: r
+        hold: 0.1
+    - keyboard:
+        hotkey: alt gr
+        release: true
+```
+
+The game answers OK when it accepted an action, not when it did it: a few it accepts and ignores. No key follows then.
+Try an action in the game before you put it in front of a key that works.
+
 Main power and thrusters are not switched off through the game while the ship is above a planet and not landed: it would
 fall. In a command with several steps they are not switched off anywhere in flight. In space, a command of its own
 may do it. The key is not pressed either.
 
 The shipped Computer's power, gear, VTOL, decoupled and light switches have
-both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set.
+both; the 3.3.0 migration adds the actions to existing configs and keeps every key the user set. Flight Ready,
+Toggle Light Amplification and Toggle Hardpoint Lock followed with 3.3.5.
 
 The three that cannot be undone (`v_eject`, `v_emergency_exit`, `v_self_destruct`) always need a yes to a question, also
 when the player asked for them. Any other command does the same with `confirm: true` ("Ask first" in the client). The shipped Computer has it on for Jettison Cargo, where the player can switch it off.

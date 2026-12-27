@@ -134,7 +134,9 @@ commands:
       - Flight Ready
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_flightready
+        keyboard:
           hotkey: alt gr
           press: true
       - wait: 0.55
@@ -159,7 +161,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_light_amplification_toggle
+        keyboard:
           hotkey: alt gr
           press: true
       - wait: 0.25
@@ -176,7 +180,9 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - keyboard:
+      - sc_action:
+          action_name: v_toggle_all_portlocks
+        keyboard:
           hotkey: alt gr
           press: true
       - wait: 0.35
