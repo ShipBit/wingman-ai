@@ -16,6 +16,16 @@ from tests.support import REPO_ROOT, VERSION_DIR, migration_modules
 set_bundled_skills_dir(path.join(REPO_ROOT, "skills"))
 
 
+@pytest.fixture(autouse=True)
+def _audio_devices_stay_as_they_are(monkeypatch):
+    """No test looks at the machine's own audio devices or restarts its
+    PortAudio. tests/audio/test_audio_devices_changed.py brings its own."""
+    from services.audio import devices
+
+    monkeypatch.setattr(devices.AudioDevices, "outdated", False)
+    monkeypatch.setattr(devices.AudioDevices, "refresh", lambda self: False)
+
+
 @pytest.fixture
 def users_dir(tmp_path, monkeypatch):
     """A fake APPDATA/WingmanAI folder. All path helpers point into it."""

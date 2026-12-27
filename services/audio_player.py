@@ -13,6 +13,7 @@ import sounddevice as sd
 from scipy.signal import resample
 from api.enums import LogType, SoundEffect
 from api.interface import SoundConfig
+from services.audio.devices import OPEN_ERRORS, STOPPED_STREAM_CLOSES_IN, audio_devices
 from services.audio.input import device_blocksize
 from services.audio.resample import RateConverter
 from services.file import get_writable_dir
@@ -75,7 +76,8 @@ class AudioPlayer:
         headset) that cuts the microphone off the moment a wingman starts to
         speak. The audio is converted instead."""
         try:
-            info = sd.query_devices(sd.default.device[1], kind="output")
+            with audio_devices.lock:
+                info = sd.query_devices(sd.default.device[1], kind="output")
             return int(round(float(info["default_samplerate"]))) or int(sample_rate)
         except Exception:
             return int(sample_rate)
@@ -88,10 +90,7 @@ class AudioPlayer:
         finished_callback,
         volume: list[float] | float,
     ):
-        device_rate = self.output_rate(sample_rate)
-        if device_rate != sample_rate:
-            audio = self._resample_audio(audio, sample_rate, device_rate)
-            sample_rate = device_rate
+        source, source_rate = audio, sample_rate
 
         def callback(outdata, frames, time, status):
             # this is a super hacky way to update volume while the playback is running
@@ -161,15 +160,39 @@ class AudioPlayer:
 
         # Create and start the audio stream
         done = Event()
-        stream = sd.OutputStream(
-            samplerate=sample_rate,
-            channels=channels,
-            blocksize=device_blocksize(sample_rate),
-            callback=callback,
-            finished_callback=done.set,
-        )
-        self.stream = stream
-        stream.start()
+
+        def open_stream():
+            nonlocal audio
+            device_rate = self.output_rate(source_rate)
+            audio = source
+            if device_rate != source_rate:
+                audio = self._resample_audio(source, source_rate, device_rate)
+            return sd.OutputStream(
+                samplerate=device_rate,
+                channels=channels,
+                blocksize=device_blocksize(device_rate),
+                callback=callback,
+                finished_callback=done.set,
+            )
+
+        stream = None
+        try:
+            # Without a callback this is a beep inside another playback, whose
+            # stream stays open: nothing to wait for.
+            wait = STOPPED_STREAM_CLOSES_IN if finished_callback else 0
+            stream = self.stream = audio_devices.open_output(open_stream, wait)
+            stream.start()
+        except Exception:
+            if stream is not None:
+                stream.close()
+            # Nothing will play, so nothing else ends this playback: Core
+            # would wait for it and not listen. Unless a newer one took over.
+            if self.stream is stream and self.raw_stream is None:
+                self.stream = None
+                self.is_playing = False
+                if finished_callback:
+                    finished_callback()
+            raise
         # PortAudio reports the end on its audio thread, where closing the
         # stream fails on macOS ("cannot do in current context"). So close it
         # here, once it ran out or was stopped.
@@ -300,11 +323,10 @@ class AudioPlayer:
             target=self.start_playback,
             args=(audio, sample_rate, channels, finished_callback, config.volume),
         )
-        playback_thread.start()
-
         self.is_playing = True
         self.playback_count += 1
         self.wingman_name = wingman_name
+        playback_thread.start()
 
         await self.notify_playback_started(wingman_name)
 
@@ -525,6 +547,8 @@ class AudioPlayer:
         # assignment was lost: measured 2026-09-23, 43-171 ms missing in 5 of
         # 6 Pocket TTS previews - the short break mid-sentence.
         buffer_lock = Lock()
+        # Set when the stream is opened: they depend on the device.
+        device_rate, converters, prebuffer_bytes = sample_rate, [], 0
         stream_finished = False
         data_received = False
         playing = prebuffer_ms <= 0
@@ -621,12 +645,21 @@ class AudioPlayer:
             if debug and playing:
                 debug_out.append(bytes(outdata))
 
-        device_rate = self.output_rate(sample_rate)
-        converters = [RateConverter(sample_rate, device_rate) for _ in range(channels)]
-        # ``buffer`` holds audio at the device rate.
-        prebuffer_bytes = (
-            device_rate * channels * np.dtype(dtype).itemsize * prebuffer_ms // 1000
-        )
+        def open_stream():
+            nonlocal device_rate, converters, prebuffer_bytes
+            device_rate = self.output_rate(sample_rate)
+            converters = [RateConverter(sample_rate, device_rate) for _ in range(channels)]
+            # ``buffer`` holds audio at the device rate.
+            prebuffer_bytes = (
+                device_rate * channels * np.dtype(dtype).itemsize * prebuffer_ms // 1000
+            )
+            return sd.RawOutputStream(
+                samplerate=device_rate,
+                channels=channels,
+                dtype=dtype,
+                blocksize=device_blocksize(device_rate),
+                callback=callback,
+            )
 
         async def fill(target: bytearray) -> int:
             filled = buffer_callback(target)
@@ -643,13 +676,23 @@ class AudioPlayer:
             converted = [converters[c].convert(planes[:, c]) for c in range(channels)]
             return np.stack(converted, axis=1).reshape(-1)
 
-        with sd.RawOutputStream(
-            samplerate=device_rate,
-            channels=channels,
-            dtype=dtype,
-            blocksize=device_blocksize(device_rate),
-            callback=callback,
-        ) as stream:
+        # The devices are only read again when nothing plays, and the one the
+        # current playback runs on may be the one that is gone.
+        async def end_current_playback():
+            await self.stop_playback()
+            await audio_devices.others_closed()
+
+        if self.is_playing and audio_devices.outdated:
+            await end_current_playback()
+        try:
+            opened = audio_devices.open_output(open_stream, wait=0)
+        except OPEN_ERRORS:
+            if not self.is_playing:
+                raise
+            await end_current_playback()
+            opened = audio_devices.open_output(open_stream, wait=0)
+
+        with opened as stream:
             if self.is_playing:
                 await self.stop_playback()
 

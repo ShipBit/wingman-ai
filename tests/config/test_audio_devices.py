@@ -9,7 +9,6 @@ import pytest
 import sounddevice as sd
 
 from api.interface import AudioDeviceSettings, AudioSettings
-from services import settings_service
 from services.settings_service import SettingsService, device_index
 
 DEVICES = [
@@ -24,7 +23,9 @@ def _devices(monkeypatch):
         return DEVICES if device is None else DEVICES[device]
 
     monkeypatch.setattr(sd, "query_devices", query_devices)
-    monkeypatch.setattr(settings_service.sd, "query_devices", query_devices)
+    before = tuple(sd.default.device._pair)
+    yield
+    sd.default.device = before
 
 
 def test_a_stored_device_resolves_to_its_index():

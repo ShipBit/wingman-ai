@@ -2,7 +2,6 @@ from copy import deepcopy
 from os import path
 from typing import Awaitable, Callable, Optional
 from fastapi import APIRouter
-import sounddevice as sd
 from api.enums import LogType, SpokenLanguage, SttProvider, ToastType
 from api.interface import (
     AudioSettings,
@@ -22,6 +21,7 @@ from services.binding_owners import (
 from services.input_bindings import added_bindings
 from services.config_manager import ConfigManager
 from services.local_ai_service import LocalAiService
+from services.audio.devices import audio_devices
 from services import other_language
 from services import elevated_input
 from services.config_service import ConfigService
@@ -38,18 +38,7 @@ def device_index(device, kind: str) -> int | None:
     """A sounddevice index for `device`: an index, None (system default) or the
     AudioDeviceSettings (name + host API) the settings store. A device that is
     gone resolves to None."""
-    if device is None or isinstance(device, int):
-        return device
-
-    channels = "max_input_channels" if kind == "input" else "max_output_channels"
-    for candidate in sd.query_devices():
-        if (
-            candidate[channels] > 0
-            and candidate["name"] == getattr(device, "name", None)
-            and candidate["hostapi"] == getattr(device, "hostapi", None)
-        ):
-            return candidate["index"]
-    return None
+    return audio_devices.index_of(device, kind)
 
 
 class SettingsService:
@@ -58,6 +47,8 @@ class SettingsService:
         self.config_manager = config_manager
         self.config_service = config_service
         self.converted_audio_settings = False
+        # The device numbers the client was given with the settings.
+        self._audio_for_client = AudioSettings()
         self.get_settings()
         self.settings_events = PubSub()
         self.parakeet: Parakeet = None
@@ -198,12 +189,16 @@ class SettingsService:
 
     # GET /settings
     def get_settings(self):
-        config = self.config_manager.settings_config
-        config.audio = self._get_audio_settings_indexed(
+        """The client works with device numbers. The settings themselves keep
+        the names: a number is another device after the next change, and a
+        device that is not connected has none."""
+        self._audio_for_client = self._get_audio_settings_indexed(
             not self.converted_audio_settings
         )
         self.converted_audio_settings = True
-        return config
+        return self.config_manager.settings_config.model_copy(
+            update={"audio": self._audio_for_client}
+        )
 
     # POST /settings
     async def save_settings(self, settings: SettingsConfig):
@@ -244,19 +239,7 @@ class SettingsService:
             )
 
         # audio devices
-        if (
-            (settings.audio is not None and old.audio is None)
-            or (settings.audio is None and old.audio is not None)
-            or (
-                settings.audio is not None
-                and old.audio is not None
-                and (
-                    settings.audio.input != old.audio.input
-                    or settings.audio.output != old.audio.output
-                )
-            )
-        ):
-            await self.set_audio_devices(settings.audio.input, settings.audio.output)
+        await self._save_audio_devices(settings.audio or AudioSettings())
 
         # XVASynth
         if not self.xvasynth:
@@ -446,212 +429,117 @@ class SettingsService:
         """Persist current settings to disk without triggering provider updates."""
         self.config_manager.save_settings_config()
 
+    def apply_audio_devices(self):
+        """Use the stored devices."""
+        stored = self.config_manager.settings_config.audio
+        if stored is not None:
+            named = self._named(stored)
+            self.config_manager.settings_config.audio = named
+            audio_devices.choose(named.input, named.output)
+
+    async def _save_audio_devices(self, posted: AudioSettings):
+        """The client sends all settings with every change, the device numbers
+        as it got them. Only a side the user changed is taken over: the other
+        one may be a device that is not connected, which the client shows as
+        the system default."""
+        given = self._audio_for_client
+        if posted == given:
+            return
+        stored = self.config_manager.settings_config.audio or AudioSettings()
+        devices = {}
+        for kind in ("input", "output"):
+            device = getattr(posted, kind)
+            if device == getattr(given, kind):
+                device = getattr(stored, kind)
+            elif isinstance(device, int):
+                device = audio_devices.choice_of_client(device, kind)
+            devices[kind] = device
+        await self.set_audio_devices(devices["input"], devices["output"])
+        self._audio_for_client = posted
+
     async def set_audio_devices(
         self,
         input_device: Optional[int | AudioDeviceSettings] = None,
         output_device: Optional[int | AudioDeviceSettings] = None,
     ):
-        # The settings form sends back what it read, so a side that was not
-        # touched arrives as the stored name + host API rather than an index.
-        input_device = device_index(input_device, "input")
-        output_device = device_index(output_device, "output")
-        input_settings = None
-        output_settings = None
-
-        if input_device is not None:
-            # get name and hostapi with id
-            device = sd.query_devices(input_device)
-            input_settings = AudioDeviceSettings(
-                name=device["name"],
-                hostapi=device["hostapi"],
-            )
-
-        if output_device is not None:
-            # get name and hostapi with id
-            device = sd.query_devices(output_device)
-            output_settings = AudioDeviceSettings(
-                name=device["name"],
-                hostapi=device["hostapi"],
-            )
-
+        """Each side is a number, the stored name + host API, or None for the
+        system default. A stored device that is not connected stays chosen; the
+        system default stands in for it."""
+        input_settings, output_settings = audio_devices.choose(
+            input_device, output_device
+        )
         self.config_manager.settings_config.audio = AudioSettings(
             input=input_settings,
             output=output_settings,
         )
 
         await self.settings_events.publish(
-            "audio_devices_changed", (input_device, output_device)
+            "audio_devices_changed",
+            (
+                audio_devices.index_of(input_settings, "input"),
+                audio_devices.index_of(output_settings, "output"),
+            ),
         )
         self.printr.print("Audio devices changed.", server_only=True)
 
     def _get_audio_settings_indexed(self, write: bool = True) -> AudioSettings:
-        input_device = None
-        output_device = None
-        if self.config_manager.settings_config.audio:
-            input_settings_orig = input_settings = (
-                self.config_manager.settings_config.audio.input
-            )
-            output_settings_orig = output_settings = (
-                self.config_manager.settings_config.audio.output
-            )
+        """The stored devices as numbers, None where the system default is
+        used. ``write``: say in the log which ones, and store a number left by
+        an older version as the name it stands for."""
+        stored = self.config_manager.settings_config.audio
+        if stored is None:
+            return AudioSettings()
 
-            # check input
-            if input_settings is not None:
-                input_name = None
-                input_hostapi = None
-
-                if isinstance(input_settings, int):
-                    # if integer - check if audio device exists
-                    if input_settings < len(sd.query_devices()):
-                        input_device = input_settings
-                        device = sd.query_devices(input_settings)
-                        if not device["max_input_channels"]:
-                            if write:
-                                self.printr.print(
-                                    "Configured input device is not an input device. Using default.",
-                                    toast=ToastType.NORMAL,
-                                    color=LogType.WARNING,
-                                    server_only=True,
-                                )
-                            input_device = None
-                        else:
-                            input_name = sd.query_devices()[input_settings]["name"]
-                            input_hostapi = sd.query_devices()[input_settings][
-                                "hostapi"
-                            ]
-                            input_settings = AudioDeviceSettings(
-                                name=input_name, hostapi=input_hostapi
-                            )
-                            if write:
-                                self.printr.print(
-                                    f"Using input device '{input_name}'.",
-                                    color=LogType.INFO,
-                                    server_only=True,
-                                )
-                    else:
-                        if write:
-                            self.printr.print(
-                                "Configured input device not found. Using default.",
-                                toast=ToastType.NORMAL,
-                                color=LogType.WARNING,
-                                server_only=True,
-                            )
-                        input_device = None
-                elif isinstance(input_settings, AudioDeviceSettings):
-                    # get id with name and hostapi
-                    for device in sd.query_devices():
-                        if (
-                            device["max_input_channels"] > 0
-                            and device["name"] == input_settings.name
-                            and device["hostapi"] == input_settings.hostapi
-                        ):
-                            if write:
-                                device_name = device["name"]
-                                self.printr.print(
-                                    f"Using input device '{device_name}'.",
-                                    color=LogType.INFO,
-                                    server_only=True,
-                                )
-                            input_device = device["index"]
-                            break
-                    if input_device is None:
-                        if write:
-                            self.printr.print(
-                                f"Configured input device '{input_settings.name}' not found. Using default.",
-                                toast=ToastType.NORMAL,
-                                color=LogType.WARNING,
-                                server_only=True,
-                            )
-            elif write:
-                self.printr.print(
-                    "No input device set. Using default.",
-                    color=LogType.INFO,
-                    server_only=True,
+        named = self._named(stored)
+        indexed = AudioSettings(
+            input=device_index(named.input, "input"),
+            output=device_index(named.output, "output"),
+        )
+        if write:
+            for kind in ("input", "output"):
+                self._log_audio_device(
+                    kind,
+                    getattr(stored, kind),
+                    getattr(named, kind),
+                    getattr(indexed, kind),
                 )
-
-            # check output
-            if output_settings is not None:
-                output_name = None
-                output_hostapi = None
-
-                if isinstance(output_settings, int):
-                    # if integer - check if audio device exists
-                    if output_settings < len(sd.query_devices()):
-                        output_device = output_settings
-                        device = sd.query_devices(output_settings)
-                        if not device["max_output_channels"]:
-                            if write:
-                                self.printr.print(
-                                    "Configured output device is not an output device. Using default.",
-                                    toast=ToastType.NORMAL,
-                                    color=LogType.WARNING,
-                                    server_only=True,
-                                )
-                            output_device = None
-                        else:
-                            output_name = sd.query_devices()[output_settings]["name"]
-                            output_hostapi = sd.query_devices()[output_settings][
-                                "hostapi"
-                            ]
-                            output_settings = AudioDeviceSettings(
-                                name=output_name, hostapi=output_hostapi
-                            )
-                            if write:
-                                self.printr.print(
-                                    f"Using output device '{output_name}'.",
-                                    color=LogType.INFO,
-                                    server_only=True,
-                                )
-                    else:
-                        if write:
-                            self.printr.print(
-                                "Configured output device not found. Using default.",
-                                toast=ToastType.NORMAL,
-                                color=LogType.WARNING,
-                                server_only=True,
-                            )
-                        output_device = None
-                # check if instance of AudioDeviceSettings
-                elif isinstance(output_settings, AudioDeviceSettings):
-                    # get id with name and hostapi
-                    for device in sd.query_devices():
-                        if (
-                            device["max_output_channels"] > 0
-                            and device["name"] == output_settings.name
-                            and device["hostapi"] == output_settings.hostapi
-                        ):
-                            if write:
-                                device_name = device["name"]
-                                self.printr.print(
-                                    f"Using output device '{device_name}'.",
-                                    color=LogType.INFO,
-                                    server_only=True,
-                                )
-                            output_device = device["index"]
-                            break
-                    if output_device is None:
-                        if write:
-                            self.printr.print(
-                                f"Configured audio output device '{output_settings.name}' not found. Using default.",
-                                toast=ToastType.NORMAL,
-                                color=LogType.WARNING,
-                                server_only=True,
-                            )
-            elif write:
-                self.printr.print(
-                    "No output device set. Using default.",
-                    color=LogType.INFO,
-                    server_only=True,
-                )
-
-            # overwrite settings with new structure, if needed
-            if write and (
-                input_settings_orig != input_settings
-                or output_settings_orig != output_settings
-            ):
-                self.config_manager.settings_config.audio = AudioSettings(
-                    input=input_settings, output=output_settings
-                )
+            if named != stored:
+                self.config_manager.settings_config.audio = named
                 self.config_manager.save_settings_config()
                 self.printr.print("Audio settings updated.", server_only=True)
-        return AudioSettings(input=input_device, output=output_device)
+        return indexed
+
+    @staticmethod
+    def _named(audio: AudioSettings) -> AudioSettings:
+        """Numbers replaced by names. A number that is no such device (any
+        more) becomes the system default."""
+
+        def named(device, kind):
+            if not isinstance(device, int):
+                return device
+            try:
+                choice = audio_devices.choice_at(device, kind)
+            except ValueError:
+                return None
+            settings = AudioDeviceSettings(name=choice.name, hostapi=choice.hostapi)
+            return settings if device_index(settings, kind) is not None else None
+
+        return AudioSettings(
+            input=named(audio.input, "input"), output=named(audio.output, "output")
+        )
+
+    def _log_audio_device(self, kind: str, stored, named, index) -> None:
+        if stored is None:
+            text = f"No {kind} device set. Using default."
+        elif index is None:
+            name = f" '{named.name}'" if named else ""
+            self.printr.print(
+                f"Configured {kind} device{name} not found. Using default.",
+                toast=ToastType.NORMAL,
+                color=LogType.WARNING,
+                server_only=True,
+            )
+            return
+        else:
+            text = f"Using {kind} device '{named.name}'."
+        self.printr.print(text, color=LogType.INFO, server_only=True)

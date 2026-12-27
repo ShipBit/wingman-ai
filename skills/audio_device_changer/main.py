@@ -26,6 +26,9 @@ class AudioDeviceChanger(Skill):
         # switch so a change in the settings meanwhile is respected.
         self.original_audio_device = None
         self.switched = False
+        # The setting holds a device number. What it stood for when it was read
+        # first, since plugging in a headset gives the numbers to other devices.
+        self._devices: dict[int, object] = {}
         self._sub_finished = None
 
     async def validate(self) -> list[WingmanInitializationError]:
@@ -34,6 +37,20 @@ class AudioDeviceChanger(Skill):
     async def prepare(self) -> None:
         await super().prepare()
         self._sub_finished = self.wingman.audio.on_playback_finished(self.playback_finished)
+        self._device(self.retrieve_custom_property_value("audio_changer_device", []))
+
+    def _device(self, setting):
+        if not isinstance(setting, int):
+            return setting
+        if setting not in self._devices:
+            device = self.wingman.audio.keep_output_device(setting)
+            if device is None:
+                self.log.warning(
+                    f"Audio Device Changer: there is no audio device {setting}. "
+                    "Select the device again in the skill's settings.",
+                )
+            self._devices[setting] = device
+        return self._devices[setting]
 
     async def _change_audio_device(self, device_id) -> bool:
         """Change the audio output device in-process via the facade. Pass None to reset to
@@ -42,7 +59,7 @@ class AudioDeviceChanger(Skill):
             ok = await self.wingman.audio.set_output_device(device_id)
             if ok:
                 self.log.info(
-                    f"Audio Device Changer: changed audio device to {device_id}",
+                    f"Audio Device Changer: changed audio device to {getattr(device_id, 'name', device_id)}",
                     server_only=True,
                 )
             else:
@@ -65,10 +82,11 @@ class AudioDeviceChanger(Skill):
             self.log.error(
                 f"Audio Device Changer: Error retrieving audio device settings: {errors[0].message}"
             )
-        elif audio_device is not None:
+        device = self._device(audio_device)
+        if device is not None:
             if not self.switched:
                 self.original_audio_device = self.wingman.audio.output_device
-            if await self._change_audio_device(audio_device):
+            if await self._change_audio_device(device):
                 self.switched = True
         return text
 

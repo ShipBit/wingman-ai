@@ -917,6 +917,17 @@ class SkillAudio:
         audio = self._wingman.settings.audio
         return audio.input if audio else None
 
+    def keep_output_device(self, index: int):
+        """The output device with that number, in a form that stays right when
+        devices are plugged in or out and the numbers move. Pass it to
+        set_output_device. None if there is no such device."""
+        from services.audio.devices import audio_devices
+
+        try:
+            return audio_devices.choice_of_client(index, "output")
+        except ValueError:
+            return None
+
     async def set_output_device(self, device) -> bool:
         """Switch the audio OUTPUT device and re-route playback. The input device
         stays as it is. `device` is a sounddevice index, the value `output_device`
@@ -930,15 +941,16 @@ class SkillAudio:
         return await self._set_device("input", device)
 
     async def _set_device(self, kind: str, device) -> bool:
-        from services.settings_service import device_index
-
         settings_service = getattr(self._wingman, "settings_service", None)
         if settings_service is None:
             return False
         # set_audio_devices replaces both sides, so pass the other one on as it is.
-        current = settings_service._get_audio_settings_indexed(write=False)
-        devices = {"input": current.input, "output": current.output}
-        devices[kind] = device_index(device, kind)
+        audio = settings_service.settings.audio
+        devices = {
+            "input": audio.input if audio else None,
+            "output": audio.output if audio else None,
+        }
+        devices[kind] = device
         # Publishes 'audio_devices_changed', which re-routes playback — the same
         # path as the HTTP API.
         await settings_service.set_audio_devices(

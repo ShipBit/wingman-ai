@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from api.enums import TtsProvider, WingmanProTtsProvider
-from api.interface import AudioSettings, CommandCategoryConfig
+from api.interface import AudioDeviceSettings, AudioSettings, CommandCategoryConfig
 from wingmen import facade
 
 
@@ -19,12 +19,13 @@ def _run(coro):
 
 def test_switching_the_output_keeps_the_input():
     service = MagicMock()
-    service._get_audio_settings_indexed.return_value = AudioSettings(input=3, output=5)
+    microphone = AudioDeviceSettings(name="Not connected right now", hostapi=0)
+    service.settings.audio = AudioSettings(input=microphone, output=None)
     service.set_audio_devices = AsyncMock()
     audio = facade.SkillAudio(SimpleNamespace(settings_service=service))
 
     assert _run(audio.set_output_device(7))
-    service.set_audio_devices.assert_awaited_once_with(input_device=3, output_device=7)
+    service.set_audio_devices.assert_awaited_once_with(input_device=microphone, output_device=7)
 
 
 def _subscription_config(subprovider):

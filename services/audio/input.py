@@ -25,8 +25,10 @@ import numpy as np
 import sounddevice
 
 from api.enums import LogType
+from services.audio.devices import audio_devices
 from services.audio.resample import Resampler
 from services.printr import Printr
+from services.user_activity import user_activity
 
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 512  # 32 ms, the Silero VAD frame
@@ -69,6 +71,10 @@ REOPEN_AFTER_PLAYBACK_SECONDS = 0.5
 """No block for this long when a playback ends: the microphone stopped while
 the speakers played and is opened again right away."""
 
+DEVICE_CHECK_SECONDS = 30.0
+"""How often to look whether a device the user chose is back, while the system
+default stands in for it."""
+
 
 class AudioInput:
     def __init__(self, on_frame: Callable[[np.ndarray], None]):
@@ -82,6 +88,7 @@ class AudioInput:
         # shown once per failure, not once per retry.
         self.available = False
         self._reported = False
+        self._error = ""
         self._resampler: Optional[Resampler] = None
         self.device_rate = SAMPLE_RATE
         # Set by stop(): the watchdog then stops retrying.
@@ -100,11 +107,16 @@ class AudioInput:
         # stops while the speakers play delivered nothing, not silence.
         self._zeros_s = 0.0
         self._silence_seconds = SILENCE_SECONDS
+        # The device number the stream was opened on.
+        self.device: Optional[int] = None
+        self._next_device_check = 0.0
+        audio_devices.use_microphone(self)
 
     # --- lifecycle ---
 
-    def start(self) -> bool:
-        with self._lock:
+    def start(self, report: bool = True) -> bool:
+        """``report``: tell the user when it fails."""
+        with audio_devices.lock, self._lock:
             self._close_stream()
             self._stopped = False
             # Before the attempt, not after: a failed start must leave the
@@ -113,7 +125,7 @@ class AudioInput:
             self._ensure_consumer()
             error = None
             try:
-                device = sounddevice.default.device[0]
+                device = self.device = sounddevice.default.device[0]
                 info = sounddevice.query_devices(device, kind="input")
                 self.device_rate = int(round(float(info["default_samplerate"]))) or SAMPLE_RATE
                 self._resampler = Resampler(self.device_rate)
@@ -131,15 +143,11 @@ class AudioInput:
             if error:
                 # No device, or the system refused it: a setup problem. Told
                 # outside the except, so it is not reported as a bug.
-                self._stream = None
-                if not self._reported:
-                    self._reported = True
-                    self.printr.toast_error(
-                        "Unable to open the microphone. Please check your microphone, "
-                        "anti-virus and privacy settings. Audio input will be disabled."
-                    )
-                    self.printr.print(f"Microphone: {error}", color=LogType.WARNING, server_only=True)
+                self._close_stream()
                 self.available = False
+                self._error = str(error)
+                if report:
+                    self._report_failure()
                 return False
             self.available = True
             self._reported = False
@@ -150,9 +158,47 @@ class AudioInput:
             )
             return True
 
+    def _report_failure(self) -> None:
+        if self._reported:
+            return
+        self._reported = True
+        self.printr.toast_error(
+            "Unable to open the microphone. Please check your microphone, "
+            "anti-virus and privacy settings. Audio input will be disabled."
+        )
+        self.printr.print(f"Microphone: {self._error}", color=LogType.WARNING, server_only=True)
+
     def restart(self) -> bool:
-        """After a device change: the stream is bound to the device it was opened on."""
-        return self.start()
+        """After a device change: the stream is bound to the device it was
+        opened on. Opened on the devices there are now, so an unplugged
+        microphone is replaced instead of asked for again."""
+        if audio_devices.ensure_current():
+            return self.available
+        if self.start(report=False):
+            return True
+        if audio_devices.refresh():
+            return self.available
+        self._report_failure()
+        return False
+
+    # What AudioDevices needs to read the device list again.
+
+    def owns(self, stream) -> bool:
+        return stream is self._stream
+
+    @property
+    def in_use(self) -> bool:
+        """The user is talking into it. One that delivers nothing is not
+        being interrupted, whatever key is down."""
+        return user_activity.talking and self.available and not self._stalled(1.0)
+
+    def suspend(self) -> None:
+        with self._lock:
+            self._close_stream()
+
+    def resume(self) -> None:
+        if not self._stopped:
+            self.start()
 
     def set_output_busy(self, busy: bool) -> None:
         """A playback started or ended (see _output_busy)."""
@@ -190,7 +236,7 @@ class AudioInput:
             self._consumer.start()
 
     def stop(self) -> None:
-        with self._lock:
+        with audio_devices.lock, self._lock:
             self._close_stream()
             self.available = False
             self._stopped = True
@@ -260,6 +306,10 @@ class AudioInput:
     def _on_block(self, block: np.ndarray) -> None:
         self._last_block = time.monotonic()
         self._stall_seconds = STALL_SECONDS
+        if self._last_block >= self._next_device_check:
+            self._next_device_check = self._last_block + DEVICE_CHECK_SECONDS
+            if audio_devices.replaced and not self._output_busy:
+                audio_devices.ensure_current()
         if np.any(block):
             self._zeros_s = 0.0
             self._silence_seconds = SILENCE_SECONDS
