@@ -138,9 +138,22 @@ class WingmanSubscription:
         self.printr.print(text=message, color=LogType.ERROR)
 
     def send_server_error(self, response: requests.Response):
+        """The backend or the model behind it failed (502, 503). The Wingman
+        has nothing to say then, so a toast tells the user why. The backend's
+        own sentence is preferred, as in ``send_quota_error``; a gateway in
+        between answers with a page instead, and that is only for the log."""
         self.printr.print(
-            text=f"Server Error: {response.text}",
+            text=f"Server Error {response.status_code}: {response.text}",
             color=LogType.ERROR,
+            server_only=True,
+        )
+        message = ""
+        try:
+            message = (response.json().get("message") or "").strip()
+        except Exception:
+            pass
+        self.printr.toast_warning(
+            message or "The Wingman server cannot answer right now. Please try again in a moment."
         )
 
     def transcribe(self, filename: str, languages: Optional[list[str]] = None):
