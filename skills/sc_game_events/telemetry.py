@@ -107,7 +107,7 @@ REPORTS: dict[str, str] = {
     "proximity_warning": "Collision warning: the user's ship is very close to something. A warning only, no hit.",
     "vehicle_changed": "The user is now in {vehicle}.",
     "under_fire": "The user's ship is taking hits.",
-    "locked_on": "Something has a weapons lock on the user's ship.",
+    "locked_on": "Something has the user's ship targeted. This is no missile warning.",
     "countermeasures_low": "The user's ship: {kind} countermeasures are running low, {count} left.",
     "countermeasures_empty": "The user's ship: {kind} countermeasures are used up.",
     "ground_vehicle_entered": "The user is now in {vehicle}.",
@@ -155,6 +155,8 @@ def ship_name(vehicle: dict) -> str:
 
 MODE_WORDS = {"on_foot": "on foot", "ship": "in a ship's pilot seat", "turret": "in a turret",
               "ground_vehicle": "on a ground vehicle"}
+# The radar light: something has the ship targeted, which is no missile warning. The id stays for cockpits and skills.
+ACTIVITY_WORDS = {"weapons_lock": "targeted by something"}
 SITUATION_WORDS = {"combat": "in a fight", "quantum": "in NAV mode or quantum travel",
                    "landing": "taking off or landing"}
 
@@ -169,7 +171,8 @@ def player_line(player: dict | None, now: float) -> str | None:
         words.append(SITUATION_WORDS.get(player["situation"], str(player["situation"]).replace("_", " ")))
     line = "Core reads the user as " + ", ".join(words)
     if player.get("activity"):
-        line += ", right now: " + str(player["activity"]).replace("_", " ")
+        activity = str(player["activity"])
+        line += ", right now: " + ACTIVITY_WORDS.get(activity, activity.replace("_", " "))
         since = player.get("activity_since")
         if since is not None and now - since >= 1:
             line += f" (for {round(now - since)} s)"
@@ -247,7 +250,7 @@ LIGHT_MEANINGS = {
     # MINOR stays on with every gun ready to fire (PTU capture, 2026-12-18): it is no warning.
     "wpn": {"major_on": "weapons unavailable"},
     "hit": {"major_flashing": "taking hits", "major_on": "taking hits"},
-    "radr": {"major_on": "being locked on", "off": "radar off"},
+    "radr": {"major_on": "being targeted", "off": "radar off"},
 }
 SETTING_NAMES = {"ifcs_coupled": "coupled", "ifcs_esp": "ESP", "ifcs_g_safe": "G-safe",
                  "ifcs_speed_limiter": "speed limiter", "ifcs_cruise_mode": "cruise",

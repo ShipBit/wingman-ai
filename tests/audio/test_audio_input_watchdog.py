@@ -2,8 +2,11 @@
 brings no audio waits longer before the next: a headset that needs more than
 a few seconds to start would otherwise be reopened forever and never start."""
 
+import sys
+
 import numpy as np
 
+from services.audio import input as input_module
 from services.audio.input import STALL_SECONDS, STALL_SECONDS_MAX, AudioInput
 
 
@@ -41,3 +44,26 @@ def test_a_silent_microphone_during_playback_is_not_reopened(monkeypatch):
     mic._on_stall()
     assert restarts == []
     assert mic._stall_seconds == STALL_SECONDS
+
+
+def test_a_microphone_that_was_unplugged_is_told_the_user_but_is_no_bug(monkeypatch):
+    """Error reporting takes every error logged while an exception is handled."""
+    mic = AudioInput(on_frame=lambda frame: None)
+    mic.available = True
+    mic._stall_seconds = 0.01
+    handled = []
+
+    def unplugged(*args, **kwargs):
+        raise ValueError("No input device")
+
+    def toast(text):
+        handled.append(sys.exc_info()[1])
+        mic._queue.put(None)
+
+    monkeypatch.setattr(input_module.sounddevice, "query_devices", unplugged)
+    monkeypatch.setattr(mic, "_ensure_consumer", lambda: None)
+    monkeypatch.setattr(mic.printr, "toast_error", toast)
+
+    mic._consume()
+
+    assert handled == [None]

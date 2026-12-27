@@ -1,5 +1,4 @@
 import re
-from os import path
 from typing import TYPE_CHECKING
 from edge_tts import Communicate, list_voices
 from edge_tts.exceptions import NoAudioReceived
@@ -7,14 +6,10 @@ from api.enums import TtsProvider, TtsVoiceGender
 from api.interface import EdgeTtsConfig, SoundConfig, VoiceInfo
 from providers.interfaces import TtsInterface, tts_provider
 from services.audio_player import AudioPlayer
-from services.file import get_writable_dir
 from services.printr import Printr
 
 if TYPE_CHECKING:
     from api.interface import WingmanConfig
-
-RECORDING_PATH = "audio_output"
-OUTPUT_FILE: str = "edge_tts.mp3"
 
 printr = Printr()
 
@@ -103,10 +98,10 @@ class Edge:
         audio_player: AudioPlayer,
         wingman_name: str,
     ):
+        if not text:
+            return
         try:
-            communicate, output_file = await self.__generate_speech(
-                text=text, voice=config.voice
-            )
+            audio = await self.__generate_speech(text=text, voice=config.voice)
         except NoAudioReceived:
             # Some voices never answer, others only for text in their own language.
             printr.toast_error(
@@ -114,28 +109,22 @@ class Edge:
                 "Try another voice."
             )
             return
-        audio, sample_rate = audio_player.get_audio_from_file(output_file)
 
         await audio_player.play_with_effects(
-            input_data=(audio, sample_rate),
+            input_data=audio,
             config=sound_config,
             wingman_name=wingman_name,
         )
 
-    async def __generate_speech(
-        self,
-        text: str,
-        voice: str = "en-US-GuyNeural",
-        rate: str = "+0%",
-    ):
-        if not text:
-            return
-
-        communicate = Communicate(text=text, voice=voice, rate=rate)
-        file_path = path.join(get_writable_dir(RECORDING_PATH), OUTPUT_FILE)
-        await communicate.save(file_path)
-
-        return communicate, file_path
+    async def __generate_speech(self, text: str, voice: str) -> bytes:
+        """The whole line as MP3. It stays in memory: lines overlap (the line
+        spoken while a tool runs and the answer after it, two Wingmen), and in
+        one file for all of them each cut off the other."""
+        audio = bytearray()
+        async for message in Communicate(text=text, voice=voice).stream():
+            if message["type"] == "audio":
+                audio += message["data"]
+        return bytes(audio)
 
 
 @tts_provider(TtsProvider.EDGE_TTS)
