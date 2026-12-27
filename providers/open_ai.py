@@ -14,6 +14,7 @@ from providers.interfaces import (
     TtsInterface, LlmInterface,
     tts_provider, llm_provider,
 )
+from services import error_reporting
 from services.audio_player import AudioPlayer
 from services.openai_utils import get_minimal_reasoning_by_model
 from services.printr import Printr
@@ -23,6 +24,10 @@ if TYPE_CHECKING:
     from api.interface import WingmanConfig
 
 printr = Printr()
+
+
+_NO_MODEL_STATUS = (400, 404, 422)
+"""How a server refuses a request without a model name."""
 
 
 def _refuses_tools(error: APIStatusError) -> bool:
@@ -105,6 +110,13 @@ class BaseOpenAi(ABC):
         if model_name.startswith("gpt-5."):
             return {"reasoning_effort": "none"}
 
+        # These two default to "medium" and take tools in Chat Completions only
+        # with "none": https://developers.openai.com/api/docs/models/gpt-6-luna
+        # and .../gpt-6-sol. The other GPT-6 models refuse "none" or take no
+        # tools in Chat Completions at all.
+        if model_name.startswith(("gpt-6-sol", "gpt-6-luna")):
+            return {"reasoning_effort": "none"}
+
         # gpt-5 base models support "minimal" as lowest effort
         if model_name.startswith("gpt-5"):
             return {"reasoning_effort": "minimal"}
@@ -163,11 +175,26 @@ class BaseOpenAi(ABC):
                 return self._perform_ask(
                     client, messages, stream, None, model=model, tool_choice=tool_choice
                 )
-            self._handle_api_error(e)
-            return None
+            if model or e.status_code not in _NO_MODEL_STATUS:
+                error_reporting.note_model(e, model)
+                self._handle_api_error(e)
+                return None
+            refusal = str(e)
         except UnicodeEncodeError:
             self._handle_key_error()
             return None
+        # Some local servers answer without a model name, so only a refusal
+        # says that one is needed. A setting is missing, that is no bug: told
+        # outside the except, it is not reported as one.
+        printr.print(
+            f"The AI server refused a request without a model: {refusal}",
+            color=LogType.WARNING,
+            server_only=True,
+        )
+        printr.toast_error(
+            "No AI model is selected. Please select one in the settings of this Wingman."
+        )
+        return None
 
 
 class OpenAi(BaseOpenAi):
