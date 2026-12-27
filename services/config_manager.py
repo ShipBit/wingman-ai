@@ -2,10 +2,11 @@ import base64
 import os
 from enum import Enum
 import json
-from os import makedirs, path, remove, replace, walk
+from os import path, remove, replace, walk
 import copy
 import shutil
 import re
+import threading
 from typing import Any, Optional, Tuple
 from pydantic import BaseModel, ValidationError
 from dataclasses import asdict, is_dataclass
@@ -26,7 +27,12 @@ from api.interface import (
     WingmanConfigFileInfo,
 )
 from services.config_sanitizer import sanitize
-from services.file import get_writable_dir, get_custom_skills_dir
+from services.file import (
+    ensure_dir,
+    get_custom_skills_dir,
+    get_writable_dir,
+    move_into_place,
+)
 from services.features import drop_unreleased_features
 from services.platform_utils import drop_other_platform_properties
 from services.printr import Printr
@@ -48,6 +54,10 @@ SHIPPED_DEFAULT_CONFIG = "Star Citizen"
 
 
 _WINGMAN_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9 -]*$")
+
+
+# Requests are answered on several threads: one file is written at a time.
+_WRITE_LOCK = threading.Lock()
 
 
 def deep_merge_configs(base: dict, override: dict) -> dict:
@@ -506,10 +516,17 @@ class ConfigManager:
                         )
                         continue
 
-                    if force or not path.exists(new_filepath):
-                        shutil.copyfile(path.join(root, filename), new_filepath)
-                        if filename.endswith("template.yaml"):
-                            self._stamp_created_with_version(new_filepath)
+                    # An empty file holds nothing of the user's: a start of an
+                    # older Core ended in the middle of the copy.
+                    if (
+                        force
+                        or not path.exists(new_filepath)
+                        or path.getsize(new_filepath) == 0
+                    ) and self._copy_template(
+                        path.join(root, filename),
+                        new_filepath,
+                        stamp=filename.endswith("template.yaml"),
+                    ):
                         self.printr.print(
                             f"Created config {new_filepath} from template.",
                             color=LogType.INFO,
@@ -519,8 +536,9 @@ class ConfigManager:
                         )
                 else:
                     new_filepath = path.join(target_path, filename)
-                    if force or not path.exists(new_filepath):
-                        shutil.copyfile(path.join(root, filename), new_filepath)
+                    if (
+                        force or not path.exists(new_filepath)
+                    ) and self._copy_template(path.join(root, filename), new_filepath):
                         self.printr.print(
                             f"Created file {new_filepath} from template.",
                             color=LogType.INFO,
@@ -528,6 +546,32 @@ class ConfigManager:
                             source=LogSource.SYSTEM,
                             source_name=self.log_source_name,
                         )
+
+    def _copy_template(self, source: str, target: str, stamp: bool = False) -> bool:
+        """Copy one template file, whole or not at all.
+
+        The copy gets its real name last. A start that ended in the middle
+        used to leave half a file, which every later start took for the
+        user's. Now it leaves a .part, which the next start uses up. Returns
+        False when somebody else wrote `target` in the meantime: that stays.
+        """
+        before = self._size_or_none(target)
+        unfinished = f"{target}.part"
+        shutil.copyfile(source, unfinished)
+        if stamp:
+            self._stamp_created_with_version(unfinished)
+        if self._size_or_none(target) != before:
+            remove(unfinished)
+            return False
+        move_into_place(unfinished, target)
+        return True
+
+    @staticmethod
+    def _size_or_none(file_path: str) -> Optional[int]:
+        try:
+            return path.getsize(file_path)
+        except OSError:
+            return None
 
     def get_config_dirs(self) -> list[ConfigDirInfo]:
         """Gets all config dirs."""
@@ -1337,6 +1381,17 @@ class ConfigManager:
         startup still failed on the untouched original.
         """
         config = self.read_config(self.default_config_path)
+        if not isinstance(config, dict):
+            # Cut off or broken. Core used to end here, on every start, before
+            # the migration that writes the file again. The file stays as it is.
+            self.printr.print(
+                f"'{self.default_config_path}' cannot be read. Using the shipped defaults.",
+                color=LogType.ERROR,
+                server_only=True,
+                source=LogSource.SYSTEM,
+                source_name=self.log_source_name,
+            )
+            config = self.read_template_config(DEFAULT_CONFIG_FILE)
         self._backfill_defaults(config)
         config["wingmen"] = {}
         for change in sanitize(NestedConfig, config):
@@ -1473,29 +1528,30 @@ class ConfigManager:
         return str(value)
 
     def write_config(self, file_path: str, content) -> bool:
-        dir_path = path.dirname(file_path)
-        if not path.exists(dir_path):
-            makedirs(dir_path)
+        """Write a config file, whole or not at all: whoever reads it, a second
+        Core or the next start, never finds half of it."""
+        ensure_dir(path.dirname(file_path))
+        raw = (
+            content
+            if isinstance(content, dict)
+            else content.model_dump(exclude_none=True)
+        )
+        try:
+            text = yaml.safe_dump(
+                self.__make_yaml_safe(raw), sort_keys=False, allow_unicode=True
+            )
+        except yaml.YAMLError as e:
+            self.printr.toast_error(f"Could not write config '{file_path}')!\n{str(e)}")
+            return False
 
-        with open(file_path, "w", encoding="UTF-8") as stream:
-            try:
-                raw = (
-                    content
-                    if isinstance(content, dict)
-                    else content.model_dump(exclude_none=True)
-                )
-                yaml.safe_dump(
-                    self.__make_yaml_safe(raw),
-                    stream,
-                    sort_keys=False,
-                    allow_unicode=True,
-                )
-                return True
-            except yaml.YAMLError as e:
-                self.printr.toast_error(
-                    f"Could not write config '{file_path}')!\n{str(e)}"
-                )
-        return False
+        # A user's link to a file elsewhere stays a link.
+        target = path.realpath(file_path)
+        unfinished = f"{target}.part"
+        with _WRITE_LOCK:
+            with open(unfinished, "w", encoding="UTF-8") as stream:
+                stream.write(text)
+            move_into_place(unfinished, target)
+        return True
 
     def __get_dir_names(self, configs_path: str) -> list[str]:
         """List config directory names, sorted for deterministic order.

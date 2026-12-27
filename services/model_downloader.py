@@ -8,6 +8,7 @@ from typing import Callable, Optional
 import requests
 
 from api.enums import LogType
+from services.file import ensure_dir
 from services.printr import Printr
 
 printr = Printr()
@@ -36,8 +37,7 @@ class ModelDownloader:
 
     def __init__(self, models_root: str):
         self.models_root = models_root
-        if not path.exists(models_root):
-            os.makedirs(models_root)
+        ensure_dir(models_root)
 
     def get_model_dir(self, category: str) -> str:
         """Return the subdirectory for a model category, creating it if needed.
@@ -46,8 +46,7 @@ class ModelDownloader:
             category: Subdirectory name (e.g., "parakeet", "faster-whisper", "local-ai")
         """
         category_dir = path.join(self.models_root, category)
-        if not path.exists(category_dir):
-            os.makedirs(category_dir)
+        ensure_dir(category_dir)
         return category_dir
 
     def models_exist(self, category: str, expected_files: list[str]) -> bool:

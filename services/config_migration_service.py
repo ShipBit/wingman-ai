@@ -12,7 +12,13 @@ from services.config_manager import (
     ConfigManager,
     deep_merge_configs,
 )
-from services.file import get_users_dir, get_custom_skills_dir, get_audio_library_dir
+from services.file import (
+    ensure_dir,
+    get_audio_library_dir,
+    get_custom_skills_dir,
+    get_users_dir,
+    move_into_place,
+)
 from services.migrations import discover_migrations
 from services.migrations.base_migration import strip_legacy_prefixes
 from services.printr import Printr
@@ -589,8 +595,7 @@ class ConfigMigrationService:
                 else:
                     target_dir = target_audio_library
 
-                if not path.exists(target_dir):
-                    os.makedirs(target_dir)
+                ensure_dir(target_dir)
 
                 source_file = path.join(root, file)
                 target_file = path.join(target_dir, file)
@@ -700,8 +705,12 @@ class ConfigMigrationService:
                         )
                         continue
 
-                    # Copy the entire custom skill directory
-                    shutil.copytree(old_skill_path, new_skill_path)
+                    # Copy the entire custom skill directory. It gets its name
+                    # last: a copy that was interrupted would count as done.
+                    unfinished = path.join(self.users_dir, f".{skill_name}.part")
+                    shutil.rmtree(unfinished, ignore_errors=True)
+                    shutil.copytree(old_skill_path, unfinished)
+                    move_into_place(unfinished, new_skill_path)
 
                     # Count all files in the copied directory
                     file_count = sum(
@@ -1014,8 +1023,7 @@ class ConfigMigrationService:
 
     def copy_file(self, old_file: str, new_file: str):
         new_dir = path.dirname(new_file)
-        if not path.exists(new_dir):
-            os.makedirs(new_dir)
+        ensure_dir(new_dir)
 
         shutil.copyfile(old_file, new_file)
 
@@ -1153,8 +1161,7 @@ class ConfigMigrationService:
                         migrated_secrets = migrate_secrets(old_secrets)
                         # Write the migrated secrets
                         new_dir = path.dirname(new_file)
-                        if not path.exists(new_dir):
-                            os.makedirs(new_dir)
+                        ensure_dir(new_dir)
                         self.config_manager.write_config(new_file, migrated_secrets)
                         self.log_highlight("Migrated secrets.yaml")
                     else:
@@ -1289,8 +1296,7 @@ class ConfigMigrationService:
                         # Copy the wingman file anyway so user doesn't lose it
                         if not path.exists(new_file):
                             new_file_dir = path.dirname(new_file)
-                            if not path.exists(new_file_dir):
-                                os.makedirs(new_file_dir)
+                            ensure_dir(new_file_dir)
                             shutil.copyfile(old_file, new_file)
                         continue
                     except Exception as e:
@@ -1298,8 +1304,7 @@ class ConfigMigrationService:
                         # Copy the wingman file anyway so user doesn't lose it
                         if not path.exists(new_file):
                             new_file_dir = path.dirname(new_file)
-                            if not path.exists(new_file_dir):
-                                os.makedirs(new_file_dir)
+                            ensure_dir(new_file_dir)
                             shutil.copyfile(old_file, new_file)
                         continue
                 else:
@@ -1313,8 +1318,7 @@ class ConfigMigrationService:
                     "Creating secrets.yaml (not found in old version)..."
                 )
                 migrated_secrets = migrate_secrets({})
-                if not path.exists(new_config_path):
-                    os.makedirs(new_config_path)
+                ensure_dir(new_config_path)
                 self.config_manager.write_config(new_secrets_file, migrated_secrets)
                 self.log_highlight("Created secrets.yaml with new secrets")
 
@@ -1365,8 +1369,7 @@ class ConfigMigrationService:
                     old_mcp_config if path.exists(old_mcp_file) else template_mcp_config
                 )
 
-            if not path.exists(new_config_path):
-                os.makedirs(new_config_path)
+            ensure_dir(new_config_path)
             self.config_manager.write_config(new_mcp_file, migrated_mcp)
             self.log_highlight("Created/migrated mcp.yaml")
 

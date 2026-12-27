@@ -98,6 +98,7 @@ Press `F5` to launch `main.py` via the preconfigured debugger. The Wingman AI Co
 
 If it doesn't start, verify that:
 
+- No other Core runs, e.g. the one of the installed app: only one can use your data folder. Quit it, or start yours with `--allow-second-core` or another `HOME`
 - The virtual environment is selected as the Python interpreter
 - All dependencies are installed (`pip install -r requirements.txt`)
 - The integrated terminal is running from the repository root directory
