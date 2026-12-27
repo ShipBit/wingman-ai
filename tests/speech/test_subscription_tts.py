@@ -131,6 +131,24 @@ def test_azure_streams_raw_pcm_at_24khz(backend):
     assert player.stream_args["use_gain_boost"] is True
 
 
+@pytest.mark.parametrize("text", ["", "  ", "...", "…", "?!"])
+def test_a_text_without_a_word_is_not_sent(backend, text):
+    ws, player = subscription(), FakeAudioPlayer()
+
+    azure_speech(ws, player, streaming=True, text=text)
+
+    assert backend.requests == []
+
+
+def test_a_single_digit_or_foreign_script_is_sent(backend):
+    ws, player = subscription(), FakeAudioPlayer()
+    for text in ("7", "是。", "50 €"):
+        backend.responses.append(FakeResponse(content=b"ID3mp3"))
+        azure_speech(ws, player, streaming=False, text=text)
+
+    assert len(backend.requests) == 3
+
+
 def test_azure_without_streaming_plays_the_mp3(backend):
     backend.responses.append(FakeResponse(content=b"ID3mp3"))
     ws, player = subscription(), FakeAudioPlayer()

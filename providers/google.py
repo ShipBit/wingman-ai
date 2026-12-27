@@ -142,12 +142,13 @@ class GoogleGenAI:
             http_options=types.HttpOptions(api_version="v1alpha"),
         )
         try:
-            models: list[types.Model] = []
-            for model in client.models.list():
-                for action in model.supported_actions:
-                    if action == "generateContent":
-                        models.append(model)
-            return models
+            # Google lists some models without saying what they support. One of
+            # them used to fail the whole list.
+            return [
+                model
+                for model in client.models.list()
+                if "generateContent" in (model.supported_actions or [])
+            ]
         finally:
             client.close()
 

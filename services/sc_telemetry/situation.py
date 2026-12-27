@@ -5,7 +5,7 @@ pilot seat (flight, defense, power, fuel, quantum, weapons), in a turret (the sh
 of one's own) and in a ground vehicle (a hover bike or a rover: speed, heading, little else). Within a mode a
 situation is a moment that needs a layout of its own: a fight on foot; a fight, quantum travel or take-off and
 landing in a ship. Turret and ground vehicle have none. Everything finer (an EVA, being dead or downed,
-suffocating, the place, a weapons lock, gunning) is an activity: shown in the cockpit, switching nothing.
+suffocating, the place, being targeted, gunning) is an activity: shown in the cockpit, switching nothing.
 
 Each mode and situation has a panel: the groups of the live view (live.GROUPS) in the order they matter, the first
 one the frame can fill being the panel's main instrument. A group a panel does not name is of no use there and is
@@ -18,7 +18,7 @@ a two-hour annotated session of build 5.0.205, December 2026):
   ship. GRAVLEV (hover bikes), GROUND and BOAT vehicles are ground vehicles, and so is a seat with weapons but no
   vehicle described (rovers before 5.0) or one whose name is a rover's (ground_seats.py). Seated without any of that, as for some 7 s after sitting down and before
   standing up, says nothing: the mode stays what it was.
-- Combat in a ship: the hit, missile or radar light at MAJOR (hits, a missile, an enemy weapons lock), or the
+- Combat in a ship: the hit, missile or radar light at MAJOR (hits, a missile, an enemy that has the ship targeted), or the
   missile operator mode held for MISSILE_HOLD_SECONDS. Switching NAV to SCM passes through the missile mode for a
   frame or two, so a short visit is no fight. The COMBAT operator mode is no help: the game reports it for any ship
   in SCM. NPC kills are only in the Game.log (`<Vehicle Destroyed>`), which has no rule for them yet.
