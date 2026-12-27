@@ -1,5 +1,4 @@
 import asyncio
-import unicodedata
 import uuid
 from typing import TYPE_CHECKING, Optional
 import openai
@@ -32,6 +31,7 @@ from services.openai_utils import get_minimal_reasoning_by_model
 from services.printr import Printr
 from services.context_budget import ContextOverflowError, is_context_overflow
 from services.secret_keeper import SecretKeeper
+from services.speech_text import nothing_to_say
 from services.spoken_language import inworld_language
 
 if TYPE_CHECKING:
@@ -64,12 +64,6 @@ def _voice_gender(value) -> Optional[TtsVoiceGender]:
         return TtsVoiceGender(value) if value else TtsVoiceGender.UNKNOWN
     except ValueError:
         return TtsVoiceGender.UNKNOWN
-
-
-def _nothing_to_say(text: Optional[str]) -> bool:
-    """Empty, or only punctuation like "..." where a model had nothing to
-    add. The backend refuses the first; for the second no voice has a sound."""
-    return all(unicodedata.category(char)[0] in "PZC" for char in text or "")
 
 
 class WingmanSubscription:
@@ -290,7 +284,7 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if _nothing_to_say(text):
+        if nothing_to_say(text):
             return
         data = {
             "provider": "inworld",
@@ -344,7 +338,7 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if _nothing_to_say(text):
+        if nothing_to_say(text):
             return
         data = {
             "provider": "azure",
