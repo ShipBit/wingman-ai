@@ -1090,7 +1090,7 @@ class SkillConfig(CustomClassConfig):
     it only changes when the skill-facing contract makes a breaking change. Skills
     without this field are treated as legacy (pre-v3) and are not loaded. Current: 3."""
     version: Optional[str] = None
-    """Optional skill release version (free-form, e.g. '2.0.1'). Used for telemetry only."""
+    """Optional skill release version (free-form, e.g. '2.0.1'). Of two copies of a custom skill the newer one runs."""
 
     @field_validator("property_groups", mode="before")
     @classmethod
@@ -1156,7 +1156,12 @@ class SkillBase(BaseModel):
     Only True in dev mode for skills that exist in ./skills/ but are not committed to git."""
 
     folder_name: str = ""
-    """The skill's directory name on disk (e.g. 'heads_up'). May differ from 'name' (the class name)."""
+    """The skill's directory name on disk (e.g. 'heads_up'). May differ from 'name' (the class name).
+    Unique, unlike 'name': two folders can hold copies of the same skill."""
+
+    duplicate_of: Optional[str] = None
+    """Set when another folder holds the same skill (the same 'name') and runs instead of this one: the name of
+    that folder. This copy cannot be switched on; it can only be removed."""
 
 
 class WingmanSkillState(BaseModel):

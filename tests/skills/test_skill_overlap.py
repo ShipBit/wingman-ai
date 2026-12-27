@@ -83,7 +83,7 @@ def config(monkeypatch):
         monkeypatch.setattr(
             skill_overlap.ModuleManager,
             "read_available_skills",
-            staticmethod(lambda: [SimpleNamespace(name="Events", config=skill)]),
+            staticmethod(lambda: [SimpleNamespace(duplicate_of=None, name="Events", config=skill)]),
         )
         monkeypatch.setattr(skill_overlap, "services_on", lambda settings: on)
 

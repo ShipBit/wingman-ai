@@ -796,7 +796,7 @@ class ConfigMigrationService:
                     continue
 
                 # discoverable_by_default defaults to True, so check if it's not explicitly False
-                if skill.config.discoverable_by_default is not False:
+                if skill.config.discoverable_by_default is not False and not skill.duplicate_of:
                     discoverable_by_default.append(skill.name)
         except Exception as e:
             self.log_warning(

@@ -642,7 +642,7 @@ class ConfigManager:
             all_skills = ModuleManager.read_available_skills()
             for skill in all_skills:
                 # Check if skill has discoverable_by_default set to True (default)
-                if skill.config.discoverable_by_default is not False:
+                if skill.config.discoverable_by_default is not False and not skill.duplicate_of:
                     discoverable_skills.append(skill.name)
         except Exception as e:
             self.printr.print(
