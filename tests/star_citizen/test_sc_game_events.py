@@ -1124,7 +1124,7 @@ def test_every_line_and_answer_says_what_core_reads_the_user_as_doing():
     player = {"mode": "ship", "situation": "combat", "activity": "weapons_lock", "since": 90.0,
               "activity_since": 100.0}
     assert telemetry.player_line(player, 112.0) == (
-        "Core reads the user as in a ship's pilot seat, in a fight, right now: weapons lock (for 12 s).")
+        "Core reads the user as in a ship's pilot seat, in a fight, right now: targeted by something (for 12 s).")
     assert telemetry.player_line({"mode": "on_foot", "situation": None, "activity": "a_new_one"}, 0.0) == (
         "Core reads the user as on foot, right now: a new one.")
     assert telemetry.player_line(None, 0.0) is None
