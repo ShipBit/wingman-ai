@@ -56,9 +56,12 @@ class StreamToLogger:
                     self.stream.write(redacted + "\n")
         except Exception as e:
             original_stderr = getattr(sys, "__stderr__", sys.stderr)
-            original_stderr.write(
-                f"Error in StreamToLogger: {str(e)} - Buffer: {buf}\n"
-            )
+            try:
+                original_stderr.write(
+                    f"Error in StreamToLogger: {str(e)} - Buffer: {buf}\n"
+                )
+            except (AttributeError, OSError, ValueError):
+                pass  # The client that read it is gone: the log file has the line.
 
     def flush(self):
         # The console may be gone (closed or detached on Windows): there is

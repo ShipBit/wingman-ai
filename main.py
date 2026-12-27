@@ -110,6 +110,10 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
+    from services.left_behind import watch_client
+
+    watch_client(args.sidecar)
+
     from services.core_lock import claim_data_folder
 
     core_lock = claim_data_folder(port=int(args.port), allow_second=args.allow_second_core)

@@ -117,6 +117,7 @@ from services.backstory import parse_enhanced_backstory
 from services.model_downloader import ModelDownloader
 from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
 from services.lan_address import lan_addresses
+from services.left_behind import is_left_behind
 from services.provider_errors import report_failed_lookup
 from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
@@ -158,7 +159,7 @@ from services import speech_text
 from services.printr import Printr
 from services.user_activity import user_activity
 from services.secret_keeper import SecretKeeper
-from services.system_manager import SystemManager
+from services.system_manager import LOCAL_VERSION, SystemManager
 from services.tower import Tower
 from services.websocket_user import WebSocketUser
 from hud_server.server import HudServer
@@ -1762,6 +1763,8 @@ class WingmanCore(WebSocketUser):
             state=self.core_state,
             message=self.core_state_message,
             progress=self.core_state_progress,
+            version=LOCAL_VERSION,
+            left_behind=is_left_behind(),
         )
 
     def get_mic_status(self) -> MicStatusResponse:
