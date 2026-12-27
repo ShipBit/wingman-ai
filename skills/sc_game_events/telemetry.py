@@ -107,7 +107,7 @@ REPORTS: dict[str, str] = {
     "proximity_warning": "Collision warning: the user's ship is very close to something. A warning only, no hit.",
     "vehicle_changed": "The user is now in {vehicle}.",
     "under_fire": "The user's ship is taking hits.",
-    "locked_on": "Something has a weapons lock on the user's ship.",
+    "locked_on": "Something has the user's ship targeted. This is no missile warning.",
     "countermeasures_low": "The user's ship: {kind} countermeasures are running low, {count} left.",
     "countermeasures_empty": "The user's ship: {kind} countermeasures are used up.",
     "ground_vehicle_entered": "The user is now in {vehicle}.",

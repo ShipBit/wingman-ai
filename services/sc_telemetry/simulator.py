@@ -398,7 +398,7 @@ def _combat(faces: int, decoys: float, noise: float) -> list[Beat]:
     return [
         beat("Combat mode, patrolling", operator="COMBAT", master="SCM", speed=185.0, heading=210.0, g=1.2,
              log=contract_lines(BOUNTY, "Bounty: Hostile Scout", "Destroy the hostile scout")),
-        beat("Locked on by a hostile", radr="MAJOR_ON", heart=79.0, speed=205.0, heading=236.0),
+        beat("Targeted by a hostile", radr="MAJOR_ON", heart=79.0, speed=205.0, heading=236.0),
         beat("Missile inbound, decoys out, boost", misl="MAJOR_FLASHING", decoys=decoys - 8, boosting=True,
              boost=0.42, speed=310.0, g=6.4, heart=94.0, heading=302.0),
         beat("Missile evaded", 0.6, misl="NOMINAL", boosting=False, g=2.1, speed=230.0),
@@ -512,7 +512,7 @@ def _turret() -> tuple[dict, list[Beat]]:
              log=(channel("RSI Constellation Andromeda", owner="CaptainVega"),)),
         beat("In the turret, the ship in the telemetry", seconds=6, linked=True, heart=66.0),
         beat("Scanning for targets", 1.5, speed=185.0, heading=210.0, g=0.8),
-        beat("Locked on by a hostile", radr="MAJOR_ON", heart=82.0, speed=230.0, heading=244.0, g=2.6),
+        beat("Targeted by a hostile", radr="MAJOR_ON", heart=82.0, speed=230.0, heading=244.0, g=2.6),
         beat("Firing on the hostile", firing=True, heart=96.0, g=3.4, speed=260.0),
         beat("Taking hits on the shields", hit="MAJOR_FLASHING", heart=108.0, hull=0.95,
              **dict(zip(("front", "back", "left", "right"), (0.41, 0.77, 0.62, 0.7)))),

@@ -1054,7 +1054,7 @@ def test_the_latest_events_include_the_telemetry_when_speaking_too(monkeypatch):
         return answer
 
     answer = asyncio.run(run())
-    assert wingman.said == [] and "weapons lock" in answer
+    assert wingman.said == [] and "ship targeted" in answer
 
 
 def _status_of(instruments: dict, landed: bool, lights: dict | None = None) -> str:
