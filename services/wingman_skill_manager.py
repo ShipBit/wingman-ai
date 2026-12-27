@@ -204,6 +204,9 @@ class WingmanSkillManager:
                 if skill_config.name not in discoverable_skills:
                     continue
 
+                if catalog.is_duplicate(skill_folder_name):
+                    continue
+
                 if not catalog.is_eligible(skill_folder_name):
                     # Quarantined/legacy/invalid — never instantiate. Catalog already logged it.
                     continue
@@ -352,6 +355,8 @@ class WingmanSkillManager:
                     continue
 
                 from services.skill_catalog import SkillCatalog
+                if SkillCatalog().is_duplicate(skill_folder_name):
+                    continue
                 if not SkillCatalog().is_eligible(skill_folder_name):
                     return False, f"Skill '{skill_name}' is not compatible with this version of Wingman."
 

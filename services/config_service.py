@@ -1,4 +1,5 @@
 import asyncio
+import os
 import shutil
 from os import path
 from typing import Optional
@@ -39,6 +40,8 @@ from services.config_migration_service import ConfigMigrationService
 from services.file import get_custom_skills_dir
 from services.module_manager import ModuleManager
 from services.printr import Printr
+from services.skill_catalog import SkillCatalog
+from services.skill_copies import module_folder
 from services.pub_sub import PubSub
 from services.system_manager import SystemManager
 from services.tower import Tower
@@ -412,7 +415,7 @@ class ConfigService:
                     skipped_platform.append(skill.name)
                     continue  # Skip platform-incompatible skills
 
-                is_enabled = skill.name in discoverable_skills
+                is_enabled = skill.name in discoverable_skills and not skill.duplicate_of
                 result.append(WingmanSkillState(skill=skill, is_enabled=is_enabled))
 
             if skipped_platform:
@@ -532,8 +535,6 @@ class ConfigService:
         Empty while the tower has not initialized yet (the catalog is scanned
         there); the client asks again with the skill list.
         """
-        from services.skill_catalog import SkillCatalog
-
         try:
             return [
                 SkillVerdictInfo(**record) for record in SkillCatalog().current_records()
@@ -737,9 +738,11 @@ class ConfigService:
 
         This is a cross-wingman, cross-config operation designed to allow users to
         cleanly remove a custom skill version before installing a new one.
-        """
-        import os
 
+        With another copy of the skill installed (#597), the Wingmen keep it: a
+        copy that does not run is only deleted, and for the one that runs the
+        other steps in, with the settings the user made.
+        """
         # 1. Verify the skill is actually a custom skill
         custom_skills_dir = get_custom_skills_dir()
         skill_dir_path = os.path.join(custom_skills_dir, skill_name)
@@ -773,6 +776,25 @@ class ConfigService:
 
             skill_module_prefix = f"skills.{skill_name}.main"
             affected_wingmen = []
+            stopped_on = []
+
+            copies = {
+                skill.folder_name: skill
+                for skill in ModuleManager.read_available_skills()
+                if skill.name == skill_internal_name
+            }
+            this_copy = copies.pop(skill_name, None)
+            if this_copy and this_copy.duplicate_of:
+                self._delete_skill_folder(skill_dir_path)
+                SkillCatalog().rescan_folder(skill_name)
+                self.printr.toast(
+                    f"Removed the copy '{skill_name}' of the custom skill "
+                    f"'{skill_internal_name}'. '{this_copy.duplicate_of}' stays."
+                )
+                return
+            other_copy_uses_settings = any(
+                copy.config.module == skill_module_prefix for copy in copies.values()
+            )
 
             # 3. Disable on all active wingmen in the tower (runtime)
             if self.tower:
@@ -785,6 +807,7 @@ class ConfigService:
                             success, msg = await wingman.disable_skill(
                                 skill_internal_name
                             )
+                            stopped_on.append(wingman)
                             self.printr.print(
                                 f"  Runtime disable '{skill_internal_name}' on '{wingman.name}': {msg}",
                                 server_only=True,
@@ -816,7 +839,8 @@ class ConfigService:
 
                     # Remove from discoverable_skills list
                     if (
-                        wingman_config.discoverable_skills
+                        not copies
+                        and wingman_config.discoverable_skills
                         and skill_internal_name in wingman_config.discoverable_skills
                     ):
                         wingman_config.discoverable_skills.remove(skill_internal_name)
@@ -827,12 +851,12 @@ class ConfigService:
                         )
 
                     # Remove skill overrides from skills list (match by name OR module)
-                    if wingman_config.skills:
+                    if wingman_config.skills and not other_copy_uses_settings:
                         original_count = len(wingman_config.skills)
                         wingman_config.skills = [
                             s
                             for s in wingman_config.skills
-                            if s.name != skill_internal_name
+                            if (s.name != skill_internal_name or copies)
                             and s.module != skill_module_prefix
                         ]
                         if len(wingman_config.skills) < original_count:
@@ -864,20 +888,24 @@ class ConfigService:
                             )
 
             # 5. Delete the custom skill directory
-            try:
-                shutil.rmtree(skill_dir_path)
-                self.printr.print(
-                    f"  Deleted custom skill directory: {skill_dir_path}",
-                    color=LogType.WARNING,
-                    server_only=True,
-                )
-            except Exception as e:
-                msg = f"Failed to delete skill directory '{skill_dir_path}': {e}"
-                self.printr.toast_error(msg)
-                raise HTTPException(status_code=500, detail=msg) from e
+            self._delete_skill_folder(skill_dir_path)
+            SkillCatalog().rescan_folder(skill_name)
 
-            # 6. Summary logging and toast
-            if affected_wingmen:
+            # 6. The other copy steps in
+            if copies:
+                self._move_copy_into_place(skill_internal_name, skill_name)
+                for wingman in stopped_on:
+                    success, msg = await wingman.enable_skill(skill_internal_name)
+                    if not success:
+                        self.printr.toast_error(msg)
+
+            # 7. Summary logging and toast
+            if copies:
+                self.printr.toast(
+                    f"Removed the copy '{skill_name}' of the custom skill "
+                    f"'{skill_internal_name}'. The other copy runs now."
+                )
+            elif affected_wingmen:
                 affected_list = ", ".join(affected_wingmen)
                 self.printr.print(
                     f"Custom skill '{skill_internal_name}' uninstalled. Affected Wingmen: {affected_list}",
@@ -905,6 +933,52 @@ class ConfigService:
                 status_code=500,
                 detail=f"Failed to uninstall skill '{skill_name}': {e}",
             ) from e
+
+    def _delete_skill_folder(self, skill_dir_path: str) -> None:
+        try:
+            shutil.rmtree(skill_dir_path)
+        except Exception as e:
+            msg = f"Failed to delete skill directory '{skill_dir_path}': {e}"
+            self.printr.toast_error(msg)
+            raise HTTPException(status_code=500, detail=msg) from e
+        self.printr.print(
+            f"  Deleted custom skill directory: {skill_dir_path}",
+            color=LogType.WARNING,
+            server_only=True,
+        )
+
+    def _move_copy_into_place(self, skill_internal_name: str, freed_folder: str) -> None:
+        """A copy in a folder of another name looks for its code and settings
+        in the folder its `module` names. That one is free now."""
+        copy = next(
+            (
+                skill
+                for skill in ModuleManager.read_available_skills()
+                if skill.name == skill_internal_name and not skill.duplicate_of
+            ),
+            None,
+        )
+        if (
+            not copy
+            or not copy.is_custom
+            or copy.folder_name == freed_folder
+            or module_folder(copy.config.module) != freed_folder
+        ):
+            return
+        custom_skills_dir = get_custom_skills_dir()
+        try:
+            os.rename(
+                os.path.join(custom_skills_dir, copy.folder_name),
+                os.path.join(custom_skills_dir, freed_folder),
+            )
+        except OSError as e:
+            self.printr.toast_error(
+                f"Could not rename the skill folder '{copy.folder_name}' to "
+                f"'{freed_folder}'. Please do it yourself and restart Wingman AI: {e}"
+            )
+            return
+        SkillCatalog().rescan_folder(copy.folder_name)
+        SkillCatalog().rescan_folder(freed_folder)
 
     # GET /wingman-mcps
     async def get_wingman_mcps(
