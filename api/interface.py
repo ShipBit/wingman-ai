@@ -112,6 +112,10 @@ class CoreStatusResponse(BaseModel):
     """Human-readable sub-step detail for the current state."""
     progress: Optional[float] = None
     """0.0–1.0 progress for operations with known duration."""
+    version: str
+    """The version of Wingman AI Core."""
+    left_behind: bool
+    """True when a client started this Core and has ended without ending it, as after a crash."""
 
 
 class MicStatusResponse(BaseModel):
