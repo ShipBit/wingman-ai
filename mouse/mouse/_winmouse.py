@@ -131,10 +131,19 @@ WHEEL_DELTA = 120
 init = lambda: None
 
 previous_button_event = None # defined in global scope
+
+# Whether movements are reported too. Windows calls the hook for every single one, up to 8000 times a second with a
+# gaming mouse, and waits for it to return. Nothing in Wingman AI wants them, so they are let
+# through at once. A custom skill that needs them sets this to True.
+report_moves = False
+
 def listen(queue):
 
     def low_level_mouse_handler(nCode, wParam, lParam):
         global previous_button_event
+
+        if wParam == WM_MOUSEMOVE and not report_moves:
+            return CallNextHookEx(NULL, nCode, wParam, lParam)
 
         struct = lParam.contents
         # Can't use struct.time because it's usually zero.
