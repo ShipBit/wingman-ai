@@ -7,6 +7,7 @@ from api.interface import EdgeTtsConfig, SoundConfig, VoiceInfo
 from providers.interfaces import TtsInterface, tts_provider
 from services.audio_player import AudioPlayer
 from services.printr import Printr
+from services.speech_text import nothing_to_say
 
 if TYPE_CHECKING:
     from api.interface import WingmanConfig
@@ -98,7 +99,7 @@ class Edge:
         audio_player: AudioPlayer,
         wingman_name: str,
     ):
-        if not text:
+        if nothing_to_say(text):
             return
         try:
             audio = await self.__generate_speech(text=text, voice=config.voice)
