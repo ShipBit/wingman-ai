@@ -424,6 +424,7 @@ class RadioChatter(Skill):
                     text=f"Background radio ({name}): {text}",
                     color=LogType.INFO,
                     source_name=self.wingman.name,
+                    breadcrumb="",
                 )
             try:
                 spoken = await self.wingman.tts.speak(

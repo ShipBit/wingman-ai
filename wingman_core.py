@@ -2493,12 +2493,19 @@ class WingmanCore(WebSocketUser):
             # not want, not a request.
             if playing:
                 self.printr.print(
-                    f"Heard '{text}' - stopping playback.", server_only=True, color=LogType.INFO
+                    f"Heard '{text}' - stopping playback.",
+                    server_only=True,
+                    color=LogType.INFO,
+                    breadcrumb="Stop word heard - stopping playback.",
                 )
                 self._run_on_main_loop(self.stop_playback())
             elif during_playback:
                 # The playback it meant is over already. Nothing left to cut off.
-                self.printr.print(f"Heard '{text}' - nothing left to stop.", server_only=True)
+                self.printr.print(
+                    f"Heard '{text}' - nothing left to stop.",
+                    server_only=True,
+                    breadcrumb="Stop word heard - nothing left to stop.",
+                )
             else:
                 # Said in the gap between the question and the answer: the
                 # answer is on its way. on_playback_started cuts it off.
@@ -2507,6 +2514,7 @@ class WingmanCore(WebSocketUser):
                     f"Heard '{text}' while nothing plays - the next answer will be cut off.",
                     server_only=True,
                     color=LogType.INFO,
+                    breadcrumb="Stop word heard while nothing plays - the next answer will be cut off.",
                 )
             return
         if during_playback and self._is_echo(words):
@@ -2514,6 +2522,7 @@ class WingmanCore(WebSocketUser):
                 f"Dropped '{text}': that is the wingman's own voice.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb="Dropped a transcript: that is the wingman's own voice.",
             )
             return
         if during_playback and len(own) < len(words):
@@ -2522,6 +2531,7 @@ class WingmanCore(WebSocketUser):
                 f"Heard '{text}' over the wingman - taking '{stripped}'.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb="Heard the user over the wingman - taking their part.",
             )
             text = stripped
         tower = self.tower
@@ -2540,6 +2550,7 @@ class WingmanCore(WebSocketUser):
                 f"Dropped '{text}': {target.name} is not loaded anymore.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb=f"Dropped a transcript: {target.name} is not loaded anymore.",
             )
             return
         if playing:
@@ -2577,7 +2588,11 @@ class WingmanCore(WebSocketUser):
         )
         target = next((w for w in tower.wingmen if w.name == name), None)
         if target:
-            self.printr.print(f"The decision model picked {target.name} for '{text}'.", server_only=True)
+            self.printr.print(
+                f"The decision model picked {target.name} for '{text}'.",
+                server_only=True,
+                breadcrumb=f"The decision model picked {target.name}.",
+            )
         elif self.routing_decision_gate.wingman_choice_active:
             # The decision model is on but the call failed: whoever spoke last is the best guess.
             target = next((w for w in tower.wingmen if w.name == self._last_answer_from), None)
@@ -2585,12 +2600,14 @@ class WingmanCore(WebSocketUser):
                 self.printr.print(
                     f"The decision model gave no answer, {target.name} answered last and gets '{text}'.",
                     server_only=True,
+                    breadcrumb=f"The decision model gave no answer, {target.name} answered last.",
                 )
         if not target:
             self.printr.print(
                 f"Nobody answered '{text}': say a Wingman's name, give one the ⭐ "
                 "or let Fast decisions pick the Wingman.",
                 color=LogType.WARNING,
+                breadcrumb="Nobody answered: no Wingman was named or starred.",
             )
         return target
 

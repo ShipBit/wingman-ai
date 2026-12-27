@@ -8,7 +8,8 @@ current session log (``wingman-core.<timestamp>.log``, the last
 contain what the user said to their Wingmen and what they answered; the client
 says so where the user turns reporting on. The last few log lines also ride
 along as breadcrumbs, but those leave out the conversation types (USER,
-POSITIVE, MEMORY, LOCALMODEL). A refused AI request names its model, without
+POSITIVE, MEMORY, LOCALMODEL, FILLER) and the words of the conversation in
+other lines (``breadcrumb`` of ``printr.print``). A refused AI request names its model, without
 the path or the address the setting may hold (``note_model``).
 
 What never goes out: API keys and other secrets (the stored secrets, Bearer
@@ -61,8 +62,9 @@ LOG_TAIL_MAX_BYTES = 512 * 1024
 LOG_ATTACHMENT_NAME = "wingman-core.log"
 
 # Log types that may carry what the user said, what the AI answered, or what
-# it remembers about the user. They never become breadcrumbs.
-_PRIVATE_LOG_TYPES = {"user", "positive", "memory", "localmodel"}
+# it remembers about the user. They never become breadcrumbs. A line of another
+# type with such words in it says so where it is printed (``breadcrumb``).
+_PRIVATE_LOG_TYPES = {"user", "positive", "memory", "localmodel", "filler"}
 
 # Problems on the user's side (wrong key, no internet, provider down, quota).
 # They are errors for the user but not bugs in Core, and they would use up the

@@ -1516,6 +1516,7 @@ class Wingman:
                     printr.print(
                         f"Skill '{skill.config.display_name}' modified the text to: '{changed_text}'",
                         LogType.INFO,
+                        breadcrumb=f"Skill '{skill.config.display_name}' modified the text.",
                     )
                     text = changed_text
 
