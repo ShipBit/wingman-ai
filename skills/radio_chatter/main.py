@@ -493,7 +493,7 @@ class RadioChatter(Skill):
         # the wingman's CURRENT TTS provider. Voices for other providers are skipped
         # (that participant just keeps the current voice) — chatter still plays.
         current_provider = self.wingman.config.features.tts_provider
-        if voice_setting.provider != current_provider:
+        if not self.wingman.tts.can_speak(voice_setting):
             if self.settings.debug_mode:
                 self.log.info(
                     f"Radio: skipping voice for {getattr(voice_setting.provider, 'value', voice_setting.provider)} "
