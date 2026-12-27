@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
 import json
 import re
-from typing import TYPE_CHECKING, Literal, Mapping, Union
+from functools import partial
+from typing import TYPE_CHECKING, Callable, Literal, Mapping, Union
 import httpx
 from openai import NOT_GIVEN, NotGiven, Omit, OpenAI, APIStatusError
 from api.enums import ConversationProvider, LogType, ToastType, TtsProvider
@@ -9,6 +10,11 @@ from api.enums import ConversationProvider, LogType, ToastType, TtsProvider
 from api.interface import (
     SoundConfig,
     VoiceInfo,
+)
+from providers.open_ai_responses import (
+    OpenAiResponses,
+    is_openai_server,
+    needs_responses_api,
 )
 from providers.interfaces import (
     TtsInterface, LlmInterface,
@@ -132,7 +138,10 @@ class BaseOpenAi(ABC):
         tools: list[dict[str, any]],
         model: str = None,
         tool_choice: str = "auto",
+        create: Callable | None = None,
     ):
+        """``create`` sends the request, Chat Completions if left out."""
+        create = create or client.chat.completions.create
         server_model = (str(getattr(client, "base_url", "")), model)
         if tools and server_model in self._models_without_tools:
             tools = None
@@ -143,14 +152,14 @@ class BaseOpenAi(ABC):
             )
 
             if not tools:
-                completion = client.chat.completions.create(
+                completion = create(
                     stream=stream,
                     messages=messages,
                     model=model,
                     **reasoning_params,
                 )
             else:
-                completion = client.chat.completions.create(
+                completion = create(
                     stream=stream,
                     messages=messages,
                     model=model,
@@ -173,7 +182,8 @@ class BaseOpenAi(ABC):
                     toast=ToastType.WARNING,
                 )
                 return self._perform_ask(
-                    client, messages, stream, None, model=model, tool_choice=tool_choice
+                    client, messages, stream, None, model=model, tool_choice=tool_choice,
+                    create=create,
                 )
             if model or e.status_code not in _NO_MODEL_STATUS:
                 error_reporting.note_model(e, model)
@@ -533,17 +543,27 @@ class OpenAiTts(TtsInterface):
 
 @llm_provider(ConversationProvider.OPENAI)
 class OpenAiLlm(LlmInterface):
-    """OpenAI chat completions via the unified interface."""
+    """OpenAI via the unified interface: chat completions, and the Responses
+    API for the models that take tools nowhere else."""
 
     def __init__(self, openai_instance: "OpenAi", config: "WingmanConfig"):
         self._openai = openai_instance
         self._config = config
+        self._responses = OpenAiResponses()
 
     async def ask(self, messages, tools=None, tool_choice="auto"):
+        model = self._config.openai.conversation_model
+        if needs_responses_api(model) and is_openai_server(self._openai.client.base_url):
+            client = self._openai.client
+            return self._openai._perform_ask(
+                client=client, messages=messages, model=model, stream=False,
+                tools=tools, tool_choice=tool_choice,
+                create=partial(self._responses.create, client),
+            )
         return self._openai.ask(
             messages=messages,
             tools=tools, tool_choice=tool_choice,
-            model=self._config.openai.conversation_model,
+            model=model,
         )
 
 
