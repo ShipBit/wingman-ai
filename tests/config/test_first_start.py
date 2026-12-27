@@ -267,9 +267,10 @@ def test_a_file_that_appears_during_the_copy_is_not_overwritten(app_data, monkey
     )
 
 
-def test_two_cores_started_together_set_up_one_after_the_other(tmp_path):
-    """Two real processes. Copying is slowed down, so without the lock both
-    are in the middle of it at the same time."""
+def test_a_core_that_waited_finds_everything_in_place(tmp_path):
+    """Two real processes started together. Copying is slowed down, so without
+    the lock both are in the middle of it at the same time. The first ends as
+    soon as it is through, like one that is replaced by a restart."""
     script = tmp_path / "core.py"
     script.write_text(
         textwrap.dedent(
@@ -278,7 +279,7 @@ def test_two_cores_started_together_set_up_one_after_the_other(tmp_path):
             sys.path.insert(0, sys.argv[1])
             from services.config_manager import ConfigManager
             from services.config_migration_service import ConfigMigrationService
-            from services.startup_lock import StartupLock
+            from services.core_lock import claim_data_folder
             from services.system_manager import SystemManager
 
             copies = 0
@@ -293,11 +294,9 @@ def test_two_cores_started_together_set_up_one_after_the_other(tmp_path):
             # Core sends stdout to its log, too.
             print("up", file=sys.__stdout__, flush=True)
             sys.stdin.readline()
-            lock = StartupLock()
-            assert lock.acquire()
+            lock = claim_data_folder(port=1)
             config_manager = ConfigManager(sys.argv[1])
             ConfigMigrationService(config_manager, SystemManager()).migrate_to_latest()
-            lock.release()
             print("copies", copies, file=sys.__stdout__, flush=True)
             """
         ),

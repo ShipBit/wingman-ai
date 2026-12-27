@@ -79,6 +79,41 @@ if getattr(sys, "frozen", False):
     _entry_script = sys._getframe(0).f_code.co_filename
     linecache.cache[_entry_script] = (0, None, [], _entry_script)
 
+# One Core per data folder. Before the imports below: they create a log file,
+# and a second Core has to end before it writes anything. Not in a child of
+# multiprocessing, which runs this file again under another name.
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run the FastAPI server.")
+    parser.add_argument(
+        "-H",
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Host for the FastAPI server to listen on.",
+    )
+    parser.add_argument(
+        "-p",
+        "--port",
+        type=str,
+        default="49111",
+        help="Port for the FastAPI server to listen on.",
+    )
+    parser.add_argument(
+        "--sidecar",
+        action="store_true",
+        help="Whether or not Wingman AI Core was launched from a client (as sidecar).",
+    )
+    parser.add_argument(
+        "--allow-second-core",
+        action="store_true",
+        help="For developers: start although another Core runs with the same data folder.",
+    )
+    args = parser.parse_args()
+
+    from services.core_lock import claim_data_folder
+
+    core_lock = claim_data_folder(port=int(args.port), allow_second=args.allow_second_core)
+
 # sounddevice loads PortAudio when it is imported. A Linux system without it
 # used to die on that import in wingman_core with a traceback the client never
 # showed; the user only saw "Backend startup timed out". Say what is missing.
@@ -127,7 +162,6 @@ from services import error_reporting
 from services.avatar_studio import variant_file
 from services.file import get_generated_images_dir
 from services.secret_keeper import SecretKeeper
-from services.startup_lock import StartupLock
 from services.printr import Printr
 from services.websocket_user import WebSocketUser
 from services.mcp_oauth import CALLBACK_PATH, get_oauth_service
@@ -162,19 +196,6 @@ printr.print(
     server_only=True,
     color=LogType.STARTUP,
 )
-
-# From here until the migration is through, no other Core may touch the configs.
-startup_lock = StartupLock()
-if not startup_lock.acquire(
-    on_wait=lambda: printr.print(
-        "Another Wingman AI Core is starting. Waiting until it is done.",
-        server_only=True,
-        color=LogType.WARNING,
-    )
-):
-    printr.print(
-        "Starting without the startup lock.", server_only=True, color=LogType.WARNING
-    )
 
 # creates all the configs from templates - do this first!
 config_manager = ConfigManager(app_root_path)
@@ -784,7 +805,6 @@ async def async_main(host: str, port: int, sidecar: bool):
             core.app_root_path,
             core.settings_service.settings.spoken_language.value,
         )
-        startup_lock.release()
 
         # Set LOADING_CONFIG state
         await core.set_core_state(CoreState.LOADING_CONFIG, message="Loading configuration...")
@@ -847,29 +867,6 @@ async def async_main(host: str, port: int, sidecar: bool):
 
 
 if __name__ == "__main__":
-    
-    parser = argparse.ArgumentParser(description="Run the FastAPI server.")
-    parser.add_argument(
-        "-H",
-        "--host",
-        type=str,
-        default="127.0.0.1",
-        help="Host for the FastAPI server to listen on.",
-    )
-    parser.add_argument(
-        "-p",
-        "--port",
-        type=str,
-        default="49111",
-        help="Port for the FastAPI server to listen on.",
-    )
-    parser.add_argument(
-        "--sidecar",
-        action="store_true",
-        help="Whether or not Wingman AI Core was launched from a client (as sidecar).",
-    )
-    args = parser.parse_args()
-
     host = args.host
     port = int(args.port)
 
