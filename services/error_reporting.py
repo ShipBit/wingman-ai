@@ -8,7 +8,8 @@ current session log (``wingman-core.<timestamp>.log``, the last
 contain what the user said to their Wingmen and what they answered; the client
 says so where the user turns reporting on. The last few log lines also ride
 along as breadcrumbs, but those leave out the conversation types (USER,
-POSITIVE, MEMORY, LOCALMODEL).
+POSITIVE, MEMORY, LOCALMODEL). A refused AI request names its model, without
+the path or the address the setting may hold (``note_model``).
 
 What never goes out: API keys and other secrets (the stored secrets, Bearer
 tokens, ``sk-``/``AIza`` keys and ``?key=`` style parameters are replaced in
@@ -415,6 +416,30 @@ def capture_logged_error(text: str, source_name: str = ""):
         sentry_sdk.capture_exception(exc)
 
 
+def note_model(exc: BaseException, model: Optional[str]) -> None:
+    """The AI model a failed request was for, as the tag ``model`` of the
+    report. Providers rarely name it in their error."""
+    name = _public_model_name(model)
+    if name:
+        exc.wingman_model = name
+
+
+def _public_model_name(model: Optional[str]) -> str:
+    """Only the name. For a user's own server the setting can be a file path or
+    start with an address, and a fine-tuned model carries the organization:
+    "vendor/model" stays whole, of anything longer only the last part does."""
+    name = str(model or "").strip()
+    if name.startswith("ft:"):
+        return ":".join(name.split(":")[:2])[:100]
+    parts = [part for part in re.split(r"[\\/]", name) if part]
+    if not parts:
+        return ""
+    vendor_and_model = len(parts) == 2 and re.fullmatch(r"~?[\w-]+", parts[0])
+    if vendor_and_model and re.match(r"[~\w]", name):
+        return "/".join(parts)[:100]
+    return parts[-1][:100]
+
+
 # ─── Filters ──────────────────────────────────────────────────────────────────
 
 
@@ -748,6 +773,10 @@ def _before_send(event: dict, hint: dict) -> Optional[dict]:
             )
         except Exception:
             pass
+
+    model = getattr(_hint_exception(hint), "wingman_model", None)
+    if model:
+        event.setdefault("tags", {})["model"] = model
 
     # Only method and URL of a failing route; headers and body can hold keys.
     request = event.get("request")

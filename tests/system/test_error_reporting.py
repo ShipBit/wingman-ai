@@ -99,6 +99,17 @@ def test_error_logged_in_except_block_is_reported(sentry):
     assert event["user"]["id"] == error_reporting._install_id
 
 
+def test_a_refused_ai_request_is_tagged_with_its_model(sentry):
+    error_reporting.set_enabled(True)
+    error = ValueError("refused")
+    error_reporting.note_model(error, "C:\\Users\\Jane\\llama.gguf")
+    log_error("The API sent an error", error)
+    flush()
+
+    assert sentry.events[0]["tags"]["model"] == "llama.gguf"
+    assert "Jane" not in str(sentry.events[0])
+
+
 def test_error_message_without_exception_is_only_a_breadcrumb(sentry):
     error_reporting.set_enabled(True)
     Printr().print("No API key set", color=LogType.ERROR, server_only=True)

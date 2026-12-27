@@ -3,6 +3,7 @@ from openai import OpenAI, APIStatusError
 from api.enums import ConversationProvider
 from providers.interfaces import LlmInterface, llm_provider
 from providers.open_ai import OpenAi
+from services import error_reporting
 
 if TYPE_CHECKING:
     from api.interface import WingmanConfig
@@ -35,6 +36,7 @@ class XAi(OpenAi):
                 )
             return completion
         except APIStatusError as e:
+            error_reporting.note_model(e, model)
             self._handle_api_error(e)
             return None
         except UnicodeEncodeError:
