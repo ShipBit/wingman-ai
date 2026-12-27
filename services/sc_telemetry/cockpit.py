@@ -70,7 +70,7 @@ TELEMETRY_WORDS: dict[str, tuple[str, str]] = {
     "proximity_warning": ("warning", "Collision warning"),
     "vehicle_changed": ("info", "Now in {vehicle}"),
     "under_fire": ("danger", "Taking hits"),
-    "locked_on": ("danger", "Weapons lock on the ship"),
+    "locked_on": ("danger", "Ship targeted"),
     "countermeasures_low": ("warning", "{kind} countermeasures low – {count} left"),
     "countermeasures_empty": ("danger", "{kind} countermeasures empty"),
     "ground_vehicle_entered": ("info", "Now in {vehicle}"),
@@ -472,7 +472,7 @@ class CockpitWatch:
             if _lit(lights.get("misl", "")):
                 active["missile_inbound"] = ("critical", "Missile inbound")
             if holds("lock"):
-                active["locked_on"] = ("danger", "Weapons lock on the ship")
+                active["locked_on"] = ("danger", "Ship targeted")
             if holds("hit"):
                 active["under_fire"] = ("danger", "Taking hits")
             if holds("shields_down"):
