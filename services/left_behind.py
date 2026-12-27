@@ -40,7 +40,11 @@ def watch_client(sidecar: bool) -> None:
     """Call as early as possible, while the client surely runs."""
     global _client_is_gone
     if sidecar and getattr(sys, "frozen", False):
-        _client_is_gone = _watch_parent()
+        try:
+            _client_is_gone = _watch_parent()
+        except Exception as e:
+            # Only a crashed client needs this. Core starts without it.
+            print(f"Could not watch the client: {e}", file=sys.stderr)
 
 
 def is_left_behind() -> bool:

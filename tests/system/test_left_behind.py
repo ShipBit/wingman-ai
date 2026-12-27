@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from services import left_behind, printr
 from tests.support import REPO_ROOT
 
 CORE = """
@@ -49,3 +50,30 @@ def test_a_core_knows_that_its_client_is_gone(sidecar, built, expected):
         client.kill()
         client.stdin.close()
         client.stdout.close()
+
+
+def test_core_starts_when_the_client_cannot_be_watched(monkeypatch, capsys):
+    def refuse():
+        raise OSError("access denied")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(left_behind, "_watch_parent", refuse)
+    monkeypatch.setattr(left_behind, "_client_is_gone", None)
+    left_behind.watch_client(sidecar=True)
+    assert not left_behind.is_left_behind()
+    assert "access denied" in capsys.readouterr().err
+
+
+def test_a_line_nobody_reads_any_more_raises_nothing(monkeypatch):
+    """The pipes of a Core left behind are closed at the other end."""
+
+    class Broken:
+        def write(self, _):
+            raise BrokenPipeError()
+
+    lines = []
+    logger = type("Logger", (), {"log": lambda self, level, line: lines.append(line)})()
+    for stderr in (Broken(), None):
+        monkeypatch.setattr(sys, "__stderr__", stderr)
+        printr.StreamToLogger(logger, 20, Broken()).write("hello\n")
+    assert lines == ["hello", "hello"]
