@@ -290,6 +290,7 @@ class FillerResponder:
                 printr.print(
                     f"Filler: dropped the answer {result.text if result else None!r}.",
                     server_only=True,
+                    breadcrumb="Filler: dropped the answer.",
                 )
                 return
             with line.lock:
@@ -303,6 +304,7 @@ class FillerResponder:
                 printr.print(
                     f"Filler: speaking after {time.perf_counter() - started:.1f} s: {text!r}",
                     server_only=True,
+                    breadcrumb="Filler: speaking.",
                 )
                 try:
                     self._speak(text)

@@ -5,6 +5,7 @@ privacy half of these tests matters as much as the reporting half: an API key
 or a line the user said in a Sentry event is a leak, not a bug report.
 """
 
+import asyncio
 import os
 import threading
 
@@ -137,6 +138,25 @@ def test_conversation_never_becomes_a_breadcrumb(sentry):
     assert "PIN" not in joined
     assert "answer" not in joined
     assert "Berlin" not in joined
+
+
+def test_a_line_with_words_of_the_conversation_can_leave_them_out(sentry):
+    error_reporting.set_enabled(True)
+    printr = Printr()
+    printr.print("Vocabulary: 'fly to Hearst on' -> 'fly to Hurston'", server_only=True, breadcrumb="")
+    asyncio.run(
+        printr.print_async(
+            "Web Search: called `search` with {'query': 'my bank PIN'}",
+            server_only=True,
+            breadcrumb="Web Search: called `search`",
+        )
+    )
+    log_error("Failed", ValueError("boom"))
+    flush()
+
+    crumbs = [c["message"] for c in sentry.events[0]["breadcrumbs"]["values"]]
+    assert "Web Search: called `search`" in crumbs
+    assert not [c for c in crumbs if "PIN" in c or "Hurston" in c]
 
 
 def test_secrets_and_home_path_are_scrubbed(sentry, monkeypatch):
