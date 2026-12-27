@@ -127,6 +127,7 @@ from services import error_reporting
 from services.avatar_studio import variant_file
 from services.file import get_generated_images_dir
 from services.secret_keeper import SecretKeeper
+from services.startup_lock import StartupLock
 from services.printr import Printr
 from services.websocket_user import WebSocketUser
 from services.mcp_oauth import CALLBACK_PATH, get_oauth_service
@@ -161,6 +162,19 @@ printr.print(
     server_only=True,
     color=LogType.STARTUP,
 )
+
+# From here until the migration is through, no other Core may touch the configs.
+startup_lock = StartupLock()
+if not startup_lock.acquire(
+    on_wait=lambda: printr.print(
+        "Another Wingman AI Core is starting. Waiting until it is done.",
+        server_only=True,
+        color=LogType.WARNING,
+    )
+):
+    printr.print(
+        "Starting without the startup lock.", server_only=True, color=LogType.WARNING
+    )
 
 # creates all the configs from templates - do this first!
 config_manager = ConfigManager(app_root_path)
@@ -770,6 +784,7 @@ async def async_main(host: str, port: int, sidecar: bool):
             core.app_root_path,
             core.settings_service.settings.spoken_language.value,
         )
+        startup_lock.release()
 
         # Set LOADING_CONFIG state
         await core.set_core_state(CoreState.LOADING_CONFIG, message="Loading configuration...")
