@@ -967,18 +967,24 @@ class Wingman:
 
             tool_start = time.perf_counter()
             already_due = questions_due()
-            command_results: list[str] = []
+            commands: list[tuple[str | None, str]] = []
             instant_response, skill, iteration_timings = await self._handle_tool_calls(
-                tool_calls, command_results
+                tool_calls, commands
             )
-            only_asks = questions_due() - already_due == len(tool_calls)
-            command_rounds += bool(command_results)
-            ran = [r for r in command_results if not isinstance(r, (ActionFailure, KeyFallback))]
-            if sentence and len(ran) < len(tool_calls):
-                # The model tells, with the reason in front of it, also when
-                # another command of the answer had a response of its own.
+            asked = questions_due() - already_due
+            only_asks = asked == len(tool_calls)
+            command_rounds += bool(commands)
+            ran = [result for _, result in commands if not isinstance(result, (ActionFailure, KeyFallback))]
+            if len(ran) < len(tool_calls):
                 sentence = ""
+            own_words = [answer for answer, _ in commands if answer]
+            if own_words and only_commands(tool_calls) and len(own_words) + asked < len(tool_calls):
+                # One command has a response of its own, or is meant to run
+                # without a word ("."). That says nothing about the others:
+                # the model tells what they did, or why they did not run.
                 instant_response = None
+                if any(words != "." for words in own_words):
+                    interrupt = False
             tool_execution_time_ms += (time.perf_counter() - tool_start) * 1000
             tool_timings.extend(iteration_timings)
 
@@ -1279,11 +1285,12 @@ class Wingman:
 
     # ───────────────── Tool calls ───────────────── #
 
-    async def _handle_tool_calls(self, tool_calls, command_results: list[str]):
+    async def _handle_tool_calls(self, tool_calls, commands: list[tuple[str | None, str]]):
+        """`commands` gets the response and the result of every command that was run."""
+
         async def execute_command(command):
-            answer, result = await self.command_executor.execute_command(command)
-            command_results.append(result)
-            return answer, result
+            commands.append(await self.command_executor.execute_command(command))
+            return commands[-1]
 
         return await self.tool_executor.handle_tool_calls(
             tool_calls,
@@ -1344,6 +1351,7 @@ class Wingman:
             immediate=immediate,
             name=self.name,
             backstory=self.config.prompts.backstory or "",
+            fallback=f"{long}." if (long := self._long_command(tool_calls)) else None,
         )
 
     @staticmethod

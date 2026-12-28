@@ -2,6 +2,9 @@
 happened. It neither is spoken nor ends the turn: the model answers once it has
 seen what its commands did, and may send the next one instead."""
 
+import threading
+from types import SimpleNamespace
+
 import pytest
 
 from services import command_executor
@@ -140,6 +143,38 @@ def test_a_response_of_the_command_still_ends_the_turn_at_once(turn):
     assert turn.said == ["Shields up."] and turn.asked == 1
 
 
+@pytest.mark.parametrize("sentence", ["Lights on, shields up.", ""])
+@pytest.mark.parametrize("words", [".", "Lights on."])
+@pytest.mark.parametrize("names", [("Lights", "Shields"), ("Shields", "Lights")])
+def test_a_response_speaks_only_for_its_own_command(turn, names, words, sentence):
+    turn.command("Lights", key("l"), responses=[words])
+    turn.command("Shields", key("o"))
+    turn.model(sentence, *map(execute, names))
+    turn.model("Shields are up.")
+    turn.run()
+    assert sorted(pressed(turn)) == ["l", "o"]
+    assert [text for text in turn.said if text != "."] == [w for w in (words, "Shields are up.") if w != "."]
+
+
+def test_two_commands_with_responses_need_no_model(turn):
+    turn.command("Lights", key("l"), responses=["Lights on."])
+    turn.command("Shields", key("o"), responses=["Shields up."])
+    turn.model("Both done.", execute("Lights"), execute("Shields"))
+    turn.run()
+    assert turn.said == ["Lights on.", "Shields up."] and turn.asked == 1
+
+
+@pytest.mark.parametrize("ident", ["", None])
+def test_calls_without_an_id_run_once(turn, ident):
+    """Some servers send none."""
+    turn.command("Gear", TAP)
+    turn.model("Gear is down.", execute("Gear"))
+    turn._answers[0].choices[0].message.tool_calls[0].id = ident
+    turn.model("The gear is out.")
+    turn.run()
+    assert pressed(turn) == ["n"] and turn.said == ["The gear is out."]
+
+
 def test_a_model_that_never_stops_is_stopped(turn):
     turn.command("Gear", TAP)
     for _ in range(MAX_COMMAND_ROUNDS + 1):
@@ -161,6 +196,36 @@ def test_a_long_sequence_says_what_runs_and_is_confirmed_at_the_end(turn):
     # The support model that writes the waiting line is not there in a test.
     assert seen[0] == ("said", "Landing Sequence.")
     assert seen[-2:] == [("press", "u"), ("said", "We have landed.")]
+
+
+@pytest.mark.parametrize("line", ["Well then, let me go and see about that landing now, Captain", None])
+def test_a_long_sequence_is_not_silent_when_the_support_model_has_no_line(turn, monkeypatch, line):
+    def support(*_args, **_kwargs):
+        if not line:
+            raise RuntimeError("the support model is gone")
+        return SimpleNamespace(text=line)
+
+    spoken = threading.Event()
+    speak = turn.wingman._speak_filler
+
+    def speak_filler(text):
+        speak(text)
+        spoken.set()
+
+    def sleep(seconds):
+        if seconds > 1:
+            spoken.wait(5)
+            turn.events.append(("wait", f"{seconds:g}"))
+
+    turn.wingman.settings.filler_responses = True
+    monkeypatch.setattr(turn.wingman.filler, "_get_local_ai", lambda: SimpleNamespace(is_ready=lambda: True, support=support))
+    monkeypatch.setattr(turn.wingman.filler, "_speak", speak_filler)
+    monkeypatch.setattr(command_executor.time, "sleep", sleep)
+    turn.command("Landing Sequence", *LANDING)
+    turn.model("", execute("Landing Sequence"))
+    turn.model("We have landed.")
+    seen = [e for e in turn.run().events if e[0] in ("said", "wait")]
+    assert seen[0] == ("said", "Landing Sequence.") and seen[-1] == ("said", "We have landed.")
 
 
 @pytest.mark.parametrize("actions, seconds", [([TAP], 0.1), ([hold(2)], 2), (LANDING, 19.2), ([], 0)])
