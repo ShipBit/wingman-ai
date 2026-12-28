@@ -22,7 +22,7 @@ from http.cookiejar import DefaultCookiePolicy
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import MaxRetryError, ProtocolError, ProxyError
 
 MAX_IDLE_S = 20.0
 
@@ -63,10 +63,19 @@ class _HttpsPool(_NotTooOld, HTTPSConnectionPool):
     pass
 
 
+_POOLS = {"http": _HttpPool, "https": _HttpsPool}
+
+
 class _Adapter(HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
-        self.poolmanager.pool_classes_by_scheme = {"http": _HttpPool, "https": _HttpsPool}
+        self.poolmanager.pool_classes_by_scheme = _POOLS
+
+    def proxy_manager_for(self, *args, **kwargs):
+        """Through a proxy, on Windows also the one of the system settings."""
+        manager = super().proxy_manager_for(*args, **kwargs)
+        manager.pool_classes_by_scheme = _POOLS
+        return manager
 
 
 def _new_session() -> requests.Session:
@@ -83,6 +92,8 @@ _session = _new_session()
 
 def _closed_under_us(error: requests.ConnectionError) -> bool:
     cause = error.args[0] if error.args else None
+    if isinstance(cause, MaxRetryError) and isinstance(cause.reason, ProxyError):
+        return isinstance(cause.reason.original_error, _CLOSED)
     return isinstance(cause, ProtocolError) and any(isinstance(arg, _CLOSED) for arg in cause.args)
 
 

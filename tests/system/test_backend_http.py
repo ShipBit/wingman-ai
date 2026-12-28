@@ -153,3 +153,9 @@ def test_streams_and_other_requests_at_the_same_time(server):
     for thread in threads:
         thread.join()
     assert len(one.requests) == 22
+
+
+def test_a_proxy_gets_the_same_rules():
+    """On Windows requests also takes the proxy of the system settings."""
+    manager = backend_http._new_session().get_adapter("https://api.example").proxy_manager_for("http://127.0.0.1:1")
+    assert manager.pool_classes_by_scheme is backend_http._POOLS
