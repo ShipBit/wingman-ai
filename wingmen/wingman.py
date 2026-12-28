@@ -92,7 +92,6 @@ from services.wingman_skill_manager import WingmanSkillManager, _get_skill_folde
 from services.turn_metrics import TurnMetrics
 from services.filler_response import FillerLine, FillerResponder
 from services.held_sentence import HeldSentence
-from services import trials
 from services.decision_gate import DecisionGate
 from skills.skill_base import Skill
 
@@ -1330,7 +1329,7 @@ class Wingman:
             name = tc.function.name if tc.function else None
             if not name:
                 continue
-            if name == "execute_command" and not trials.off(trials.HELD_SENTENCE):
+            if name == "execute_command":
                 # Under its own name: how long a turn takes differs from
                 # command to command, from a tap to a landing.
                 command = self._command_of(tc)
@@ -1367,7 +1366,7 @@ class Wingman:
     def _hold_back_sentence(message, tool_calls) -> str:
         """Take the sentence off an answer that only runs commands. It goes
         into the history, the chat and the HUD when it is said, if it is."""
-        if not message.content or not only_commands(tool_calls) or trials.off(trials.HELD_SENTENCE):
+        if not message.content or not only_commands(tool_calls):
             return ""
         sentence, message.content = message.content, ""
         return sentence
