@@ -92,3 +92,10 @@ def test_the_model_is_told_about_it(turn):
     turn.model("Hello.")
     turn.run()
     assert "BEFORE A LOOKUP" in turn.wingman.get_last_context()
+
+
+@pytest.mark.parametrize("line", ["Playing your music.", "Timer is set."])
+def test_an_acting_skill_is_not_confirmed_twice(turn, line):
+    turn.model(line, ("spotify_play", {}))
+    turn.model(line)
+    assert turn.run("Do it").said == [line]

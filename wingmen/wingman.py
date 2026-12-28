@@ -53,6 +53,7 @@ from services.persistent_memory import MEMORY_TOOL_NAMES
 from services.audio_player import AudioPlayer
 from services.benchmark import Benchmark
 from services.markdown import cleanup_text
+from services.name_match import words_of
 from services.secret_keeper import SecretKeeper
 from services import speech_text
 from services.printr import Printr
@@ -945,6 +946,7 @@ class Wingman:
 
         sentence = self._set_aside_sentence(response_message, tool_calls)
         command_rounds = 0
+        announced = ""
         is_waiting_response_needed, is_summarize_needed = await self.conversation.add_gpt_response(
             response_message, tool_calls
         )
@@ -968,6 +970,7 @@ class Wingman:
                 is_summarize_needed = True
                 if interrupt and await self._announce_lookup(transcript, response_message.content, tool_calls):
                     interrupt = False
+                    announced = response_message.content
 
             # Nothing said yet in this turn: fill the wait until the answer is
             # ready. It runs across rounds — activating a capability, the tool,
@@ -1088,6 +1091,10 @@ class Wingman:
                 benchmark, tool_execution_time_ms, tool_timings
             )
         await self.metrics.broadcast_token_usage(turn_prompt_tokens, turn_completion_tokens)
+        if announced and words_of(response_message.content) == words_of(announced):
+            # The tool did something instead of finding something out, and the
+            # model had already said so next to the call.
+            return None, None, None, interrupt
         return response_message.content, response_message.content, None, interrupt
 
     # ───────────────── LLM call ───────────────── #
