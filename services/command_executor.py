@@ -7,7 +7,6 @@ keyboard/mouse/joystick/audio action dispatcher extracted from Wingman.
 import random
 import time
 import traceback
-from typing import Callable, Optional
 
 import keyboard.keyboard as keyboard
 import mouse.mouse as mouse
@@ -77,6 +76,20 @@ def needs_confirmation(command: CommandConfig) -> bool:
     )
 
 
+def duration(command: CommandConfig) -> float:
+    """Seconds a command takes, from its holds and pauses."""
+    seconds = 0.0
+    for action in command.actions or []:
+        if not action:
+            continue
+        seconds += action.wait or 0.0
+        if action.keyboard and action.keyboard.press == action.keyboard.release:
+            seconds += action.keyboard.hold or 0.1
+        if action.mouse:
+            seconds += action.mouse.hold or 0.0
+    return seconds
+
+
 def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
     """A combination recorded since 3.2.12 carries an extended flag per key
     and is played key by key with it, so Right Ctrl stays Right Ctrl. A single
@@ -91,34 +104,7 @@ def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
     )
 
 
-def _is_input(action) -> bool:
-    """Whether a step does something. A pause does not, nor does letting go of a key held since an earlier step."""
-    key = action.keyboard
-    return bool(
-        action.sc_action or action.mouse or action.write or action.audio or action.skill_action
-        or (key and (key.press or key.press == key.release))
-    )
-
-
-def _held_for(action) -> float:
-    """Seconds a step takes."""
-    seconds = action.wait or 0.0
-    if action.keyboard and action.keyboard.press == action.keyboard.release:
-        seconds += action.keyboard.hold or 0.1
-    if action.mouse:
-        seconds += action.mouse.hold or 0.0
-    return seconds
-
-
-def seconds_until_last_input(command: CommandConfig | None) -> float:
-    """How long a command runs before its last step begins. Until then it can still fail: the landing sequence cuts
-    the ship's power 19 s in, and the game refuses that to a ship that has not touched down."""
-    actions = [action for action in (command.actions if command else None) or [] if action]
-    last = max((i for i, action in enumerate(actions) if _is_input(action)), default=0)
-    return sum(_held_for(action) for action in actions[:last])
-
-
-def _play_strokes(config: CommandKeyboardConfig, on_down: Callable[[], None]) -> None:
+def _play_strokes(config: CommandKeyboardConfig) -> None:
     keys = config.keys
 
     def down():
@@ -131,7 +117,6 @@ def _play_strokes(config: CommandKeyboardConfig, on_down: Callable[[], None]) ->
 
     if config.press == config.release:
         down()
-        on_down()
         time.sleep(config.hold or 0.1)
         up()
     elif config.press:
@@ -296,10 +281,8 @@ class CommandExecutor:
     # ───────────────── Command execution ──────────────────────── #
 
     async def execute_command(
-        self, command: CommandConfig, is_instant=False, on_safe: Optional[Callable[[], None]] = None
+        self, command: CommandConfig, is_instant=False
     ) -> tuple[str | None, str]:
-        """`on_safe` is called when the command ran without an error so far and only has a key to hold or let go or a
-        pause to wait for (services/held_sentence.py). It can come more than once, and not after a key fallback."""
         if not command:
             return None, ActionFailure("Command not found", "there is no such command")
 
@@ -312,7 +295,7 @@ class CommandExecutor:
                     color=LogType.WARNING,
                 )
             else:
-                skill_results, by_key = await self._play(command, on_safe)
+                skill_results, by_key = await self._play(command)
                 await printr.print_async(
                     f"Executed {'instant' if is_instant else 'AI'} command: {command.name}",
                     color=LogType.COMMAND,
@@ -454,9 +437,7 @@ class CommandExecutor:
     async def execute_action(self, command: CommandConfig) -> list[tuple[str, str]]:
         return (await self._play(command))[0]
 
-    async def _play(
-        self, command: CommandConfig, on_safe: Optional[Callable[[], None]] = None
-    ) -> tuple[list[tuple[str, str]], bool]:
+    async def _play(self, command: CommandConfig) -> tuple[list[tuple[str, str]], bool]:
         """Runs the steps. Returns what skill actions answered, and whether a step that sets a state in the game
         was done with its key instead (KeyFallback)."""
         if not command or not command.actions:
@@ -484,19 +465,8 @@ class CommandExecutor:
             tokens = hotkey.lower().split("+")
             return any(token.startswith("num ") for token in tokens)
 
-        last_input = max((i for i, a in enumerate(command.actions) if a and _is_input(a)), default=-1)
-
-        for index, action in enumerate(command.actions):
+        for action in command.actions:
             use_inputs = True
-            # What this step still does after its key, after its mouse button, and after both.
-            after_mouse = bool(action.write or action.audio or action.skill_action)
-            after_key = bool(action.mouse) or after_mouse
-            at_the_end = bool(action.audio or action.skill_action)
-
-            def safe(more_to_come: bool, last=index == last_input):
-                if last and on_safe and not more_to_come and not by_key:
-                    on_safe()
-
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
                 if action.sc_action.action_name in POWER_CUTS:
@@ -523,7 +493,7 @@ class CommandExecutor:
             if not use_inputs:
                 pass
             elif action.keyboard and _plays_by_strokes(action.keyboard):
-                _play_strokes(action.keyboard, lambda: safe(after_key))
+                _play_strokes(action.keyboard)
             elif action.keyboard:
                 if action.keyboard.hotkey_codes and not contains_numpad_key(
                     action.keyboard.hotkey
@@ -543,7 +513,6 @@ class CommandExecutor:
                             action.keyboard.hotkey_codes[0],
                             0 + (1 if action.keyboard.hotkey_extended else 0),
                         )
-                        safe(after_key)
                         time.sleep(hold)
                         keyboard.direct_event(
                             action.keyboard.hotkey_codes[0],
@@ -551,7 +520,6 @@ class CommandExecutor:
                         )
                     else:
                         keyboard.press(code)
-                        safe(after_key)
                         time.sleep(hold)
                         keyboard.release(code)
                 else:
@@ -592,7 +560,6 @@ class CommandExecutor:
                     if action.mouse.button:
                         if action.mouse.hold:
                             mouse.press(button=action.mouse.button)
-                            safe(after_mouse)
                             time.sleep(action.mouse.hold)
                             mouse.release(button=action.mouse.button)
                         else:
@@ -608,7 +575,6 @@ class CommandExecutor:
             if action.write:
                 keyboard.write(action.write)
 
-            safe(at_the_end)
             if action.wait:
                 time.sleep(action.wait)
 

@@ -79,7 +79,7 @@ from services.command_executor import (
     ActionFailure,
     CommandExecutor,
     KeyFallback,
-    seconds_until_last_input,
+    duration,
 )
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
@@ -91,7 +91,6 @@ from services.wingman_mcp_manager import WingmanMcpManager
 from services.wingman_skill_manager import WingmanSkillManager, _get_skill_folder_from_module
 from services.turn_metrics import TurnMetrics
 from services.filler_response import FillerLine, FillerResponder
-from services.held_sentence import HeldSentence
 from services.decision_gate import DecisionGate
 from skills.skill_base import Skill
 
@@ -111,8 +110,12 @@ SPEECH_MARKUP = re.compile(r"<(?:(?i:break\b[^<>]*|/?verbatim\s*)|[a-z]+)>")
 
 
 LONG_COMMAND_S = 2.0
-"""A command that can still fail after this long gets a waiting line at once:
-its own sentence has to wait until then."""
+"""A command that takes longer than this gets a waiting line at once: what
+there is to say about it is only said once it is through."""
+
+MAX_COMMAND_ROUNDS = 10
+"""How often one turn may answer with commands. A model that sends the same
+key again and again is stopped here and has to put it into words."""
 
 
 def only_commands(tool_calls) -> bool:
@@ -927,32 +930,15 @@ class Wingman:
         turn_prompt_tokens = usage.input_tokens
         turn_completion_tokens = usage.output_tokens
 
-        sentence = self._hold_back_sentence(response_message, tool_calls)
+        sentence = self._set_aside_sentence(response_message, tool_calls)
+        command_rounds = 0
         is_waiting_response_needed, is_summarize_needed = await self.conversation.add_gpt_response(
             response_message, tool_calls
         )
         interrupt = True
 
         while tool_calls:
-            held = None
-            if sentence:
-
-                def say(message: str) -> None:
-                    nonlocal interrupt
-                    if self._stop_turn_filler():
-                        interrupt = False
-                    self.threaded_execution(self.play_to_user, message, not interrupt)
-                    printr.print(
-                        message,
-                        color=LogType.POSITIVE,
-                        source=LogSource.WINGMAN,
-                        source_name=self.name,
-                        wingman_name=self.name,
-                    )
-                    interrupt = False
-
-                held = HeldSentence(sentence, len(tool_calls), say)
-            elif is_waiting_response_needed and response_message.content:
+            if is_waiting_response_needed and response_message.content:
                 if self._stop_turn_filler():
                     interrupt = False
                 message = response_message.content
@@ -973,7 +959,7 @@ class Wingman:
             # the model writing the answer — and is stopped by the caller.
             if interrupt and self._turn_filler is None:
                 self._turn_filler = await self._start_filler(transcript, tool_calls)
-                if held and not self._turn_filler and self._long_command(tool_calls):
+                if sentence and not self._turn_filler and self._long_command(tool_calls):
                     # No waiting line to be had: the name of the command says
                     # what is going on without claiming that it is done.
                     self._speak_filler(f"{self._long_command(tool_calls)}.")
@@ -981,16 +967,17 @@ class Wingman:
 
             tool_start = time.perf_counter()
             already_due = questions_due()
+            command_results: list[str] = []
             instant_response, skill, iteration_timings = await self._handle_tool_calls(
-                tool_calls, held
+                tool_calls, command_results
             )
             only_asks = questions_due() - already_due == len(tool_calls)
-            if held and held.all_ran and held.said:
-                await self.conversation.add_assistant_message(held.text)
-            elif held and not held.all_ran:
+            command_rounds += bool(command_results)
+            ran = [r for r in command_results if not isinstance(r, (ActionFailure, KeyFallback))]
+            if sentence and len(ran) < len(tool_calls):
                 # The model tells, with the reason in front of it, also when
                 # another command of the answer had a response of its own.
-                is_summarize_needed = True
+                sentence = ""
                 instant_response = None
             tool_execution_time_ms += (time.perf_counter() - tool_start) * 1000
             tool_timings.extend(iteration_timings)
@@ -1010,7 +997,8 @@ class Wingman:
 
             if is_summarize_needed and not only_asks:
                 llm_start = time.perf_counter()
-                completion = await self._llm_call(True)
+                allow_tool_calls = command_rounds < MAX_COMMAND_ROUNDS
+                completion = await self._llm_call(allow_tool_calls)
                 llm_processing_time_ms += (time.perf_counter() - llm_start) * 1000
 
                 if completion is None:
@@ -1027,13 +1015,17 @@ class Wingman:
                     return None, None, None, True
 
                 response_message, tool_calls, usage = await self._process_completion(
-                    completion
+                    completion, allow_tool_calls
                 )
                 self.metrics.add_call_usage(usage, tool_names(tool_calls))
                 turn_prompt_tokens = usage.input_tokens
                 turn_completion_tokens += usage.output_tokens
 
-                sentence = self._hold_back_sentence(response_message, tool_calls)
+                if not tool_calls and not response_message.content:
+                    # Nothing to add: what it wrote next to the commands is
+                    # true by now.
+                    response_message.content = sentence
+                sentence = self._set_aside_sentence(response_message, tool_calls)
                 is_waiting_response_needed, is_summarize_needed = (
                     await self.conversation.add_gpt_response(response_message, tool_calls)
                 )
@@ -1287,18 +1279,10 @@ class Wingman:
 
     # ───────────────── Tool calls ───────────────── #
 
-    async def _handle_tool_calls(self, tool_calls, held: HeldSentence | None = None):
+    async def _handle_tool_calls(self, tool_calls, command_results: list[str]):
         async def execute_command(command):
-            if not held:
-                return await self.command_executor.execute_command(command)
-            if command and command.responses:
-                held.drop()  # it has a response of its own, said by the tool executor
-            answer, result = await self.command_executor.execute_command(
-                command, on_safe=held.nothing_left_to_fail
-            )
-            if answer:
-                held.drop()
-            held.finished(result)
+            answer, result = await self.command_executor.execute_command(command)
+            command_results.append(result)
             return answer, result
 
         return await self.tool_executor.handle_tool_calls(
@@ -1335,7 +1319,7 @@ class Wingman:
                 command = self._command_of(tc)
                 if command:
                     names.append(command.name)
-                    immediate = immediate or seconds_until_last_input(command) > LONG_COMMAND_S
+                    immediate = immediate or duration(command) > LONG_COMMAND_S
                     continue
             if name.startswith("activate_"):
                 # "activate mcp server" tells the model nothing; what is being
@@ -1363,9 +1347,13 @@ class Wingman:
         )
 
     @staticmethod
-    def _hold_back_sentence(message, tool_calls) -> str:
-        """Take the sentence off an answer that only runs commands. It goes
-        into the history, the chat and the HUD when it is said, if it is."""
+    def _set_aside_sentence(message, tool_calls) -> str:
+        """Take the sentence off an answer that only runs commands.
+
+        It was written before anything happened, and the model may have sent
+        only the first of several commands. So it neither is spoken nor ends
+        the turn: the model answers once it has seen what the commands did, as
+        it does without a sentence. If it then has nothing to say, this is it."""
         if not message.content or not only_commands(tool_calls):
             return ""
         sentence, message.content = message.content, ""
@@ -1381,10 +1369,10 @@ class Wingman:
         return self.command_executor.get_command(arguments.get("command_name", ""))
 
     def _long_command(self, tool_calls) -> str | None:
-        """The first of the commands that can still fail after LONG_COMMAND_S."""
+        """The first of the commands that takes longer than LONG_COMMAND_S."""
         for tool_call in tool_calls:
             command = self._command_of(tool_call)
-            if command and seconds_until_last_input(command) > LONG_COMMAND_S:
+            if command and duration(command) > LONG_COMMAND_S:
                 return command.name
         return None
 
