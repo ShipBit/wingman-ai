@@ -77,10 +77,3 @@ def test_no_waiting_line_where_it_does_not_belong(turn, actions, config):
     turn.model("Done.")
     turn.run("Landing")
     assert "Landing." not in turn.said
-
-
-def test_switched_off_it_is_as_before(turn, monkeypatch, broken):
-    monkeypatch.setenv("WINGMAN_OFF", "instant-command")
-    turn.command("Gear", TAP, instant_activation=["gear down"])
-    turn.model("Gear is down.")
-    assert turn.run("Gear down").said == ["Gear is down."]

@@ -16,7 +16,6 @@ from api.interface import CommandConfig, CommandKeyboardConfig, WingmanConfig
 from services.audio_library import AudioLibrary
 from services.name_match import without_name, words_of
 from services.printr import Printr
-from services import trials
 
 printr = Printr()
 
@@ -357,7 +356,7 @@ class CommandExecutor:
     async def _broke(self, command: CommandConfig) -> str | None:
         """The line for an instant command that broke. Without one the model would be asked for a confirmation next,
         and nothing in front of it says that the command did not run."""
-        if not self.on_refused or trials.off(trials.INSTANT_COMMAND):
+        if not self.on_refused:
             return None
         return await self.on_refused(command.name, "", "something went wrong")
 

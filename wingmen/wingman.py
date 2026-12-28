@@ -82,7 +82,6 @@ from services.command_executor import (
     duration,
     needs_confirmation,
 )
-from services import trials
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
 from services.skill_registry import SkillRegistry
@@ -1319,7 +1318,7 @@ class Wingman:
             and not needs_confirmation(command)  # it is asked about first
             and set(command.responses or []) != {"."}  # meant to run without a word
         ]
-        if not long or trials.off(trials.INSTANT_COMMAND):
+        if not long:
             return
         names = [command.name for command in long]
         self._turn_filler = self.filler.start(
