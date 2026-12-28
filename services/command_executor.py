@@ -16,6 +16,7 @@ from api.interface import CommandConfig, CommandKeyboardConfig, WingmanConfig
 from services.audio_library import AudioLibrary
 from services.name_match import without_name, words_of
 from services.printr import Printr
+from services import trials
 
 printr = Printr()
 
@@ -74,6 +75,20 @@ def needs_confirmation(command: CommandConfig) -> bool:
         action and action.sc_action is not None and action.sc_action.action_name in ASK_FIRST
         for action in command.actions or []
     )
+
+
+def duration(command: CommandConfig) -> float:
+    """Seconds a command takes, from its holds and pauses."""
+    seconds = 0.0
+    for action in command.actions or []:
+        if not action:
+            continue
+        seconds += action.wait or 0.0
+        if action.keyboard and action.keyboard.press == action.keyboard.release:
+            seconds += action.keyboard.hold or 0.1
+        if action.mouse:
+            seconds += action.mouse.hold or 0.0
+    return seconds
 
 
 def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
@@ -155,7 +170,7 @@ class CommandExecutor:
         on_add_forced_commands=None,  # async callable: add_forced_assistant_command_calls
         on_execute_skill_action=None,  # async (skill_name, function_name, parameters) -> (func_resp, instant_resp)
         propose=None,
-        on_refused=None,  # async (label, status) -> the line that says why it did not run
+        on_refused=None,  # async (label, status, reason=) -> the line that says why it did not run
     ):
         self.config = config
         self.audio_library = audio_library
@@ -207,43 +222,47 @@ class CommandExecutor:
 
         return None, False
 
+    def instant_commands(self, transcript: str) -> list[CommandConfig]:
+        """The commands whose phrase this is, word for word."""
+        commands_by_phrase: dict[tuple[str, ...], list[CommandConfig]] = {}
+        for command in self.config.commands or []:
+            for phrase in command.instant_activation or []:
+                key = tuple(words_of(phrase))
+                if not key:
+                    continue
+                # "Lower landing gear" and "lower landing gear." are one
+                # phrase, and a command copied into the list twice is one
+                # command. Both used to fire it twice, and a toggle fired
+                # twice ends where it started.
+                listed = commands_by_phrase.setdefault(key, [])
+                if all(other.name != command.name for other in listed):
+                    listed.append(command)
+
+        # Compared word by word: the speech model adds punctuation and
+        # capitals, and with voice activation the sentence opens with the
+        # wingman's name. Neither is part of the phrase.
+        words = words_of(transcript)
+        phrase = next(
+            (
+                candidate
+                for candidate in (tuple(words), tuple(without_name(words, self.wingman_name)))
+                if candidate in commands_by_phrase
+            ),
+            None,
+        )
+
+        return commands_by_phrase[phrase] if phrase else []
+
     async def _execute_instant_activation_command(
         self, transcript: str
     ) -> tuple[list[CommandConfig], list[str], dict[str, str]] | None:
         if not self.config.commands:
             return None
         try:
-            commands_by_phrase: dict[tuple[str, ...], list[CommandConfig]] = {}
-            for command in self.config.commands:
-                for phrase in command.instant_activation or []:
-                    key = tuple(words_of(phrase))
-                    if not key:
-                        continue
-                    # "Lower landing gear" and "lower landing gear." are one
-                    # phrase, and a command copied into the list twice is one
-                    # command. Both used to fire it twice, and a toggle fired
-                    # twice ends where it started.
-                    listed = commands_by_phrase.setdefault(key, [])
-                    if all(other.name != command.name for other in listed):
-                        listed.append(command)
-
-            # Compared word by word: the speech model adds punctuation and
-            # capitals, and with voice activation the sentence opens with the
-            # wingman's name. Neither is part of the phrase.
-            words = words_of(transcript)
-            phrase = next(
-                (
-                    candidate
-                    for candidate in (tuple(words), tuple(without_name(words, self.wingman_name)))
-                    if candidate in commands_by_phrase
-                ),
-                None,
-            )
-
-            if not phrase:
+            commands = self.instant_commands(transcript)
+            if not commands:
                 return None
 
-            commands = commands_by_phrase[phrase]
             instant_responses = []
             completed = []
             results = {}
@@ -323,6 +342,8 @@ class CommandExecutor:
             spoken = None
             if is_instant and self.on_refused and error.status:
                 spoken = await self.on_refused(command.name, error.status)
+            elif is_instant:
+                spoken = await self._broke(command)
             reason = reason_for(error.status) if error.status else str(error)
             return spoken, ActionFailure(f"It did not run: {reason}.", reason)
         except Exception as e:
@@ -331,7 +352,14 @@ class CommandExecutor:
                 color=LogType.ERROR,
             )
             printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)
-            return None, ActionFailure("ERROR DURING PROCESSING")
+            return await self._broke(command) if is_instant else None, ActionFailure("ERROR DURING PROCESSING")
+
+    async def _broke(self, command: CommandConfig) -> str | None:
+        """The line for an instant command that broke. Without one the model would be asked for a confirmation next,
+        and nothing in front of it says that the command did not run."""
+        if not self.on_refused or trials.off(trials.INSTANT_COMMAND):
+            return None
+        return await self.on_refused(command.name, "", "something went wrong")
 
     # ───────────────── Tool definition ───────────────────────── #
 

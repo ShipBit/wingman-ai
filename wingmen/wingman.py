@@ -74,7 +74,15 @@ from services.action_confirmation import Confirmation
 from services import action_speech
 from services.action_origin import player_action, questions_due
 from services.sc_telemetry.service import ScTelemetryService
-from services.command_executor import KEY_FALLBACK_NOTE, ActionFailure, CommandExecutor, KeyFallback
+from services.command_executor import (
+    KEY_FALLBACK_NOTE,
+    ActionFailure,
+    CommandExecutor,
+    KeyFallback,
+    duration,
+    needs_confirmation,
+)
+from services import trials
 from services.tool_executor import ToolExecutor
 from services.provider_factory import ProviderFactory
 from services.skill_registry import SkillRegistry
@@ -101,6 +109,10 @@ TOOL_MARKUP = re.compile(r"<[^\s<>\d][^<>\n]{0,80}>")
 # (<break time="400ms" />), spelled-out codes (<verbatim>3B</verbatim>) and
 # <sigh> for [sigh]. A closing tag other than </verbatim> is none of them.
 SPEECH_MARKUP = re.compile(r"<(?:(?i:break\b[^<>]*|/?verbatim\s*)|[a-z]+)>")
+
+
+LONG_COMMAND_S = 2.0
+"""An instant command that takes longer than this gets a waiting line at once."""
 
 
 def tool_names(tool_calls) -> list[str]:
@@ -214,7 +226,7 @@ class Wingman:
             on_add_forced_commands=self.conversation.add_forced_assistant_command_calls,
             on_execute_skill_action=self.execute_skill_command_action,
             propose=self.propose_action,
-            on_refused=lambda label, status: action_speech.refused(self, label, status),
+            on_refused=lambda label, status, reason="": action_speech.refused(self, label, status, reason),
         )
 
         # --- Metrics service ---
@@ -856,6 +868,7 @@ class Wingman:
 
         await self.add_user_message(transcript, images=images)
 
+        self._cover_long_commands(transcript, self.command_executor.instant_commands(transcript))
         benchmark.start_snapshot("Instant activation commands")
         instant_response, instant_command_executed = await self.command_executor.try_instant_activation(
             transcript=transcript
@@ -1293,6 +1306,34 @@ class Wingman:
             backstory=self.config.prompts.backstory or "",
         )
 
+    def _cover_long_commands(self, transcript: str, commands: list[CommandConfig | None]) -> None:
+        """A command picked without the main model is confirmed once it is
+        through, and the landing sequence takes 19 seconds. Say at once that it
+        runs: the support model's waiting line, which never claims that
+        something is done, or else the name of the command."""
+        long = [
+            command
+            for command in commands
+            if command
+            and duration(command) > LONG_COMMAND_S
+            and not needs_confirmation(command)  # it is asked about first
+            and set(command.responses or []) != {"."}  # meant to run without a word
+        ]
+        if not long or trials.off(trials.INSTANT_COMMAND):
+            return
+        names = [command.name for command in long]
+        self._turn_filler = self.filler.start(
+            request=transcript,
+            tool_names=names,
+            immediate=True,
+            name=self.name,
+            backstory=self.config.prompts.backstory or "",
+        )
+        if not self._turn_filler:
+            self._turn_filler = FillerLine(tuple(names))
+            self._turn_filler.spoken = self._turn_filler.finished = True
+            self._speak_filler(f"{', '.join(names)}.")
+
     def _stop_turn_filler(self, learn: bool = True) -> bool:
         """Stop this turn's filler line. True if it was spoken."""
         line, self._turn_filler = self._turn_filler, None
@@ -1319,6 +1360,7 @@ class Wingman:
         )
         if not name:
             return False, None
+        self._cover_long_commands(transcript, [self.command_executor.get_command(name)])
         return await self._run_decided_command(name)
 
     async def _run_decided_command(self, name: str) -> tuple[bool, str | None]:
