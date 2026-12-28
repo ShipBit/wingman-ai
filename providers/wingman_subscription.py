@@ -249,7 +249,13 @@ class WingmanSubscription:
             response.raise_for_status()
 
         json_response = response.json()
-        completion = openai.types.chat.ChatCompletion.model_validate(json_response)
+        # Built like OpenAI's own client does it, without holding the values to
+        # its lists: Gemini answers with `service_tier: "standard"` or
+        # `finish_reason: "other"`, and a strict check threw the whole answer
+        # away, command included.
+        completion = openai.types.chat.ChatCompletion.construct(**json_response)
+        if not completion.choices or completion.choices[0].message is None:
+            raise ValueError("The backend's answer carries no message.")
         self._log_request(completion, response.headers.get("x-wingman-model", deployment))
         return completion
 
