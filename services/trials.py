@@ -10,6 +10,9 @@ import os
 HELD_SENTENCE = "held-sentence"
 """A sentence written next to a command is said once the command ran."""
 
+SAY = "say"
+"""A command call brings its confirmation along (the `say` field)."""
+
 
 def off(change: str) -> bool:
     return change in (name.strip() for name in os.environ.get("WINGMAN_OFF", "").split(","))

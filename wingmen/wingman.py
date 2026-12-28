@@ -79,6 +79,7 @@ from services.command_executor import (
     ActionFailure,
     CommandExecutor,
     KeyFallback,
+    reports_more,
     seconds_until_last_input,
 )
 from services.tool_executor import ToolExecutor
@@ -91,7 +92,7 @@ from services.wingman_mcp_manager import WingmanMcpManager
 from services.wingman_skill_manager import WingmanSkillManager, _get_skill_folder_from_module
 from services.turn_metrics import TurnMetrics
 from services.filler_response import FillerLine, FillerResponder
-from services.held_sentence import HeldSentence
+from services.held_sentence import HeldSentence, arguments_of, confirmation_of
 from services import trials
 from services.decision_gate import DecisionGate
 from skills.skill_base import Skill
@@ -1292,6 +1293,8 @@ class Wingman:
         async def execute_command(command):
             if not held:
                 return await self.command_executor.execute_command(command)
+            tells_more = reports_more(command) and not trials.off(trials.SAY)
+            held.untold += tells_more
             if command and command.responses:
                 held.drop()  # it has a response of its own, said by the tool executor
             answer, result = await self.command_executor.execute_command(
@@ -1299,6 +1302,7 @@ class Wingman:
             )
             if answer:
                 held.drop()
+                held.untold -= tells_more
             held.finished(result)
             return answer, result
 
@@ -1365,21 +1369,17 @@ class Wingman:
 
     @staticmethod
     def _hold_back_sentence(message, tool_calls) -> str:
-        """Take the sentence off an answer that only runs commands. It goes
-        into the history, the chat and the HUD when it is said, if it is."""
-        if not message.content or not only_commands(tool_calls) or trials.off(trials.HELD_SENTENCE):
+        """The sentence of an answer that only runs commands: what the calls
+        say, else what stands next to them. Taken off the answer: it goes into
+        the history, the chat and the HUD when it is said, if it is."""
+        if not only_commands(tool_calls) or trials.off(trials.HELD_SENTENCE):
             return ""
-        sentence, message.content = message.content, ""
-        return sentence
+        beside, message.content = message.content, ""
+        confirmation = "" if trials.off(trials.SAY) else confirmation_of(tool_calls)
+        return confirmation or beside or ""
 
     def _command_of(self, tool_call) -> CommandConfig | None:
-        arguments = tool_call.function.arguments
-        if not isinstance(arguments, dict):  # Mistral returns a dict
-            try:
-                arguments = json.loads(arguments or "{}")
-            except (TypeError, ValueError):
-                return None
-        return self.command_executor.get_command(arguments.get("command_name", ""))
+        return self.command_executor.get_command(arguments_of(tool_call).get("command_name", ""))
 
     def _long_command(self, tool_calls) -> str | None:
         """The first of the commands that can still fail after LONG_COMMAND_S."""

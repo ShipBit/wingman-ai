@@ -87,8 +87,9 @@ class ToolExecutor:
                     continue
 
                 # try to resolve function name to a command name
-                if (len(function_args) == 0 and get_command_fn(function_name)) or (
-                    len(function_args) == 1
+                given = [name for name in function_args if name != "say"]
+                if (len(given) == 0 and get_command_fn(function_name)) or (
+                    len(given) == 1
                     and "command_name" in function_args
                     and get_command_fn(function_args["command_name"])
                     and function_name == function_args["command_name"]

@@ -17,6 +17,7 @@ from api.interface import CommandConfig, CommandKeyboardConfig, WingmanConfig
 from services.audio_library import AudioLibrary
 from services.name_match import without_name, words_of
 from services.printr import Printr
+from services import trials
 
 printr = Printr()
 
@@ -91,6 +92,13 @@ def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
     )
 
 
+def reports_more(command: CommandConfig | None) -> bool:
+    """Whether the result of a command says more than that it ran."""
+    return bool(command) and bool(
+        command.additional_context or any(action and action.skill_action for action in command.actions or [])
+    )
+
+
 def _is_input(action) -> bool:
     """Whether a step does something. A pause does not, nor does letting go of a key held since an earlier step."""
     key = action.keyboard
@@ -138,6 +146,16 @@ def _play_strokes(config: CommandKeyboardConfig, on_down: Callable[[], None]) ->
         down()
     else:
         up()
+
+
+SAY_FIELD = {
+    "type": "string",
+    "description": (
+        "What you say to the user once the command has worked: one short sentence, in character, in the "
+        "language you answer in. It is spoken only if the command worked, so do not write it anywhere else."
+    ),
+}
+"""The confirmation of a command, see services/held_sentence.py."""
 
 
 class ActionFailure(str):
@@ -443,8 +461,9 @@ class CommandExecutor:
                             "description": parameter_description,
                             "enum": [command.name for command in eligible],
                         },
+                        **({} if trials.off(trials.SAY) else {"say": SAY_FIELD}),
                     },
-                    "required": ["command_name"],
+                    "required": ["command_name"] if trials.off(trials.SAY) else ["command_name", "say"],
                 },
             },
         }
