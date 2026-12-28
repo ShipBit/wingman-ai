@@ -1,6 +1,8 @@
 """A command started by its exact phrase has no model call before it. When it
 breaks, the user hears that, and a long one is not silent until its end."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from services import command_executor
@@ -77,3 +79,20 @@ def test_no_waiting_line_where_it_does_not_belong(turn, actions, config):
     turn.model("Done.")
     turn.run("Landing")
     assert "Landing." not in turn.said
+
+
+def test_long_instant_command_when_the_support_model_has_no_usable_line(turn, monkeypatch):
+    turn.command("Landing", {"keyboard": {"hotkey": "n", "hold": 0.1}}, {"wait": 7}, {"keyboard": {"hotkey": "u"}}, instant_activation=["Landing sequence"])
+    turn.wingman.settings.filler_responses = True
+    ai = SimpleNamespace(is_ready=lambda: True, support=lambda *a, **k: SimpleNamespace(text="Well then, let me go and see about that landing now, Captain"))
+    turn.wingman.filler._get_local_ai = lambda: ai
+    def sleep(s):
+        import time as t
+        if s > 1:
+            t.sleep(0.4)
+            turn.events.append(("wait", s))
+    monkeypatch.setattr(command_executor.time, "sleep", sleep)
+    turn.model("We are down.")
+    turn.run("Landing sequence")
+    kinds = [e for e in turn.events if e[0] in ("said", "wait")]
+    assert kinds[0][0] == "said", kinds

@@ -1327,6 +1327,7 @@ class Wingman:
             immediate=True,
             name=self.name,
             backstory=self.config.prompts.backstory or "",
+            fallback=f"{', '.join(names)}.",
         )
         if not self._turn_filler:
             self._turn_filler = FillerLine(tuple(names))
