@@ -318,6 +318,7 @@ class Wingman:
 
         # --- Conversation state ---
         self.last_gpt_call = None
+        self._llm_calls = 0
 
         # --- System One decisions (settings.decision_model.enabled) ---
         self.decision_gate = DecisionGate(wingman_name=name, settings=settings)
@@ -978,6 +979,12 @@ class Wingman:
                     # what is going on without claiming that it is done.
                     self._speak_filler(f"{self._long_command(tool_calls)}.")
                     interrupt = False
+            elif not interrupt and only_commands(tool_calls) and self._long_command(tool_calls):
+                # A later round. The line of the first one covers this command
+                # only if there was one or it is still on its way.
+                line = self._turn_filler
+                if not line or line.finished and not line.spoken:
+                    self._speak_filler(f"{self._long_command(tool_calls)}.")
 
             tool_start = time.perf_counter()
             already_due = questions_due()
@@ -1018,6 +1025,7 @@ class Wingman:
             if is_summarize_needed and not only_asks:
                 llm_start = time.perf_counter()
                 allow_tool_calls = command_rounds < MAX_COMMAND_ROUNDS
+                calls = self._llm_calls
                 completion = await self._llm_call(allow_tool_calls)
                 llm_processing_time_ms += (time.perf_counter() - llm_start) * 1000
 
@@ -1032,6 +1040,11 @@ class Wingman:
                     await self.metrics.broadcast_token_usage(
                         turn_prompt_tokens, turn_completion_tokens
                     )
+                    if sentence and self._llm_calls == calls + 1:
+                        # The commands ran and only the model is gone. Not when
+                        # the user has asked for something else meanwhile.
+                        await self.conversation.add_assistant_message(sentence)
+                        return sentence, sentence, None, interrupt
                     return None, None, None, True
 
                 response_message, tool_calls, usage = await self._process_completion(
@@ -1041,10 +1054,12 @@ class Wingman:
                 turn_prompt_tokens = usage.input_tokens
                 turn_completion_tokens += usage.output_tokens
 
-                if not tool_calls and not response_message.content:
+                if not tool_calls and not response_message.content.strip():
                     # Nothing to add: what it wrote next to the commands is
                     # true by now.
                     response_message.content = sentence
+                    if not sentence:
+                        break  # an empty message in the history is refused by some providers
                 sentence = self._set_aside_sentence(response_message, tool_calls)
                 is_waiting_response_needed, is_summarize_needed = (
                     await self.conversation.add_gpt_response(response_message, tool_calls)
@@ -1133,6 +1148,7 @@ class Wingman:
     async def _llm_call(self, allow_tool_calls: bool = True):
         thiscall = time.time()
         self.last_gpt_call = thiscall
+        self._llm_calls += 1
 
         # Without tool calls the tools still go along, with tool_choice
         # "none": they come first in the request, and leaving them out made
@@ -1399,7 +1415,7 @@ class Wingman:
         it does without a sentence. If it then has nothing to say, this is it."""
         if not message.content or not only_commands(tool_calls):
             return ""
-        sentence, message.content = message.content, ""
+        sentence, message.content = message.content.strip(), ""
         return sentence
 
     def _command_of(self, tool_call) -> CommandConfig | None:
