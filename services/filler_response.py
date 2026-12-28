@@ -71,6 +71,10 @@ MIN_SAMPLES = 2
 SPEAK_MARGIN_S = 1.0
 """How much earlier than the answer the line must be ready to be worth it.
 A line still playing when the answer is ready holds the answer back."""
+MIN_REST_S = 1.5
+"""A line from the main model is there at once, but the answer has to wait
+until it is spoken. After a tool that is usually answered faster than this it
+would only be in the way."""
 BACKSTORY_TOKENS = 300
 REQUEST_TOKENS = 200
 
@@ -208,6 +212,22 @@ class FillerResponder:
             expected = max(r.value for r in rests)
             ready = FILLER_DELAY_S + self._latency.value + SPEAK_MARGIN_S
         return expected if expected < ready else None
+
+    def announce(self, text: str, request: str, tool_names: list[str]) -> Optional[tuple[str, "FillerLine"]]:
+        """The line the main model wrote next to its tool call, when it is fit
+        to be spoken, and the entry that times the rest of the turn. The rules
+        are those of a line of our own: short, no question, no made-up number.
+        """
+        if not getattr(self._settings, "filler_responses", False) or not tool_names:
+            return None
+        line = clean_filler(text, request)
+        if not line:
+            return None
+        with self._lock:
+            rests = [self._rest.get(name) for name in tool_names]
+        if all(r and r.known for r in rests) and max(r.value for r in rests) < MIN_REST_S:
+            return None
+        return line, FillerLine(tuple(tool_names), skipped=True)
 
     def start(
         self,
