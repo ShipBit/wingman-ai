@@ -30,7 +30,7 @@ def no_json():
 )
 def test_a_server_error_is_told_to_the_user(monkeypatch, status, body, toast):
     response = SimpleNamespace(status_code=status, text="<html>Bad Gateway</html>", json=body)
-    monkeypatch.setattr(subscription_module.requests, "post", lambda **_: response)
+    monkeypatch.setattr(subscription_module.backend_http, "post", lambda **_: response)
     shown, logged = [], []
     ws = WingmanSubscription.__new__(WingmanSubscription)
     ws.settings = SimpleNamespace(base_url="http://backend")

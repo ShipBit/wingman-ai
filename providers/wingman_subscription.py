@@ -26,6 +26,7 @@ from providers.interfaces import (
     tts_provider,
     llm_provider,
 )
+from services import backend_http
 from services.audio_player import AudioPlayer
 from services.openai_utils import get_minimal_reasoning_by_model
 from services.printr import Printr
@@ -160,7 +161,7 @@ class WingmanSubscription:
             # OpenAI takes a single language hint, not a list.
             if languages:
                 data["language"] = languages[0]
-            response = requests.post(
+            response = backend_http.post(
                 url=f"{self.settings.base_url}/api/v1/audio/transcriptions",
                 files=files,
                 data=data,
@@ -214,7 +215,7 @@ class WingmanSubscription:
         # backend hashes it with the account, so it carries nothing else.
         if session:
             headers["x-wingman-session"] = session
-        response = requests.post(
+        response = backend_http.post(
             url=f"{self.settings.base_url}/api/v1/chat/completions",
             headers=headers,
             json=data,
@@ -423,7 +424,7 @@ class WingmanSubscription:
 
         def buffer_generator():
             nonlocal substituted
-            with requests.post(
+            with backend_http.post(
                 url=f"{self.settings.base_url}/api/v1/audio/speech",
                 json=data,
                 headers=self._get_headers(),
@@ -492,7 +493,7 @@ class WingmanSubscription:
         audio_player: AudioPlayer,
         wingman_name: str,
     ):
-        response = requests.post(
+        response = backend_http.post(
             url=f"{self.settings.base_url}/api/v1/audio/speech",
             headers=self._get_headers(),
             json=data,
@@ -528,7 +529,7 @@ class WingmanSubscription:
         # An image takes 7 to 15 seconds. In a thread, so Core keeps talking to
         # the client and listening meanwhile.
         response = await asyncio.to_thread(
-            requests.post,
+            backend_http.post,
             url=f"{self.settings.base_url}/api/v1/images/generations",
             headers=self._get_headers(),
             json=data,
