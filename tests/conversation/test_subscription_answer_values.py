@@ -17,7 +17,7 @@ def _ask(monkeypatch, body: dict):
         raise_for_status=lambda: None,
     )
     monkeypatch.setattr(
-        subscription_module.requests, "post", lambda **kwargs: response
+        subscription_module.backend_http, "post", lambda **kwargs: response
     )
     ws = WingmanSubscription.__new__(WingmanSubscription)
     ws.settings = SimpleNamespace(base_url="http://backend")
