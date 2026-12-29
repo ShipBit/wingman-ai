@@ -288,7 +288,7 @@ class CommandExecutor:
         self, command: CommandConfig, is_instant=False
     ) -> tuple[str | None, str]:
         if not command:
-            return None, "Command not found"
+            return None, ActionFailure("Command not found", "there is no such command")
 
         try:
             skill_results: list[tuple[str, str]] = []
@@ -580,11 +580,10 @@ class CommandExecutor:
                 except ImportError:
                     mouse_denied = True
                 if mouse_denied:
-                    await printr.print_async(
-                        f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: mouse actions on Linux need root or uinput access.",
-                        color=LogType.ERROR,
+                    raise ActionRejected(
+                        f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: "
+                        "mouse actions on Linux need root or uinput access."
                     )
-                    return collected, by_key
 
             if action.write:
                 keyboard.write(action.write)
