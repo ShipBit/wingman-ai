@@ -18,6 +18,7 @@ import secrets
 import threading
 import webbrowser
 
+from api.enums import LogSource, LogType
 from skills.skill_base import Skill, tool
 from skills.sc_accountant.erp_feed import capture_once
 
@@ -82,7 +83,8 @@ def normalized_mode(value: Any) -> str:
 
 CAPTURE_DELAY_SECONDS = 2
 """Wait this long after an event before booking, so a burst is one capture."""
-DIALOG_ONCE = "SC_Accountant.dashboard"
+CARD_DELAY_SECONDS = 15
+"""The client is still loading before that, and would miss the startup card."""
 
 
 class _Books:
@@ -101,6 +103,7 @@ class _Books:
         self.users = 0
         self.engine = None
         self.server = None
+        self.announced = None  # The server whose card is posted or on its way.
         self.status = "Starting."
         self._capture_task = None
         self._subscription = None
@@ -257,7 +260,9 @@ class SC_Accountant(Skill):
         self._books = books
         try:
             server = await books.dashboard(int(self._property("dashboard_port", 7863)))
-            await self._show_dashboard(server, once=True)
+            if books.announced is not server:  # One card, however many Wingmen.
+                books.announced = server
+                self.wingman.run_in_thread(self._announce_dashboard, books, server)
         except Exception as error:
             self.log.warning("Accountant dashboard unavailable: " + str(error)[:300])
 
@@ -267,10 +272,30 @@ class SC_Accountant(Skill):
             await books.release()
         await super().unload()
 
-    async def _show_dashboard(self, server, *, once: bool) -> None:
+    async def _qr(self, server) -> str | None:
+        """The phone link as a PNG in base64, None without a network."""
         from skills.sc_accountant.erp_sharing import qr_png_base64
 
-        qr = await asyncio.to_thread(qr_png_base64, server.lan_url) if server.lan_url else None
+        return await asyncio.to_thread(qr_png_base64, server.lan_url) if server.lan_url else None
+
+    async def _announce_dashboard(self, books: _Books, server) -> None:
+        """Post the link and QR code in the chat, on every start."""
+        await asyncio.sleep(CARD_DELAY_SECONDS)
+        if books.server is not server:
+            return  # Unloaded or replaced while this waited.
+        qr = await self._qr(server)
+        how = "Scan with your phone, or open:" if qr else "Open on this computer:"
+        await self.printr.print_async(
+            f"Accountant dashboard ready.\n{how}\n{server.url}",
+            color=LogType.POSITIVE,
+            source=LogSource.WINGMAN,
+            source_name=self.wingman.name,
+            skill_name=self.name,
+            additional_data={"image_base64": qr} if qr else None,
+        )
+
+    async def _show_dashboard(self, server) -> None:
+        qr = await self._qr(server)
         text = (
             f"Scan the code with your phone, or open [{server.url}]({server.url}) "
             "on this computer."
@@ -281,7 +306,6 @@ class SC_Accountant(Skill):
             "Accountant dashboard",
             text,
             image=f"data:image/png;base64,{qr}" if qr else None,
-            once=DIALOG_ONCE if once else None,
         )
 
     async def _ready(self):
@@ -373,7 +397,7 @@ class SC_Accountant(Skill):
             await self._ready()
             server = await self._books.dashboard(int(self._property("dashboard_port", 7863)))
             opened = await asyncio.to_thread(webbrowser.open, server.url)
-            await self._show_dashboard(server, once=False)
+            await self._show_dashboard(server)
             return ("ERP dashboard: " if opened else "Open the ERP dashboard at ") + server.url
         except Exception as exc:
             return "Dashboard unavailable: " + str(exc)[:300]
