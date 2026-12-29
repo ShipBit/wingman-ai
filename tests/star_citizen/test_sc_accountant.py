@@ -148,6 +148,7 @@ def test_every_start_posts_one_card_with_the_qr_code(reader, tmp_path, monkeypat
         assert text.startswith("Accountant dashboard ready.")
         assert "http://127.0.0.1:17863" in text and "192.168" not in text
         assert options["additional_data"]["image_base64"]
+        assert options["wingman_name"] == "Computer"  # Shown in this Wingman's chat too.
 
 
 def test_books_from_the_old_reader_move_over_without_booking_twice(reader, tmp_path):
