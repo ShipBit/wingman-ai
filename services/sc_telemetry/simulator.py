@@ -727,6 +727,10 @@ def operator_mode(s: dict) -> str:
     return s["operator"]
 
 
+UNIVERSE_START_MS = 31_132_512_000_000
+"""Midnight before 2956-07-20, in the simulator's universe."""
+
+
 def render(state: dict, t: float | None = None, live: bool = False) -> dict:
     """The frame the game sends in this state. `t` (seconds of play) lets values drift as they do in the game;
     None keeps them still."""
@@ -764,7 +768,7 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
         "environment": {"external_temperature": s["temp"] + wobble(17.0, 0.05),
                         "breathable_atmosphere": s["breathable"], "ambient_radiation_rate": s["radiation"]},
     }
-    frame = {"actor": actor}
+    frame = {"actor": actor, "game": {"state": "GAME_STATE_IN_GAME", "debug": _debug(t, wobble)}}
     if seated:
         ship = SHIPS[s["ship"]]
         turret = s["seat"] == "turret" and ship.turret
@@ -778,6 +782,32 @@ def render(state: dict, t: float | None = None, live: bool = False) -> dict:
                 frame["vehicle"] = {"state": _vehicle(s, ship, wobble)}
             frame["weapons"] = _weapons(s, ship, t)
     return _live_only(frame) if live else frame
+
+
+def _debug(t: float | None, wobble) -> dict:
+    """The game's debug statistics, as with its option Game Telemetry Debug Info on: a steady computer, and a
+    server that stumbles for a few seconds every minute, so a trend has something to show."""
+    fps = 72.0 + wobble(7.0, 9.0) + wobble(1.3, 2.5)
+    stumble = t is not None and 40.0 <= t % 60.0 < 46.0
+    server_fps = (9.0 if stumble else 29.0) + wobble(3.1, 1.2)
+    return {
+        "fps": fps,
+        "frame_time_ms": 1000.0 / fps,
+        "main_thread_ms": 760.0 / fps,
+        "render_thread_ms": 540.0 / fps,
+        "gpu_ms": 880.0 / fps,
+        "vram": {"used_mb": int(9100 + wobble(41.0, 350.0)), "budget_mb": 12000},
+        "network": {"ping_ms": (160.0 if stumble else 38.0) + wobble(2.1, 4.0),
+                    "packet_loss_percent": 2.5 if stumble else 0.0,
+                    "bits_per_second_in": int(240_000 + wobble(4.7, 60_000.0)),
+                    "bits_per_second_out": int(56_000 + wobble(5.9, 9_000.0))},
+        "server": {"fps": server_fps, "min_frame_time_ms": 900.0 / server_fps,
+                   "max_frame_time_ms": (2600.0 if stumble else 1400.0) / server_fps,
+                   "hitch_count": 4 if stumble else 0},
+        "universe_time_unix_ms": str(UNIVERSE_START_MS + int((t or 0.0) * 1000)),
+        "shard_id": "sim_shard_010",
+        "shard_name": "SIMULATOR 010",
+    }
 
 
 def _vehicle(s: dict, ship: Ship, wobble) -> dict:
