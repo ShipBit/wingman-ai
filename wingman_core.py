@@ -1119,6 +1119,7 @@ class WingmanCore(WebSocketUser):
         self.listen_controller = ListenController(
             gate=self.voice_gate,
             on_utterance=self._on_utterance,
+            on_clip_ahead=lambda clip: self.transcription_worker.transcribe_ahead(clip),
             on_state_changed=self._on_listen_state_changed,
             on_dropped=self._on_ptt_dropped,
             on_hold_expired=self._on_hold_expired,

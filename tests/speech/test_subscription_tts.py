@@ -82,7 +82,7 @@ def backend(monkeypatch):
         state.requests.append((url, params, kwargs))
         return state.responses.pop(0)
 
-    monkeypatch.setattr(ws_module.requests, "post", post)
+    monkeypatch.setattr(ws_module.backend_http, "post", post)
     monkeypatch.setattr(ws_module.requests, "get", get)
     monkeypatch.setattr(ws_module, "_substitution_noted", False)
     return state
