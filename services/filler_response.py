@@ -217,8 +217,12 @@ class FillerResponder:
         immediate: bool,
         name: str,
         backstory: str,
+        fallback: Optional[str] = None,
     ) -> Optional[FillerLine]:
-        """Start the line on its own thread, or return None when it is off."""
+        """Start the line on its own thread, or return None when it is off.
+
+        ``fallback`` is said when the support model fails or its answer cannot
+        be used: for a command that runs so long that silence sounds broken."""
         if not getattr(self._settings, "filler_responses", False):
             return None
         if not request or not tool_names:
@@ -248,7 +252,7 @@ class FillerResponder:
         line = FillerLine(tuple(tool_names))
         threading.Thread(
             target=self._run,
-            args=(line, local_ai, system_prompt, user_message, request, immediate),
+            args=(line, local_ai, system_prompt, user_message, request, immediate, fallback),
             name="filler",
             daemon=True,
         ).start()
@@ -262,6 +266,7 @@ class FillerResponder:
         user_message: str,
         request: str,
         immediate: bool,
+        fallback: Optional[str] = None,
     ) -> None:
         started = time.perf_counter()
         try:
@@ -283,7 +288,7 @@ class FillerResponder:
                     f"Filler: support call failed:\n{traceback.format_exc()}",
                     server_only=True,
                 )
-                return
+                result = None
 
             text = clean_filler(result.text if result else None, request)
             if not text:
@@ -292,6 +297,8 @@ class FillerResponder:
                     server_only=True,
                     breadcrumb="Filler: dropped the answer.",
                 )
+                text = fallback
+            if not text:
                 return
             with line.lock:
                 if line.stopped.is_set():
