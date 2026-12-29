@@ -48,10 +48,12 @@ from api.enums import (
 from providers.interfaces import LlmInterface, TtsInterface
 from services.audio.vocabulary_tools import VOCABULARY_TOOLS
 from services.hud_service import HudService
-from services.hud_tools import HUD_TOOLS, run_hud_tool
+from services.hud_tools import HUD_TOOL_NAMES, HUD_TOOLS, run_hud_tool
+from services.persistent_memory import MEMORY_TOOL_NAMES
 from services.audio_player import AudioPlayer
 from services.benchmark import Benchmark
 from services.markdown import cleanup_text
+from services.name_match import words_of
 from services.secret_keeper import SecretKeeper
 from services import speech_text
 from services.printr import Printr
@@ -117,6 +119,17 @@ there is to say about it is only said once it is through."""
 MAX_COMMAND_ROUNDS = 10
 """How often one turn may answer with commands. A model that sends the same
 key again and again is stopped here and has to put it into words."""
+
+
+STORING_TOOLS = (MEMORY_TOOL_NAMES - {"memory_recall"}) | {"vocabulary_remember", "vocabulary_forget"} | HUD_TOOL_NAMES
+"""Tools that find nothing out. What a model writes next to them is its answer,
+and it writes that again once they are done."""
+
+
+def looks_something_up(tool_calls) -> bool:
+    """Whether the user waits for what these calls bring back."""
+    names = {call.function.name for call in tool_calls or [] if call.function}
+    return bool(names) and "execute_command" not in names and not names <= STORING_TOOLS
 
 
 def only_commands(tool_calls) -> bool:
@@ -935,6 +948,7 @@ class Wingman:
 
         sentence = self._set_aside_sentence(response_message, tool_calls)
         command_rounds = 0
+        announced = ""
         is_waiting_response_needed, is_summarize_needed = await self.conversation.add_gpt_response(
             response_message, tool_calls
         )
@@ -956,6 +970,9 @@ class Wingman:
                 interrupt = False
             else:
                 is_summarize_needed = True
+                if interrupt and await self._announce_lookup(transcript, response_message.content, tool_calls):
+                    interrupt = False
+                    announced = response_message.content
 
             # Nothing said yet in this turn: fill the wait until the answer is
             # ready. It runs across rounds — activating a capability, the tool,
@@ -1076,6 +1093,10 @@ class Wingman:
                 benchmark, tool_execution_time_ms, tool_timings
             )
         await self.metrics.broadcast_token_usage(turn_prompt_tokens, turn_completion_tokens)
+        if announced and words_of(response_message.content) == words_of(announced):
+            # The tool did something instead of finding something out, and the
+            # model had already said so next to the call.
+            return None, None, None, interrupt
         return response_message.content, response_message.content, None, interrupt
 
     # ───────────────── LLM call ───────────────── #
@@ -1326,12 +1347,42 @@ class Wingman:
             pending_tool_calls=self.conversation.pending_tool_calls,
         )
 
+    async def _announce_lookup(self, transcript: str, text: str | None, tool_calls) -> bool:
+        """Say the line the model wrote next to a lookup. False when there is
+        none to say; then the support model's line covers the wait."""
+        if not text or not looks_something_up(tool_calls):
+            return False
+        names, _immediate = await self._filler_tools(tool_calls)
+        announcement = self.filler.announce(text, transcript, names)
+        if not announcement:
+            return False
+        if self._stop_turn_filler(learn=False):
+            return True  # the support model's line was faster, in a round before this one
+        line, self._turn_filler = announcement
+        self._speak_filler(line)
+        return True
+
     async def _start_filler(self, transcript: str, tool_calls) -> FillerLine | None:
         """Start the filler line for the rest of this turn, if it applies.
 
         Immediate when a tool's skill asks for a waiting response; otherwise
         only once the turn has gone on for ``FILLER_DELAY_S``.
         """
+        names, immediate = await self._filler_tools(tool_calls)
+        if not names:
+            return None
+        return self.filler.start(
+            request=transcript,
+            tool_names=names,
+            immediate=immediate,
+            name=self.name,
+            backstory=self.config.prompts.backstory or "",
+            fallback=f"{long}." if (long := self._long_command(tool_calls)) else None,
+        )
+
+    async def _filler_tools(self, tool_calls) -> tuple[list[str], bool]:
+        """What the called tools are named in a filler line, and whether one
+        of them always takes long."""
         names = []
         immediate = False
         for tc in tool_calls:
@@ -1361,16 +1412,7 @@ class Wingman:
             skill = self.tool_skills.get(tc.function.name)
             if skill and await skill.is_waiting_response_needed(tc.function.name):
                 immediate = True
-        if not names:
-            return None
-        return self.filler.start(
-            request=transcript,
-            tool_names=names,
-            immediate=immediate,
-            name=self.name,
-            backstory=self.config.prompts.backstory or "",
-            fallback=f"{long}." if (long := self._long_command(tool_calls)) else None,
-        )
+        return names, immediate
 
     def _cover_long_commands(self, transcript: str, commands: list[CommandConfig | None]) -> None:
         """A command picked without the main model is confirmed once it is
