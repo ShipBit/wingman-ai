@@ -17,7 +17,7 @@ from providers.edge import Edge, get_edge_voices
 from providers.elevenlabs import ElevenLabs
 from providers.hume import Hume
 from providers.inworld import Inworld
-from providers.open_ai import OpenAi, OpenAiCompatibleTts
+from providers.open_ai import NotOfferedError, OpenAi, OpenAiCompatibleTts
 from providers.wingman_subscription import WingmanSubscription
 from providers.xvasynth import XVASynth
 from providers.pocket_tts import PocketTTS
@@ -293,18 +293,23 @@ class VoiceService:
         as_written: bool = False,
     ):
         openai = OpenAi(api_key=api_key)
-        await self._run_playback(
-            openai.play_audio(
-                text=self._spoken(text, TtsProvider.OPENAI, as_written),
-                voice=voice,
-                model=model,
-                speed=speed,
-                sound_config=sound_config,
-                audio_player=self.audio_player,
-                wingman_name="system",
-                stream=stream,
+        try:
+            await self._run_playback(
+                openai.play_audio(
+                    text=self._spoken(text, TtsProvider.OPENAI, as_written),
+                    voice=voice,
+                    model=model,
+                    speed=speed,
+                    sound_config=sound_config,
+                    audio_player=self.audio_player,
+                    wingman_name="system",
+                    stream=stream,
+                )
             )
-        )
+        except NotOfferedError:
+            self.printr.toast_error(
+                "OpenAI has switched off its voices. Please select another Text to Speech provider."
+            )
 
     # POST /play/openai-compatible
     async def play_openai_compatible_tts(

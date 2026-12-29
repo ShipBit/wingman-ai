@@ -95,6 +95,8 @@ _IGNORED_EXCEPTIONS = {
     # The conversation no longer fits the model's context window. Core shows
     # it to the user; it is a usage limit, not a bug.
     "ContextOverflowError",
+    # The provider no longer has the AI model or voice the user picked.
+    "NotOfferedError",
     # An OAuth MCP server waits for the user to press Authorize. It arrives
     # inside the ExceptionGroup of the MCP transport.
     "NeedsAuthorization",
