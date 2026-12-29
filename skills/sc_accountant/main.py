@@ -291,6 +291,8 @@ class SC_Accountant(Skill):
             source=LogSource.WINGMAN,
             source_name=self.wingman.name,
             skill_name=self.name,
+            # Sent from a thread of its own, where Printr finds no Wingman.
+            wingman_name=self.wingman.name,
             additional_data={"image_base64": qr} if qr else None,
         )
 

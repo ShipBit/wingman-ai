@@ -87,12 +87,24 @@ def test_only_the_time_span_asked_for_comes_back_and_never_more_than_the_history
 
 
 def test_a_new_shard_is_marked_on_the_trend():
-    history = played([debug_frame(), debug_frame(), debug_frame(shard_name="US_EAST_042")])
+    history = played([debug_frame(), debug_frame(),
+                      debug_frame(shard_id="pub_use1b_5678_042", shard_name="US_EAST_042")])
 
     trends = history.trends(now=1002.0)
 
     assert trends["marks"] == [{"time": 1002.0, "kind": "shard", "text": "US_EAST_042"}]
     assert trends["shard"] == "US_EAST_042" and trends["universe_time"] == "2023-11-14 22:13:20"
+
+
+def test_the_shards_id_tells_a_change_and_not_its_name():
+    same = played([debug_frame(shard_name=None), debug_frame(), debug_frame(shard_name=None), debug_frame()])
+    assert same.trends(now=1003.0)["marks"] == []  # the name came late and dropped out: still the same shard
+
+    namesake = played([debug_frame(), debug_frame(shard_id="pub_euw1b_9999_010")])
+    assert [mark["text"] for mark in namesake.trends(now=1001.0)["marks"]] == ["EU_WEST_010"]
+
+    unnamed = played([debug_frame(), debug_frame(shard_id="pub_euw1b_9999_010", shard_name=None)])
+    assert [mark["text"] for mark in unnamed.trends(now=1001.0)["marks"]] == ["pub_euw1b_9999_010"]
 
 
 def test_the_state_tells_the_option_being_off_from_no_game_at_all():
@@ -172,7 +184,7 @@ def test_statistics_that_come_back_after_a_long_break_are_a_new_run_and_a_short_
     assert series(history.trends(now=1040.0, seconds=600), "fps")["values"] == [50.0, 51.0, 52.0]
 
     again = 1100.0 + performance.NEW_RUN_SECONDS
-    history.sample(debug_frame(fps=70.0, shard_name="US_EAST_042"), again)
+    history.sample(debug_frame(fps=70.0, shard_id="pub_use1b_5678_042", shard_name="US_EAST_042"), again)
 
     trends = history.trends(now=again, seconds=600)
     assert series(trends, "fps")["values"] == [70.0] and series(trends, "fps")["average"] == 70.0

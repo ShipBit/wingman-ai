@@ -95,10 +95,12 @@ class PerformanceHistory:
             self._marks.clear()
             self._shard = None
         self._latest = {"game": {"debug": debug}}
-        shard = (debug.get("shard_name") or debug.get("shard_id") or "").strip() or None
+        # The id decides: the game sends the name on its own, so it can come later, drop out or be another shard's too.
+        shard = (debug.get("shard_id") or "").strip()
         if shard and shard != self._shard:
             if self._shard:
-                self._marks.append({"time": t, "kind": "shard", "text": shard})
+                name = (debug.get("shard_name") or "").strip()
+                self._marks.append({"time": t, "kind": "shard", "text": name or shard})
             self._shard = shard
         self._rows.append((t, {field["id"]: _shown(field, self._latest) for field in metrics()}))
 
