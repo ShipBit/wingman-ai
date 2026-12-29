@@ -104,3 +104,27 @@ def test_only_the_name_of_the_model_goes_out(setting, name):
 def test_reasoning_is_switched_off_where_tools_need_it(model, effort):
     expected = {"reasoning_effort": effort} if effort else {}
     assert OpenAi(api_key="key").get_minimal_reasoning_by_model(model) == expected
+
+NOT_FOUND = "The model `gpt-4o` does not exist or you do not have access to it."
+
+
+@pytest.mark.parametrize(
+    "status, message, model",
+    [
+        (404, NOT_FOUND, "gpt-4o"),
+        (404, "No endpoints found for openai/gpt-4.1-mini.", "openai/gpt-4.1-mini"),
+        (400, "openai/gpt-4.1-mini is not a valid model ID", "openai/gpt-4.1-mini"),
+        (404, 'model "gemma3:4b" not found, try pulling it first', "gemma3:4b"),
+    ],
+)
+def test_a_model_the_provider_does_not_have_is_told_apart(monkeypatch, status, message, model):
+    server, toasts, _, _ = provider(monkeypatch, status=status, message=message)
+    with pytest.raises(open_ai_module.NotOfferedError, match=model):
+        server.ask([{"role": "user", "content": "Hi"}], model=model)
+    assert toasts == []
+
+
+def test_a_wrong_address_is_not_blamed_on_the_model(monkeypatch):
+    server, toasts, _, _ = provider(monkeypatch, status=404, message="Not Found")
+    assert server.ask([{"role": "user", "content": "Hi"}], model="gpt-5.5") is None
+    assert toasts

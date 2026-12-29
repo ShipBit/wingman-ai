@@ -42,10 +42,12 @@ from api.enums import (
     ImageGenerationProvider,
     LogSource,
     LogType,
+    ToastType,
     TtsProvider,
     WingmanInitializationErrorType,
 )
 from providers.interfaces import LlmInterface, TtsInterface
+from providers.open_ai import NotOfferedError
 from services.audio.vocabulary_tools import VOCABULARY_TOOLS
 from services.hud_service import HudService
 from services.hud_tools import HUD_TOOLS, run_hud_tool
@@ -92,6 +94,16 @@ if TYPE_CHECKING:
     from services.tower import Tower
 
 printr = Printr()
+
+PROVIDER_NAMES = {
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+    "mistral": "Mistral",
+    "groq": "Groq",
+    "cerebras": "Cerebras",
+    "perplexity": "Perplexity",
+}
+"""Own-key providers, by the name the client shows."""
 
 # A tag like <｜tool_call｜> or <#INVALID#>. Asked for words with tool_choice
 # "none", some models still call a tool and write the call out in their own
@@ -1033,6 +1045,13 @@ class Wingman:
             )
         except ContextOverflowError:
             raise  # _llm_call learns the window and retries
+        except NotOfferedError as e:
+            provider = self.config.features.conversation_provider.value
+            await self._tell_not_offered(
+                f"{PROVIDER_NAMES.get(provider, 'The AI server')} does not offer the AI model '{e}'. "
+                f"Please select another AI model in the settings of {self.name}."
+            )
+            return None
         except APIConnectionError as e:
             provider = self.config.features.conversation_provider.value
             cause = e.__cause__
@@ -1580,6 +1599,13 @@ class Wingman:
                     return False
                 if not await self._wait_for_turn(priority, deadline):
                     return False
+        except NotOfferedError:
+            if priority == SpeechPriority.ANSWER:
+                await self._tell_not_offered(
+                    "OpenAI has switched off its voices. Please select another Text to Speech provider "
+                    f"in the settings of {self.name}."
+                )
+            return False
         except Exception as e:
             await printr.print_async(
                 f"Error during TTS playback: {str(e)}", color=LogType.ERROR
@@ -1588,6 +1614,22 @@ class Wingman:
             return False
         finally:
             current_speech.reset(token)
+
+    async def _tell_not_offered(self, message: str) -> None:
+        """The model or voice this Wingman is set to is gone, so it cannot
+        answer. Shown, and heard as a beep: in a game nobody sees the message."""
+        await printr.print_async(
+            message,
+            color=LogType.ERROR,
+            toast=ToastType.ERROR,
+            source=LogSource.WINGMAN,
+            source_name=self.name,
+        )
+        if self.config.sound.volume:
+            try:
+                self.audio_player.play_wav_sample("beep.wav", self.config.sound.volume)
+            except Exception as e:  # no speakers: the message is still there
+                printr.print(f"Could not play the beep: {e}", color=LogType.WARNING, server_only=True)
 
     async def _wait_for_turn(self, priority: SpeechPriority, deadline: float) -> bool:
         """Wait until a line of ``priority`` may start (see must_yield). An
