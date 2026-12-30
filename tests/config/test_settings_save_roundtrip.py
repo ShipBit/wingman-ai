@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from api.enums import SpokenLanguage
-from api.interface import SettingsConfig
+from api.interface import AudioSettings, SettingsConfig
 from services.settings_service import SettingsService
 from tests.support import template
 
@@ -51,6 +51,7 @@ def _service(current: SettingsConfig):
     )
     service.config_service = SimpleNamespace(tower=None)
     service.settings_events = SimpleNamespace(publish=_noop)
+    service._audio_for_client = current.audio or AudioSettings()
     service.xvasynth = SimpleNamespace(update_settings=lambda **kw: None)
     service.pocket_tts = SimpleNamespace(update_settings=lambda **kw: None)
     service.local_ai_service = SimpleNamespace(

@@ -49,6 +49,17 @@ class UserActivity:
             self._turns = max(0, self._turns - 1)
 
     @property
+    def talking(self) -> bool:
+        """The microphone is needed right now: a push-to-talk key is down, or
+        someone is speaking into it."""
+        if self._holding:
+            return True
+        try:
+            return bool(self._capturing())
+        except Exception:
+            return False
+
+    @property
     def busy(self) -> bool:
         if self._holding or self._turns > 0:
             return True

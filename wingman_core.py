@@ -114,6 +114,7 @@ from services.file import (
     get_prompt,
 )
 from services.audio.device_names import with_full_names
+from services.audio.devices import audio_devices
 from services.backstory import parse_enhanced_backstory
 from services.model_downloader import ModelDownloader
 from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
@@ -1137,11 +1138,7 @@ class WingmanCore(WebSocketUser):
         # spoken now would land in the user's own transcript.
         user_activity.set_capture_probe(lambda: self.voice_gate.is_capturing)
 
-        if self.settings_service.settings.audio:
-            sd.default.device = [
-                self.settings_service.settings.audio.input,
-                self.settings_service.settings.audio.output,
-            ]
+        self.settings_service.apply_audio_devices()
         self.audio_input.start()
 
     async def startup(self):
@@ -1155,6 +1152,9 @@ class WingmanCore(WebSocketUser):
         self.parakeet.settings = settings.stt.parakeet
         self.pocket_tts.settings = settings.pocket_tts
         self.pocket_tts.spoken_language = settings.spoken_language
+        # The same for the audio devices.
+        self.settings_service.apply_audio_devices()
+        await self.on_audio_devices_changed()
 
         # 1. Detect hardware
         await self.set_core_state(
@@ -3002,17 +3002,10 @@ class WingmanCore(WebSocketUser):
         )
         self._emit_voice_state()
 
-    async def on_audio_devices_changed(self, devices: tuple[int | None, int | None]):
-        # devices: [input_device, output_device]
-
-        # get current audio devices
-        current_mic = sd.default.device[0]
-
-        # set new devices
-        sd.default.device = devices
-
-        # the stream is bound to the device it was opened on
-        if current_mic != devices[0]:
+    async def on_audio_devices_changed(self, _devices=None):
+        # The speakers are opened for each playback. The microphone is open
+        # all the time, on the device it was opened on.
+        if self.audio_input.device != sd.default.device[0]:
             self.audio_input.restart()
 
     async def set_voice_activation(self, is_enabled: bool):
@@ -3083,7 +3076,11 @@ class WingmanCore(WebSocketUser):
 
     # GET /audio-devices
     def get_audio_devices(self):
-        return with_full_names(list(sd.query_devices()), list(sd.query_hostapis()))
+        # A device plugged in just now is what the user is looking for.
+        audio_devices.ensure_current()
+        with audio_devices.lock:
+            devices, hostapis = audio_devices.list_for_client(), list(sd.query_hostapis())
+        return with_full_names(devices, hostapis)
 
     # GET /startup-errors
     def get_startup_errors(self):
