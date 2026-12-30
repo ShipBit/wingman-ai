@@ -13,6 +13,7 @@ from api.interface import (
     WingmanInitializationError,
 )
 from providers.interfaces import TtsInterface, tts_provider
+from services.audio.devices import audio_devices
 from services.audio_player import AudioPlayer
 from services.printr import Printr
 from services.spoken_language import elevenlabs_language
@@ -330,10 +331,10 @@ class ElevenLabs:
             my_stream = None
             try:
                 on_playback_started()
-                my_stream = sd.RawOutputStream(
-                    samplerate=sample_rate,
-                    channels=1,
-                    dtype="int16",
+                my_stream = audio_devices.open_output(
+                    lambda: sd.RawOutputStream(
+                        samplerate=sample_rate, channels=1, dtype="int16"
+                    )
                 )
                 audio_player.raw_stream = my_stream
                 my_stream.start()

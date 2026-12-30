@@ -1659,6 +1659,7 @@ Runs on the user's machine. Returns `""` when the local model is unavailable —
 | `.on_playback_started(cb)` → `Subscription` | Observe playback start. Keep the returned `Subscription` and call `.unsubscribe()` in `unload()`. |
 | `.on_playback_finished(cb)` → `Subscription` | Observe playback finish (same `Subscription` contract). |
 | `.output_device` / `.input_device` | Currently selected audio device settings (read-only). |
+| `.keep_output_device(index)` | The device behind a sounddevice index, in a form that stays right when devices are plugged in or out and the indexes move. Pass it to `.set_output_device()`. `None` if there is no such device. |
 | `await .set_output_device(device)` / `await .set_input_device(device)` | Switch one device and re-route playback; the other side stays as it is. `device` is a sounddevice index, a value read from `.output_device` / `.input_device` earlier (to switch back), or `None` for the system default. Returns `False` if unavailable. |
 | `.mic_status` | The current `MicStatus` (listening, recording, playing, ...), or `None` before Core published one. |
 | `.on_mic_status_changed(cb)` → `Subscription` | `cb(status)` on every mic / voice-activation change. Unsubscribe in `unload()`. |
