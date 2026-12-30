@@ -207,6 +207,10 @@ class SubscriptionNotSignedIn(Exception):
     """Core has no device token yet, so it cannot ask the subscription backend."""
 
 
+class JoystickRecordingReplaced(Exception):
+    """The user started another recording before this one had a button."""
+
+
 class WingmanCore(WebSocketUser):
     def __init__(
         self,
@@ -1989,6 +1993,7 @@ class WingmanCore(WebSocketUser):
 
         If no joystick thread is running, starts one for recording.
         Returns a dict with 'button', 'guid', and 'name' keys, or None if cancelled.
+        Raises JoystickRecordingReplaced when another recording starts meanwhile: only one waits for the button.
         """
         if not self._joystick_thread or not self._joystick_thread.is_alive():
             config = (
@@ -1998,19 +2003,24 @@ class WingmanCore(WebSocketUser):
 
         # Use a threading.Event to synchronize across event loops instead of
         # asyncio futures, which cannot be awaited from a different loop.
-        self._joystick_recording_event = threading.Event()
+        self.cancel_joystick_recording()
+        event = self._joystick_recording_event = threading.Event()
         self._joystick_recording_result = None
         self._joystick_recording_active = True
 
         try:
             # Poll the threading event from the caller's async loop
-            while not self._joystick_recording_event.is_set():
+            while not event.is_set():
                 await asyncio.sleep(0.01)
+            if self._joystick_recording_event is not event:
+                raise JoystickRecordingReplaced()
             return self._joystick_recording_result
         finally:
-            self._joystick_recording_active = False
-            self._joystick_recording_event = None
-            self._joystick_recording_result = None
+            # Not when another recording has started: this state is its own then.
+            if self._joystick_recording_event is event:
+                self._joystick_recording_active = False
+                self._joystick_recording_event = None
+                self._joystick_recording_result = None
 
     def cancel_joystick_recording(self):
         """Cancel an in-progress joystick recording."""

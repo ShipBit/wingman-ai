@@ -239,6 +239,22 @@ def test_unhandled_thread_exception_is_reported(sentry):
     assert sentry.events[0]["exception"]["values"][-1]["type"] == "RuntimeError"
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("message, sent", [("Cannot invoke RPC: Channel closed!", 0), ("Something else", 1)])
+def test_grpc_looking_at_a_closed_connection_is_no_error(sentry, message, sent):
+    error_reporting.set_enabled(True)
+
+    def watch():
+        raise ValueError(message)
+
+    thread = threading.Thread(target=watch)
+    thread.start()
+    thread.join()
+    flush()
+
+    assert len(sentry.events) == sent
+
+
 def test_opt_out_is_stored_and_stops_sending(sentry, tmp_path):
     error_reporting.set_enabled(True)
     error_reporting.set_enabled(False)
