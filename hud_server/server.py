@@ -107,6 +107,10 @@ class HudServer:
         self._error_queue: Optional[queue.Queue] = None
         self._error_thread: Optional[threading.Thread] = None
 
+        # The HUD in VR games: its settings, and the panel while it is on
+        self._openxr: dict = {}
+        self._vr_panel = None
+
         # Called with overlay events (e.g. preview_changed), from the overlay thread
         self._event_listeners: list = []
 
@@ -719,6 +723,7 @@ class HudServer:
             # Register callback to send commands to overlay
             self.manager.register_command_callback(self._send_to_overlay)
 
+            self._apply_openxr()
             self._overlay_thread = threading.Thread(
                 target=self._overlay.run,
                 daemon=True,
@@ -748,8 +753,42 @@ class HudServer:
             )
             # Overlay is optional, so we continue without it
 
+    def _apply_openxr(self):
+        """Share the HUD with VR games, or stop that, as the settings say."""
+        wanted = self._overlay is not None and self._openxr.get("enabled", False)
+        try:
+            if wanted and self._vr_panel is None:
+                # Loaded only for those who switch it on
+                from hud_server.openxr.panel import HudPanel
+
+                self._vr_panel = HudPanel(self._openxr)
+                self._overlay.set_vr_panel(self._vr_panel)
+            elif wanted:
+                self._vr_panel.configure(self._openxr)
+            else:
+                self._close_vr_panel()
+        except Exception as e:
+            printr.print(
+                f"[HUD Server] The HUD in VR failed: {type(e).__name__}: {e}",
+                color=LogType.ERROR,
+                server_only=True
+            )
+
+    def _close_vr_panel(self):
+        if self._vr_panel is None:
+            return
+        self._overlay.set_vr_panel(None)
+        panel, self._vr_panel = self._vr_panel, None
+        panel.close()
+
+    def update_openxr(self, openxr: dict):
+        """Apply the settings of the HUD in VR without a restart."""
+        self._openxr = dict(openxr)
+        self._apply_openxr()
+
     def _stop_overlay(self):
         """Stop the overlay renderer."""
+        self._close_vr_panel()
         if not self._command_queue and not self._overlay_thread:
             return
 
@@ -865,7 +904,7 @@ class HudServer:
 
     def start(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, framerate: int = DEFAULT_FRAMERATE,
                layout_margin: int = DEFAULT_LAYOUT_MARGIN, layout_spacing: int = DEFAULT_LAYOUT_SPACING,
-               screen: int = DEFAULT_SCREEN) -> bool:
+               screen: int = DEFAULT_SCREEN, openxr: dict = None) -> bool:
         """
         Start the HUD server in a background thread.
 
@@ -895,6 +934,7 @@ class HudServer:
         self._layout_margin = layout_margin
         self._layout_spacing = layout_spacing
         self._screen = max(1, screen)
+        self._openxr = dict(openxr or {})
 
         self._thread = threading.Thread(
             target=self._run_server,

@@ -20,7 +20,9 @@ from services import build_channel
 
 SC_TELEMETRY = "sc_telemetry"
 
-RELEASED_ON: dict[str, tuple[str, ...]] = {}
+HUD_VR = "hud_vr"
+
+RELEASED_ON: dict[str, tuple[str, ...]] = {HUD_VR: ("unstable",)}
 """The channels each feature is released on. A feature not listed is released everywhere."""
 
 

@@ -66,6 +66,16 @@ jobs:
       - name: Set build channel
         run: python scripts/set_build_channel.py ${{ inputs.channel }}
 
+      # The library that shows the HUD in VR games. Tested in tests.yml.
+      - name: Build the OpenXR layer
+        run: |
+          cmake -S hud_server/openxr/layer -B build/openxr -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/openxr --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force hud_server/openxr/bin | Out-Null
+          Copy-Item build/openxr/Release/XrApiLayer_wingman.dll hud_server/openxr/bin/
+
       - name: Build with PyInstaller
         run: |
           .\venv\Scripts\Activate
@@ -113,9 +123,9 @@ jobs:
           $files = @(Get-ChildItem -LiteralPath WingmanAiCore -Recurse -File -Include *.exe, *.dll, *.pyd |
             Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' } |
             ForEach-Object { [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $_.FullName) })
-          foreach ($exe in 'WingmanAiCore.exe', 'WingmanAiInput.exe') {
-            if (-not ($files | Where-Object { (Split-Path $_ -Leaf) -eq $exe })) {
-              throw "$exe is missing or already signed"
+          foreach ($own in 'WingmanAiCore.exe', 'WingmanAiInput.exe', 'XrApiLayer_wingman.dll') {
+            if (-not ($files | Where-Object { (Split-Path $_ -Leaf) -eq $own })) {
+              throw "$own is missing or already signed"
             }
           }
           Write-Host "$($files.Count) unsigned binaries to sign"
@@ -134,6 +144,18 @@ jobs:
           endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE_NAME }}
+
+      # Other people's games load the OpenXR layer, some with an anti-cheat.
+      - name: Check our signatures
+        shell: pwsh
+        run: |
+          foreach ($own in 'WingmanAiCore.exe', 'WingmanAiInput.exe', 'XrApiLayer_wingman.dll') {
+            $file = @(Get-ChildItem -LiteralPath WingmanAiCore -Recurse -File -Filter $own)
+            if ($file.Count -ne 1) { throw "Expected one $own, found $($file.Count)" }
+            $signature = Get-AuthenticodeSignature -LiteralPath $file[0].FullName
+            if ($signature.Status -ne 'Valid') { throw "$own is not signed: $($signature.Status)" }
+            Write-Host "$own is signed by $($signature.SignerCertificate.Subject)"
+          }
 
       - name: Set artifact name
         id: artifact

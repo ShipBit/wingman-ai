@@ -165,6 +165,7 @@ from services.system_manager import LOCAL_VERSION, SystemManager
 from services.tower import Tower
 from services.websocket_user import WebSocketUser
 from hud_server.server import HudServer
+from hud_server.openxr import sync_layer
 from hud_server.platform import hud_supported, unsupported_reason
 from hud_server.validation import validate_hud_settings, get_invalid_summary
 
@@ -1631,10 +1632,17 @@ class WingmanCore(WebSocketUser):
 
         return result
 
+    @staticmethod
+    def _openxr_settings(hud_settings) -> dict:
+        """The settings of the HUD in VR. On only when games can get it: in a build that has the layer."""
+        openxr = hud_settings.openxr
+        return {**openxr.model_dump(), "enabled": sync_layer(openxr.enabled)}
+
     async def _start_hud_server_if_enabled(self):
         """Start the HUD server if enabled in settings."""
         hud_settings = getattr(self.settings_service.settings, "hud_server", None)
         if not hud_settings or not hud_settings.enabled:
+            sync_layer(False)
             return
 
         if not hud_supported():
@@ -1659,6 +1667,7 @@ class WingmanCore(WebSocketUser):
                 validated["layout_margin"],
                 validated["layout_spacing"],
                 validated["screen"],
+                self._openxr_settings(hud_settings),
             )
             if not success:
                 self.printr.print(
@@ -1692,6 +1701,7 @@ class WingmanCore(WebSocketUser):
         if should_run and not is_running:
             await self._start_hud_server_if_enabled()
         elif not should_run and is_running:
+            sync_layer(False)
             await self._stop_hud_server()
         elif should_run and is_running:
             # Server already running - update settings without restart
@@ -1702,6 +1712,7 @@ class WingmanCore(WebSocketUser):
                     layout_spacing=validated["layout_spacing"],
                     screen=validated["screen"],
                 )
+                self._hud_server.update_openxr(self._openxr_settings(hud_settings))
             except Exception as e:
                 self.printr.print(
                     f"Error updating HUD server settings: {e}",

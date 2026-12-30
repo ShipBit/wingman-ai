@@ -13,6 +13,9 @@ Star Citizen:
 - The shipped Computer's Flight Ready gets the game's own action, with the keys it always pressed to fall back on. Only
   where the steps are still the shipped ones: a command the user changed, renamed or removed stays as it is, and so does
   one that has a game action already.
+
+The HUD can be shown in VR games (hud_server.openxr). It is off for everyone: it puts a library into every OpenXR game,
+which is the user's decision.
 """
 
 from os import path
@@ -74,3 +77,17 @@ class Migration334To335(BaseMigration):
             if isinstance(command, dict) and command.get("name") == "Flight Ready":
                 if with_game_actions(command, FLIGHT_READY):
                     self.log(f"- {config.get('name') or 'Computer'}: 'Flight Ready' uses the game's action")
+
+    def migrate_settings(self, old: dict) -> dict:
+        hud = old.get("hud_server")
+        if hud and "openxr" not in hud:
+            hud["openxr"] = {
+                "enabled": False,
+                "anchor": "head",
+                "panel_width_m": 1.2,
+                "panel_distance_m": 1.0,
+                "panel_vertical_offset_m": 0.0,
+                "opacity": 1.0,
+            }
+            self.log("- added the settings for the HUD in VR (off)")
+        return old

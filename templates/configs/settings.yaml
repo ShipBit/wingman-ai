@@ -187,6 +187,14 @@ hud_server:
   layout_margin: 20
   layout_spacing: 15
   screen: 1
+  # The HUD in VR games (OpenXR, Windows): sizes and distances in meters
+  openxr:
+    enabled: false
+    anchor: head
+    panel_width_m: 1.2
+    panel_distance_m: 1.0
+    panel_vertical_offset_m: 0.0
+    opacity: 1.0
 # Layout and look of the HUD. The default profile applies to every config no
 # other profile lists under `configs`. Areas are pixels on the HUD screen.
 hud_profiles:

@@ -84,6 +84,9 @@ class SystemCore(TypedDict):
     hud_supported: bool
     """The HUD can run here (hud_server.platform): Windows, macOS, Linux with
     X11 or XWayland. The client shows the HUD settings only then."""
+    hud_vr_supported: bool
+    """This build can show the HUD in VR games (hud_server.openxr). The client
+    shows the switch only then."""
 
 
 class SystemInfo(BaseModel):
@@ -1607,6 +1610,28 @@ class DuplicateConfigRequest(BaseModel):
     new_name: str
 
 
+class HudOpenXrSettings(BaseModel):
+    """The HUD in VR games that use OpenXR."""
+
+    enabled: bool
+    """Show the HUD in VR. Puts Wingman's OpenXR layer into every OpenXR game that starts while this is on."""
+
+    anchor: Literal["head", "world"]
+    """'head': the HUD moves with the view. 'world': it stays where the player looked when they last recentered."""
+
+    panel_width_m: float = Field(ge=0.1, le=10)
+    """Width of the whole HUD screen in VR, in meters."""
+
+    panel_distance_m: float = Field(ge=0.2, le=10)
+    """Distance from the eyes in meters."""
+
+    panel_vertical_offset_m: float = Field(ge=-3, le=3)
+    """Moves the HUD up, or down when negative, in meters."""
+
+    opacity: float = Field(ge=0, le=1)
+    """0 is invisible, 1 as on the monitor."""
+
+
 class HudServerSettings(BaseModel):
     """HUD Server settings for global configuration."""
 
@@ -1630,6 +1655,9 @@ class HudServerSettings(BaseModel):
 
     screen: int
     """Which screen/monitor to render the HUD on (1 = primary, 2 = secondary, etc.)."""
+
+    openxr: HudOpenXrSettings
+    """The HUD in VR."""
 
 
 class HudArea(BaseModel):

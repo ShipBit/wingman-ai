@@ -206,6 +206,28 @@ class HeadsUpOverlay(PreviewMixin):
             self._obs.set_framerate(self._global_framerate)
             self._update_obs_containers()
 
+        # The HUD in VR games (see hud_server/openxr), while the user has it on
+        self._vr_panel = None
+
+    def set_vr_panel(self, panel) -> None:
+        self._vr_panel = panel
+
+    def _show_in_vr(self) -> None:
+        panel = self._vr_panel
+        if panel is None:
+            return
+        offset_x, offset_y = self._layout_manager.screen_offset
+        panel.show(
+            [
+                (win["canvas"], win["_rect"][0] - offset_x, win["_rect"][1] - offset_y,
+                 max(0, min(255, int(win.get("opacity", 0)))))
+                for win in [*self._windows.values(), *self._preview_windows.values()]
+                if win.get("canvas") is not None and win.get("_rect") is not None
+                and not win.get("hidden", False) and not self._is_suppressed(win)
+            ],
+            self._layout_manager.screen_size,
+        )
+
     def _update_obs_containers(self) -> None:
         if not self._obs:
             return
@@ -2005,6 +2027,7 @@ class HeadsUpOverlay(PreviewMixin):
                     # UPDATE AND RENDER ALL UNIFIED WINDOWS (includes chat windows now)
                     # =========================================================
                     self._update_all_windows()
+                    self._show_in_vr()
 
                     elapsed = time.time() - start
                     if elapsed < frame_time:
