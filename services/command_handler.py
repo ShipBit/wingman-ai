@@ -32,7 +32,7 @@ from services.connection_manager import ConnectionManager
 from services.printr import Printr
 from services.secret_keeper import SecretKeeper
 from services.websocket_user import WebSocketUser
-from wingman_core import WingmanCore
+from wingman_core import JoystickRecordingReplaced, WingmanCore
 
 
 PICKABLE_KEYS = {"esc", *(f"f{n}" for n in range(1, 25))}
@@ -211,7 +211,10 @@ class CommandHandler:
         self.recorded_keys = []
         self.is_joystick_recording = True
         self.core._joystick_recording_held = []
-        result = await self.core.record_joystick_action()
+        try:
+            result = await self.core.record_joystick_action()
+        except JoystickRecordingReplaced:
+            return  # stopping now would end the new recording
         if result and self.is_joystick_recording:
             self.recorded_keys.append(result)
             held = self.core._joystick_recording_held or list(self.core.key_events.values())

@@ -583,6 +583,12 @@ def _leaves(exc: BaseException) -> Iterator[BaseException]:
         yield exc
 
 
+def _is_closed_grpc_channel(exc: BaseException) -> bool:
+    """grpc watches a connection in a thread of its own, which looks once more
+    after the telemetry reader has closed it. The thread ends, nothing is lost."""
+    return isinstance(exc, ValueError) and str(exc) == "Cannot invoke RPC: Channel closed!"
+
+
 def _is_noise_leaf(exc: BaseException) -> bool:
     return (
         _is_ignored([cls.__name__ for cls in type(exc).__mro__])
@@ -592,6 +598,7 @@ def _is_noise_leaf(exc: BaseException) -> bool:
         or _is_disk_full(exc)
         or _is_cert_verification_failure(exc)
         or _is_shutdown_noise(exc)
+        or _is_closed_grpc_channel(exc)
     )
 
 
