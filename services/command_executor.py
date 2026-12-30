@@ -34,6 +34,11 @@ menu, on foot) or did not answer in time (it may have acted): a key or click wou
 else, like open the inventory on foot."""
 
 
+SAME_AS_KEY = frozenset({"v_flightready"})
+"""Game actions whose own key does exactly the same, though their name says neither "toggle" nor a state. Done with
+the key, nothing about the result is uncertain (KeyFallback)."""
+
+
 def _command_has_effective_actions(command: CommandConfig) -> bool:
     """True if the command has at least one action the LLM can meaningfully trigger."""
     if command.is_system_command:
@@ -64,6 +69,23 @@ def _needs_game_actions(command: CommandConfig) -> bool:
         action and action.sc_action is not None and action.keyboard is None and action.mouse is None
         for action in command.actions or []
     )
+
+
+def _fallback_end(steps: list, index: int) -> int:
+    """The last step of the fallback that begins with the key of this step. A key that goes down and stays down is
+    the start of a combination (Alt Gr down, R, Alt Gr up): all of it is the fallback, up to where that key comes
+    up again. With anything but keys, clicks and waits in between it is not one combination, and only this step is."""
+    held = steps[index].keyboard
+    if not held or not held.press or held.release:
+        return index
+    for end in range(index + 1, len(steps)):
+        step = steps[end]
+        if not step or step.sc_action or step.write or step.audio or step.joystick or step.skill_action:
+            return index
+        key = step.keyboard
+        if key and key.release and not key.press and key.hotkey == held.hotkey:
+            return end
+    return index
 
 
 def needs_confirmation(command: CommandConfig) -> bool:
@@ -478,7 +500,10 @@ class CommandExecutor:
             tokens = hotkey.lower().split("+")
             return any(token.startswith("num ") for token in tokens)
 
-        for action in command.actions:
+        done_until = -1
+        for index, action in enumerate(command.actions):
+            if index <= done_until:
+                continue
             use_inputs = True
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
@@ -493,6 +518,7 @@ class CommandExecutor:
                     # A key or mouse input in the same step is the fallback for when the game cannot be asked;
                     # it would act twice.
                     use_inputs = False
+                    done_until = _fallback_end(command.actions, index)
                 elif (action.keyboard or action.mouse) and result in INPUT_FALLBACK:
                     printr.print(
                         f"Command '{command.name}': {action.sc_action.action_name} not sent through the game ({result}), "
@@ -500,7 +526,8 @@ class CommandExecutor:
                         server_only=True,
                     )
                     # An action that toggles says so in the command's name. One that sets a state does not.
-                    by_key = by_key or "toggle" not in action.sc_action.action_name
+                    name = action.sc_action.action_name
+                    by_key = by_key or "toggle" not in name and name not in SAME_AS_KEY
                 else:
                     raise ActionRejected(f"Star Citizen refused {action.sc_action.action_name}: {result}", result)
             if not use_inputs:

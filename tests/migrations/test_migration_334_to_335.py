@@ -1,4 +1,4 @@
-"""3.3.5: AI models that end in January 2027."""
+"""3.3.5: AI models that end in January 2027, and Flight Ready through the game."""
 
 from copy import deepcopy
 from os import path
@@ -54,3 +54,36 @@ def test_any_other_choice_in_the_subscription_is_kept(pro):
 def test_what_a_shipped_wingman_says_and_does_stays():
     atc = template("Star Citizen/ATC.template.yaml")
     assert migrate(atc, current=("Star Citizen", "ATC.yaml")) == atc
+
+
+COMPUTER = ("Star Citizen", "Computer.yaml")
+
+
+def _flight_ready(config: dict) -> dict:
+    return next(c for c in config["commands"] if c["name"] == "Flight Ready")
+
+
+def _computer_as_334() -> dict:
+    """The Computer as 3.3.4 shipped it: Flight Ready with keys only."""
+    config = template("Star Citizen/Computer.template.yaml")
+    for action in _flight_ready(config)["actions"]:
+        action.pop("sc_action", None)
+    return config
+
+
+def test_an_untouched_flight_ready_goes_through_the_game():
+    assert migrate(_computer_as_334(), current=COMPUTER) == template("Star Citizen/Computer.template.yaml")
+
+
+def test_a_flight_ready_the_user_changed_stays():
+    own_key, own_action, renamed = _computer_as_334(), _computer_as_334(), _computer_as_334()
+    _flight_ready(own_key)["actions"][2]["keyboard"]["hotkey"] = "f7"
+    _flight_ready(own_action)["actions"][0]["sc_action"] = {"action_name": "v_power_set_on"}
+    _flight_ready(renamed)["name"] = "Power up"
+    for config in (own_key, own_action, renamed):
+        assert migrate(config, current=COMPUTER) == config
+
+
+def test_flight_ready_of_a_wingman_that_is_not_ours_stays():
+    config = _computer_as_334()
+    assert migrate(config, current=("Star Citizen", "Bob.yaml")) == config

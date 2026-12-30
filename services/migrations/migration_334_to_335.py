@@ -7,17 +7,36 @@ AI models that end in January 2027:
 - Own OpenAI key: our default gpt-4.1-mini ends on January 14, so the defaults get the new one from
   templates/configs/defaults.yaml. A Wingman without a model of its own follows them. A model somebody picked is theirs
   and stays: once OpenAI has switched it off, the Wingman says so and asks for another one.
+
+Star Citizen:
+
+- The shipped Computer's Flight Ready gets the game's own action, with the keys it always pressed to fall back on. Only
+  where the steps are still the shipped ones: a command the user changed, renamed or removed stays as it is, and so does
+  one that has a game action already.
 """
 
 from os import path
 
 from services.migrations.base_migration import BaseMigration
+from services.migrations.migration_3217_to_330 import with_game_actions
 
 OUR_ENDED_DEFAULTS = {"gpt-4o-mini", "gpt-4.1-mini"}
 """What Wingman shipped as openai.conversation_model before, and OpenAI ends."""
 
 LEFT_THE_PLANS = {"alibaba/qwen4-35b-a3b", "google/gemma-4-26b-a4b-it"}
 """Next to every model of OpenAI's."""
+
+FLIGHT_READY = {
+    "actions": [
+        {"sc_action": {"action_name": "v_flightready"}, "keyboard": {"hotkey": "alt gr", "press": True}},
+        {"wait": 0.55},
+        {"keyboard": {"hotkey": "r", "hold": 0.1}},
+        {"wait": 0.15},
+        {"keyboard": {"hotkey": "alt gr", "release": True}},
+    ]
+}
+"""As in the Computer's template when 3.3.5 shipped. Copied, not read from there: a migration gives the same result
+whatever the template says later."""
 
 
 class Migration334To335(BaseMigration):
@@ -38,6 +57,7 @@ class Migration334To335(BaseMigration):
 
     def migrate_wingman(self, old: dict) -> dict:
         self._follow_the_plan(old)
+        self._flight_ready_through_the_game(old)
         return old
 
     def _follow_the_plan(self, config: dict) -> None:
@@ -46,3 +66,11 @@ class Migration334To335(BaseMigration):
         if model.startswith("openai/") or model in LEFT_THE_PLANS:
             pro["conversation_deployment"] = ""
             self.log(f"- {config.get('name') or 'Defaults'}: {model} left the subscription, now the plan's default model")
+
+    def _flight_ready_through_the_game(self, config: dict) -> None:
+        if not self.shipped_template():
+            return
+        for command in config.get("commands") or []:
+            if isinstance(command, dict) and command.get("name") == "Flight Ready":
+                if with_game_actions(command, FLIGHT_READY):
+                    self.log(f"- {config.get('name') or 'Computer'}: 'Flight Ready' uses the game's action")
