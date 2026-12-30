@@ -1,4 +1,4 @@
-"""3.3.5: AI models that end in January 2027, and an ATC that does not claim to give clearances."""
+"""3.3.5: AI models that end in January 2027."""
 
 from copy import deepcopy
 from os import path
@@ -6,11 +6,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services.migrations.migration_334_to_335 import OLD_ATC_COMMANDS, OUR_ENDED_DEFAULTS, Migration334To335
+from services.migrations.migration_334_to_335 import OUR_ENDED_DEFAULTS, Migration334To335
 from tests.support import REPO_ROOT, read_yaml, template
 
 DEFAULT = template("defaults.yaml")["openai"]["conversation_model"]
-OLD_ATC = path.join(REPO_ROOT, "tests", "fixtures", "atc_3_3_4.yaml")
 
 
 def migrate(config, step="migrate_wingman", current=None):
@@ -52,23 +51,6 @@ def test_any_other_choice_in_the_subscription_is_kept(pro):
     assert migrate({"wingman_pro": pro}) == {"wingman_pro": pro}
 
 
-ATC = ("Star Citizen", "ATC.yaml")
-
-
-def test_an_unchanged_atc_only_passes_requests_on():
-    shipped = template("Star Citizen/ATC.template.yaml")
-    migrated = migrate(read_yaml(OLD_ATC), current=ATC)
-    assert migrated["prompts"]["backstory"] == shipped["prompts"]["backstory"]
-    told = {c["name"]: c["description"] for c in shipped["commands"]}
-    for command in migrated["commands"]:
-        assert command["description"] == told[command["name"]] != OLD_ATC_COMMANDS[command["name"]]
-
-
-def test_what_the_user_wrote_for_atc_is_kept():
-    own_story = read_yaml(OLD_ATC)
-    own_story["prompts"]["backstory"] += "\nYou are called Bob."
-    assert migrate(own_story, current=ATC) == own_story
-
-    own_command = read_yaml(OLD_ATC)
-    own_command["commands"][0]["description"] = "Mine"
-    assert migrate(own_command, current=ATC)["commands"][0]["description"] == "Mine"
+def test_what_a_shipped_wingman_says_and_does_stays():
+    atc = template("Star Citizen/ATC.template.yaml")
+    assert migrate(atc, current=("Star Citizen", "ATC.yaml")) == atc
