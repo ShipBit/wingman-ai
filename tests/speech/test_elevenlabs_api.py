@@ -5,6 +5,7 @@ import pytest
 
 import providers.elevenlabs as elevenlabs
 from api.interface import ElevenlabsConfig
+from services import error_reporting
 
 
 class FakeResponse:
@@ -100,6 +101,42 @@ def test_voice_found_by_name_across_pages(monkeypatch):
     assert provider._get_voice_id(make_config(name="bob")) == "b"
     with pytest.raises(ValueError, match="not found"):
         provider._get_voice_id(make_config(name="Carol"))
+
+
+MODEL = {
+    "name": "Eleven v4", "model_id": "eleven_v4", "description": "", "token_cost_factor": 1.0, "languages": [],
+    "max_characters_request_free_user": 2500, "max_characters_request_subscribed_user": 5000,
+    "maximum_text_length_per_request": 5000,
+    **dict.fromkeys((
+        "can_be_finetuned", "can_do_text_to_speech", "can_do_voice_conversion", "can_use_style",
+        "can_use_speaker_boost", "serves_pro_voices", "requires_alpha_access"), True),
+}
+
+
+@pytest.mark.parametrize("answer, limit", [
+    (FakeResponse(200, {"tier": "free"}), 2500),
+    (FakeResponse(200, {"tier": "pro"}), 5000),
+    (FakeResponse(401, {"detail": {"status": "missing_permissions", "message": "missing the permission user_read"}}), 2500),
+])
+def test_a_key_that_may_not_read_the_account_still_gets_the_models(monkeypatch, answer, limit):
+    monkeypatch.setattr(elevenlabs, "_LOOKUP_GAP_SECONDS", 0)
+    monkeypatch.setattr(
+        elevenlabs.requests, "request",
+        lambda _method, url, **_: answer if url.endswith("/subscription") else FakeResponse(200, [MODEL]))
+
+    models = elevenlabs.ElevenLabs("key", "Bob").get_models()
+
+    assert [(m.model_id, m.max_characters) for m in models] == [("eleven_v4", limit)]
+
+
+def test_a_wrong_key_is_still_an_error(monkeypatch):
+    refused = FakeResponse(401, {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}})
+    refused.url = f"{elevenlabs.API_URL}/v1/user/subscription"
+    monkeypatch.setattr(elevenlabs.requests, "request", lambda *_, **__: refused)
+
+    with pytest.raises(ValueError, match="Invalid API key") as error:
+        elevenlabs.ElevenLabs("key", "Bob").get_models()
+    assert error_reporting._is_noise(error.value)  # the user's key, nothing to report
 
 
 def test_language_code_only_goes_to_a_model_that_lists_it(monkeypatch):

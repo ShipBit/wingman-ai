@@ -14,6 +14,7 @@ import json
 import math
 import time
 import tomllib
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -52,9 +53,12 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("contract", ("actor.state.tracked_contract", "ContractProgress", "ContractTimeLeft")),
     # Who and how: name, wallet, seat, locomotion and operator mode.
     ("player", ("actor.state",)),
+    # How the game runs: the player's computer, the connection, the server. Only while the game's own option
+    # "Game Telemetry Debug Info" is on, and in no panel of its own: a tile shows it where the player puts one.
+    ("performance", ("game.debug", "UniverseClock")),
 )
-"""The groups of the view in their order. Force feedback and the game's debug statistics are left out:
-they mean nothing to a player and stay in the raw frame."""
+"""The groups of the view in their order. Force feedback is left out: it means nothing to a player and stays in
+the raw frame."""
 
 
 OWN_FIELDS: tuple[dict, ...] = (
@@ -68,9 +72,28 @@ OWN_FIELDS: tuple[dict, ...] = (
      "kind": "Enum"},
     {"id": "contract_left", "extract": "ContractTimeLeft", "label": "TIME LEFT", "long_label": "Contract Time Left",
      "kind": "Scalar", "summarize": "duration"},
+    {"id": "vram_budget", "path": "game.debug.vram.budget_mb", "label": "VRAM MAX",
+     "long_label": "Video Memory Budget", "unit": "MB", "kind": "Count"},
+    {"id": "net_in", "path": "game.debug.network.bits_per_second_in", "label": "NET IN",
+     "long_label": "Data Rate In", "unit": "kbit/s", "kind": "Scalar", "precision": 0,
+     "transform": {"multiply": 0.001}},
+    {"id": "net_out", "path": "game.debug.network.bits_per_second_out", "label": "NET OUT",
+     "long_label": "Data Rate Out", "unit": "kbit/s", "kind": "Scalar", "precision": 0,
+     "transform": {"multiply": 0.001}},
+    {"id": "server_frame_min", "path": "game.debug.server.min_frame_time_ms", "label": "SRV MIN",
+     "long_label": "Server Frame Time, Shortest", "unit": "ms", "kind": "Scalar", "precision": 1},
+    {"id": "server_frame_max", "path": "game.debug.server.max_frame_time_ms", "label": "SRV MAX",
+     "long_label": "Server Frame Time, Longest", "unit": "ms", "kind": "Scalar", "precision": 1},
+    {"id": "server_hitches", "path": "game.debug.server.hitch_count", "label": "SRV HITCH",
+     "long_label": "Server Hitches", "kind": "Count"},
+    {"id": "universe_time", "extract": "UniverseClock", "label": "UNIVERSE", "long_label": "Universe Clock",
+     "kind": "Text"},
+    {"id": "shard", "path": "game.debug.shard_name", "label": "SHARD", "long_label": "Shard", "kind": "Text"},
+    {"id": "shard_id", "path": "game.debug.shard_id", "label": "SHARD ID", "long_label": "Shard ID", "kind": "Text"},
 )
-"""Fields the SDK sends that CIG's catalog (proto/fields.toml, kept unchanged) does not list: the tracked contract.
-Same shape as a catalog entry."""
+"""Fields the SDK sends that CIG's catalog (proto/fields.toml, kept unchanged) does not list: the tracked contract,
+and the debug statistics beyond the nine the catalog has. Same shape as a catalog entry; kind Text is a word or a
+name shown as it comes."""
 
 
 @lru_cache(maxsize=1)
@@ -176,7 +199,18 @@ def _contract_left(frame: dict) -> Optional[float]:
     return max(0.0, int(ends) / 1000 - time.time()) if ends else None
 
 
+def _universe_clock(frame: dict) -> Optional[str]:
+    """The in-game universe's date and time, as the game's own clock counts it."""
+    stamp = at(frame, "game.debug.universe_time_unix_ms")
+    try:
+        moment = datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc) if stamp else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return f"{moment:%Y-%m-%d %H:%M:%S}" if moment else None
+
+
 EXTRACTORS: dict[str, Callable[[dict], Any]] = {
+    "UniverseClock": _universe_clock,
     "ContractProgress": _contract_progress,
     "ContractTimeLeft": _contract_left,
     "ShieldFace(FRONT)": _shield(0),
@@ -198,6 +232,7 @@ EXTRACTORS: dict[str, Callable[[dict], Any]] = {
 
 
 SOURCES: dict[str, str] = {
+    "UniverseClock": "game.debug.universe_time_unix_ms",
     "ContractProgress": "actor.state.tracked_contract.details.objectives_completed / objectives_total",
     "ContractTimeLeft": "actor.state.tracked_contract.details.ends_at_unix_ms, minus now",
     "ShieldFace(FRONT)": "vehicle.state.shields.faces[0]",
@@ -308,6 +343,9 @@ def format_value(field: dict, value: Any) -> str:
         return NO_DATA
     if isinstance(value, bool):
         return (field.get("words") or {}).get("on" if value else "off", "ON" if value else "OFF")
+    if field.get("kind") == "Text":
+        # A name, as it comes: a shard called "042" is no number.
+        return str(value).strip() or NO_DATA
     if isinstance(value, (int, float)) or (isinstance(value, str) and _is_number(value)):
         return _numeric(field, float(value))
     text = str(value).strip()
@@ -378,6 +416,8 @@ def view(frame: Optional[dict]) -> list[dict]:
 def numbers(field: dict, value: Any) -> tuple[Optional[float], Optional[float]]:
     """For gauges and dials: the value in the units shown, and where it stands from 0 to 1 (a ratio field, or a
     gauge's current of its max). None where the value is no number or the catalog says it is unknown."""
+    if field.get("kind") == "Text":
+        return None, None
     current, maximum = value, None
     if isinstance(value, dict) and "current" in value:
         current, maximum = value.get("current"), value.get("max")

@@ -94,7 +94,9 @@ def test_what_a_killed_core_started_does_not_keep_the_lock(tmp_path, child):
         os.kill(child_pid, 0)  # still there
 
         lock = CoreLock(str(tmp_path))
-        assert lock.acquire(port=1) == LockState.HELD
+        # The fork closes its copy as the first thing it does, which can take a
+        # moment on a busy machine.
+        assert lock.acquire(port=1, timeout=5) == LockState.HELD
         lock.release()
     finally:
         os.kill(child_pid, signal.SIGKILL)

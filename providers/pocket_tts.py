@@ -1175,7 +1175,7 @@ class PocketTTS:
                     except Exception:
                         pass
                 try:
-                    self.get_voice_state(voice_id)
+                    self.get_voice_state(voice_id, keep_in_memory=False)
                     succeeded += 1
                 except Exception as e:
                     failed += 1
@@ -1198,8 +1198,13 @@ class PocketTTS:
         while len(self.voice_cache) > self._VOICE_CACHE_MAX:
             self.voice_cache.popitem(last=False)
 
-    def get_voice_state(self, voice_id_or_path):
-        """Resolve voice ID to a model state with caching."""
+    def get_voice_state(self, voice_id_or_path, keep_in_memory: bool = True):
+        """Resolve voice ID to a model state with caching.
+
+        ``keep_in_memory=False`` is for preparing the file of a voice nobody
+        speaks with yet: a state takes about 5 MB, and loading it from the
+        finished file takes milliseconds.
+        """
         if not self.model:
             raise RuntimeError("PocketTTS Model is not loaded.")
 
@@ -1255,7 +1260,14 @@ class PocketTTS:
                     state = self.model.get_state_for_audio_prompt(resolved_key)
                 else:
                     state = self._clone_from_audio_and_cache(resolved_key)
-            self._cache_voice_state(resolved_key, state)
+                    # From now on the voice resolves to the file just written.
+                    # Kept under the recording, the state would never be found
+                    # again, and an older one under that file would be used.
+                    resolved_key = self._resolve_voice_path(voice_id_or_path)
+            if keep_in_memory:
+                self._cache_voice_state(resolved_key, state)
+            else:
+                self.voice_cache.pop(resolved_key, None)
             return state
         except Exception as e:
             if not self.model:
@@ -1306,7 +1318,7 @@ class PocketTTS:
                         # Cache under the key that will be resolved on subsequent calls
                         # (the newly-written tagged safetensors, if _clone_from_audio_and_cache
                         # persisted one; else the raw audio path). Evict the dead key.
-                        new_key = self._resolve_voice_path(audio_path)
+                        new_key = self._resolve_voice_path(voice_id_or_path)
                         if new_key != resolved_key:
                             self.voice_cache.pop(resolved_key, None)
                         self._cache_voice_state(new_key, state)

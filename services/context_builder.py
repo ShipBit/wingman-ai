@@ -23,6 +23,17 @@ if TYPE_CHECKING:
 printr = Printr()
 
 
+ANNOUNCE_LOOKUPS = (
+    "\n\n# BEFORE A LOOKUP\n"
+    "Finding something out with a tool takes a few seconds, and the user hears nothing meanwhile. "
+    "So when you call a tool to find something out, or activate a capability for it, write one line "
+    "next to that call that says what you are doing: in character, two to seven words, one time per "
+    "request. It must not contain a result, a number or a question, because you know nothing yet. "
+    "Always make the call in the same answer; the line alone is not enough. "
+    "No such line when you run a command or only store something."
+)
+
+
 def fill_system_prompt(template: str, **values) -> str:
     """Fills the system prompt's placeholders.
 
@@ -231,6 +242,9 @@ class ContextBuilder:
                 "tool for a question about the world or the game. Everything else said in a "
                 "session is picked up automatically."
             )
+
+        if getattr(self._settings, "filler_responses", False):
+            context += ANNOUNCE_LOOKUPS
 
         self._last_compiled_context = context
         return context

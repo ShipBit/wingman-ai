@@ -5,6 +5,7 @@ privacy half of these tests matters as much as the reporting half: an API key
 or a line the user said in a Sentry event is a leak, not a bug report.
 """
 
+import asyncio
 import os
 import threading
 
@@ -139,6 +140,25 @@ def test_conversation_never_becomes_a_breadcrumb(sentry):
     assert "Berlin" not in joined
 
 
+def test_a_line_with_words_of_the_conversation_can_leave_them_out(sentry):
+    error_reporting.set_enabled(True)
+    printr = Printr()
+    printr.print("Vocabulary: 'fly to Hearst on' -> 'fly to Hurston'", server_only=True, breadcrumb="")
+    asyncio.run(
+        printr.print_async(
+            "Web Search: called `search` with {'query': 'my bank PIN'}",
+            server_only=True,
+            breadcrumb="Web Search: called `search`",
+        )
+    )
+    log_error("Failed", ValueError("boom"))
+    flush()
+
+    crumbs = [c["message"] for c in sentry.events[0]["breadcrumbs"]["values"]]
+    assert "Web Search: called `search`" in crumbs
+    assert not [c for c in crumbs if "PIN" in c or "Hurston" in c]
+
+
 def test_secrets_and_home_path_are_scrubbed(sentry, monkeypatch):
     from services.secret_keeper import SecretKeeper
 
@@ -217,6 +237,22 @@ def test_unhandled_thread_exception_is_reported(sentry):
     flush()
 
     assert sentry.events[0]["exception"]["values"][-1]["type"] == "RuntimeError"
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("message, sent", [("Cannot invoke RPC: Channel closed!", 0), ("Something else", 1)])
+def test_grpc_looking_at_a_closed_connection_is_no_error(sentry, message, sent):
+    error_reporting.set_enabled(True)
+
+    def watch():
+        raise ValueError(message)
+
+    thread = threading.Thread(target=watch)
+    thread.start()
+    thread.join()
+    flush()
+
+    assert len(sentry.events) == sent
 
 
 def test_opt_out_is_stored_and_stops_sending(sentry, tmp_path):

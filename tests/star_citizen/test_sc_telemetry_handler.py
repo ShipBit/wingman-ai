@@ -456,6 +456,33 @@ def test_a_hover_bike_neither_lands_nor_takes_off():
     assert events_of("SPACESHIP") == ["took_off", "landed"]
 
 
+def _set_down(*changes: tuple[float, bool], until: float) -> list[tuple[str, float]]:
+    """The events of a flying ship whose `is_landed` changes at these times, ten frames a second, with the time."""
+    handler, fired = Handler(), []
+    for tick in range(round(until * 10) + 1):
+        t = tick / 10
+        landed = next((value for at, value in reversed(changes) if t >= at), False)
+        frame = {"vehicle": {"state": {"name": "DRAK_Cutter_1", "type": "VEHICLE_TYPE_SPACESHIP",
+                                       "flight": {"state": {"is_landed": landed}}}}}
+        fired += [(event.type, t) for event in handler.update(frame, t)]
+    return fired
+
+
+def test_a_ship_that_tips_while_it_settles_has_not_taken_off():
+    """On a rock: "Landing complete", and seconds later "airborne", with the ship still on the ground."""
+    assert _set_down((5, True), (8, False), (10.5, True), (14, False), (18, True), until=60) == [("landed", 6.0)]
+
+
+def test_a_touchdown_as_recorded_and_the_take_off_right_after_it():
+    """The game's own flags of a touchdown on 2026-12-20: down for 0.2 s, up for 0.2 s, down for 10.9 s, and off."""
+    assert _set_down((5, True), (5.2, False), (5.4, True), (16.3, False), until=60) == [
+        ("landed", 6.4), ("took_off", 21.3)]
+
+
+def test_a_ship_that_has_settled_takes_off_as_before():
+    assert _set_down((5, True), (40, False), until=60) == [("landed", 6.0), ("took_off", 41.0)]
+
+
 def test_downed_then_the_games_dead_event_is_a_death():
     def pilot(events=()) -> dict:
         frame = {"actor": {"vitals": {"health": {"max": 100.0}}}}

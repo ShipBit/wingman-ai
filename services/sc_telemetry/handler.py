@@ -50,6 +50,14 @@ NO_GEAR = frozenset({"gravlev", "ground", "boat"})
 its gear by itself with its height above the ground, so every hop would be a landing and a take-off (eight of them
 in five rides, capture 2026-12-20). The type is the game's own, so no list of bikes is kept."""
 
+SETTLING_S = 30.0
+"""A ship that has just set down can tip or slide, on a rock for longer than the hold of a second, and the game
+then says it is in the air."""
+
+UP_AGAIN_S = 5.0
+"""So this soon after a landing it has taken off only once it stayed up this long. The real take-offs of a two-hour
+session, one of them 11 s after the landing, all stayed up for more than 12 s (capture 2026-12-20)."""
+
 DEATH_AFTER_S = 3.0
 """Health at 0 this long is a death, unless the Game.log's Incapacitated notice came near it (mark_downed): both
 deaths of a two-hour session (a ship shot down around its pilot, a fight on foot) showed health 0 and no such
@@ -149,6 +157,8 @@ class Handler:
         """When the powerplant was first seen on; None while it is off."""
         self._jump_eta = 0.0
         """Seconds to go in the latest frame of a quantum jump."""
+        self._landed_at: float | None = None
+        """When this ship was last seen to land; None since it was boarded."""
         self._cm: dict[str, dict] = {}
         self._uec: int | None = None
         self._uec_pending: tuple[int, float] | None = None
@@ -411,6 +421,9 @@ class Handler:
         weapons_dead = lights["wpn"] == "major_on" and not (vehicle["power_sent"] and vehicle["power"]["weapons"])
         for key, direct in (("jump", travel), ("shields_down", shields)):
             holds[key].on_s, holds[key].off_s = (0, 0) if direct is not None else self.config["holds"][key]
+        off_s = self.config["holds"]["landed"][1]
+        settling = self._landed_at is not None and t - self._landed_at < SETTLING_S
+        holds["landed"].off_s = max(off_s, UP_AGAIN_S) if settling else off_s
         changes = {
             "powerplant": holds["powerplant"].update(powered, t),
             "engines_off": holds["engines_off"].update(engines_off, t),
@@ -430,6 +443,8 @@ class Handler:
                                                          "minor_on"), t),
             "lock": holds["lock"].update(lights["radr"] == "major_on", t),
         }
+        if changes["landed"]:
+            self._landed_at = t
         on_off = {
             "powerplant": ("powerplant_online", "powerplant_offline"),
             "engines_off": ("engines_offline", None), "engines_damaged": ("engines_damaged", None),
@@ -482,6 +497,7 @@ class Handler:
         self._jump_eta = 0.0
         self._holds["boost_critical"].reset(instr["boost_critical"])
         self._holds["landed"].reset(vehicle["landed"])
+        self._landed_at = None
         self._holds["quantum"].reset(lights["qdrv"] == "nominal")
         self._holds["lock"].reset(lights["radr"] == "major_on")
         self._holds["prox"].reset(_proximity(vehicle))

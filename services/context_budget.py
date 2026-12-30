@@ -63,6 +63,7 @@ the first long request fail; guessing low only cuts earlier."""
 # the more specific name comes first.
 _KNOWN_WINDOWS: tuple[tuple[str, int], ...] = (
     ("gpt-4.1", 1_047_576),
+    ("gpt-5.4-mini", 272_000),  # what of its window may be input
     ("gpt-5", 400_000),
     ("gpt-4o", 128_000),
     ("o3", 200_000),

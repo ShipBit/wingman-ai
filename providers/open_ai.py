@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from datetime import date
 import json
 import re
 from functools import partial
@@ -43,6 +44,37 @@ def _refuses_tools(error: APIStatusError) -> bool:
     return error.status_code == 400 and "does not support tools" in text
 
 
+class NotOfferedError(Exception):
+    """The provider does not have what this Wingman is set to: an AI model or
+    voice that was switched off. Nothing here can put that right, the user has
+    to pick another one, so whoever asked tells them (Wingman._tell_not_offered)."""
+
+
+def _model_is_unknown(error: APIStatusError, model: str) -> bool:
+    """Whether the provider refused because it does not have this model. A 404
+    alone can be a wrong address too, so the answer has to be about the model:
+    OpenAI sends the code `model_not_found`, OpenRouter and Ollama name it."""
+    if getattr(error, "code", None) == "model_not_found":
+        return True
+    text = f"{getattr(error, 'message', '') or ''} {error}".lower()
+    if error.status_code == 400:
+        return "not a valid model" in text
+    return error.status_code in (404, 410) and model.lower() in text
+
+
+VOICES_END = date(2027, 1, 6)
+"""OpenAI switches off tts-1, tts-1-hd and gpt-4o-mini-tts, all it has for the
+speech endpoint: https://developers.openai.com/api/docs/deprecations"""
+
+
+def _voices_are_gone(error: APIStatusError, model: str, today: date | None = None) -> bool:
+    """How OpenAI words this refusal is not documented. A wrong key, no credit
+    and a rate limit have codes of their own and stay what they are."""
+    if _model_is_unknown(error, model):
+        return True
+    return error.status_code in (400, 404, 410) and (today or date.today()) >= VOICES_END
+
+
 class BaseOpenAi(ABC):
     # (server, model) pairs that refused tools. The request goes without them
     # from then on, instead of failing every message of a wingman with skills.
@@ -72,25 +104,6 @@ class BaseOpenAi(ABC):
             printr.toast_error(api_response.message)
         else:
             printr.toast_error("The API did not provide further information.")
-
-    def _perform_transcription(
-        self,
-        client: OpenAI,
-        filename: str,
-        model: Literal["whisper-1"],
-    ):
-        try:
-            with open(filename, "rb") as audio_input:
-                transcript = client.audio.transcriptions.create(
-                    model=model, file=audio_input
-                )
-                return transcript
-        except APIStatusError as e:
-            self._handle_api_error(e)
-        except UnicodeEncodeError:
-            self._handle_key_error()
-
-        return None
 
     def get_minimal_reasoning_by_model(self, model_name: str) -> dict:
         """
@@ -185,6 +198,8 @@ class BaseOpenAi(ABC):
                     client, messages, stream, None, model=model, tool_choice=tool_choice,
                     create=create,
                 )
+            if model and _model_is_unknown(e, model):
+                raise NotOfferedError(model) from e
             if model or e.status_code not in _NO_MODEL_STATUS:
                 error_reporting.note_model(e, model)
                 self._handle_api_error(e)
@@ -233,11 +248,6 @@ class OpenAi(BaseOpenAi):
             api_key=api_key,
             organization=organization,
             base_url=base_url,
-        )
-
-    def transcribe(self, filename: str, model: str = "whisper-1"):
-        return self._perform_transcription(
-            client=self.client, filename=filename, model=model
         )
 
     def ask(
@@ -331,6 +341,8 @@ class OpenAi(BaseOpenAi):
                     )
 
         except APIStatusError as e:
+            if _voices_are_gone(e, model):
+                raise NotOfferedError(model) from e
             self._handle_api_error(e)
         except UnicodeEncodeError:
             self._handle_key_error()

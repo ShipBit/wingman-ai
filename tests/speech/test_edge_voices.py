@@ -125,3 +125,13 @@ def test_lines_that_overlap_each_play_their_own_audio(monkeypatch):
     asyncio.run(both())
 
     assert sorted(player.played) == [b"One moment.", b"Shields are up."]
+
+
+def test_a_line_of_punctuation_is_not_sent(monkeypatch):
+    """Edge has no sound for "...", and the user would be told to try another voice."""
+    asked, told = [], []
+    monkeypatch.setattr(edge_module, "Communicate", lambda **kwargs: asked.append(kwargs))
+    monkeypatch.setattr(edge_module.printr, "toast_error", told.append)
+    for text in ("...", " – ", "", None):
+        asyncio.run(Edge().play_audio(text, EdgeTtsConfig(voice="en-US-JennyNeural"), None, None, "Computer"))
+    assert asked == [] and told == []
