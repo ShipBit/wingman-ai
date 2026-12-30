@@ -1636,6 +1636,14 @@ class ConfigService:
             forget_elevenlabs_voice(
                 self.config_manager, f"{config_dir.directory}/{wingman_file.name}.yaml"
             )
+            # Right away: whoever picks ElevenLabs again before a restart would
+            # otherwise count as already using it.
+            apply_default_voices(
+                self.config_manager,
+                self.config_manager.app_root_path,
+                self.config_manager.settings_config.spoken_language.value,
+                elevenlabs_only=True,
+            )
         except FileNotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         except ValueError as e:

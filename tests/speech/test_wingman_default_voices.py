@@ -1,10 +1,13 @@
 """Shipped Wingmen follow the spoken language while they have a default voice."""
 
+import asyncio
 import os
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
+from services.config_service import ConfigService
 from services.wingman_default_voices import (
     AZURE_DEFAULTS_FILE,
     DEFAULTS_FILE,
@@ -310,5 +313,30 @@ def test_a_restored_computer_gets_hannah_again(tmp_path):
     apply_default_voices(cm, app, "de")
     cm.write_config(str(folder / "Computer.yaml"), {"name": "Computer"})
     forget_elevenlabs_voice(cm, "Star Citizen/Computer.yaml")
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) == HANNAH
+
+
+def test_picking_elevenlabs_after_a_full_restore_keeps_hannah(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    computer = str(folder / "Computer.yaml")
+    apply_default_voices(cm, app, "de")
+
+    cm.app_root_path = app
+    cm.settings_config = SimpleNamespace(spoken_language=SimpleNamespace(value="de"))
+    cm.restore_wingman_from_template = lambda **_: cm.write_config(computer, {"name": "Computer"})
+
+    async def load_config(_dir):
+        return None
+
+    service = SimpleNamespace(config_manager=cm, load_config=load_config)
+    asyncio.run(
+        ConfigService.restore_wingman_defaults(
+            service,
+            SimpleNamespace(directory="Star Citizen"),
+            SimpleNamespace(name="Computer"),
+        )
+    )
+    cm.write_config(computer, {**yaml.safe_load((folder / "Computer.yaml").read_text()), **ON_ELEVENLABS})
     apply_default_voices(cm, app, "de")
     assert elevenlabs_voice(folder) == HANNAH
