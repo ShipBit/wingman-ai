@@ -149,6 +149,7 @@ class SystemManager:
     # GET /system-info
     def get_system_info(self):
         # Here, not at the top: hud_server imports services that import this module
+        from hud_server.openxr import vr_supported
         from hud_server.platform import hud_supported
 
         return SystemInfo(
@@ -159,5 +160,6 @@ class SystemManager:
                 gpu_name=self.get_gpu_name(),
                 is_dev=not getattr(sys, "frozen", False),
                 hud_supported=hud_supported(),
+                hud_vr_supported=vr_supported(),
             ),
         )

@@ -1,4 +1,6 @@
-from os import makedirs, path
+import shutil
+import time
+from os import makedirs, path, remove, replace
 from functools import lru_cache
 from platformdirs import PlatformDirs
 from services.system_manager import LOCAL_VERSION
@@ -27,31 +29,102 @@ def get_prompt(name: str) -> str:
         return f.read().strip()
 
 
+WAIT_SECONDS = 1.0
+
+
+def ensure_dir(folder: str) -> str:
+    """Create a folder with its parents. Use this instead of "create it if it
+    does not exist": another thread or another Core can create it in between.
+
+    `makedirs(exist_ok=True)` alone is not enough on Windows. It gives up when
+    the folder exists but does not answer as a folder, which happened right
+    after another Core had created it (WINGMAN-CORE-88).
+
+    Raises NotADirectoryError when something else is in its place for good. It
+    may be the user's, so it is named and left alone.
+    """
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        try:
+            makedirs(folder, exist_ok=True)
+            return folder
+        except OSError as error:
+            file = _file_in_the_way(folder)
+            if file:
+                raise NotADirectoryError(
+                    f"Wingman AI needs the folder '{folder}', but '{file}' is a file. "
+                    "Move or rename it, then start Wingman AI again."
+                ) from error
+            if not isinstance(error, FileExistsError):
+                raise
+            if time.monotonic() >= deadline:
+                raise NotADirectoryError(
+                    f"Wingman AI needs the folder '{folder}'. It exists but cannot be "
+                    "opened. If it is a link, the folder it leads to is not there."
+                ) from error
+            time.sleep(0.05)
+
+
+def _file_in_the_way(folder: str) -> str | None:
+    """The part of the path that is a file, if there is one."""
+    current = path.abspath(folder)
+    while not path.isdir(current):
+        if path.isfile(current):
+            return current
+        parent = path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return None
+
+
+def move_into_place(source: str, target: str) -> None:
+    """Give a finished copy (a file or a folder) its real name.
+
+    Windows refuses while a virus scanner still reads what was just written,
+    so this tries for a moment and copies after that.
+    """
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        try:
+            replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+    if path.isdir(source):
+        shutil.copytree(source, target)
+        shutil.rmtree(source, ignore_errors=True)
+        return
+    shutil.copyfile(source, target)
+    try:
+        remove(source)
+    except OSError:
+        pass  # still in use; the next copy to this target takes it over
+
+
 def get_writable_dir(subdir: str = None) -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
         version=LOCAL_VERSION.replace(".", "_"),
-        ensure_exists=True,
         roaming=True,
     )
     if subdir is None:
-        return dirs.user_data_dir
+        return ensure_dir(dirs.user_data_dir)
 
     full_path = path.join(dirs.user_data_dir, subdir)
-    if not path.exists(full_path):
-        makedirs(full_path, exist_ok=True)
-    return full_path
+    return ensure_dir(full_path)
 
 
 def get_users_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
-    return dirs.user_data_dir
+    return ensure_dir(dirs.user_data_dir)
 
 
 def get_custom_skills_dir() -> str:
@@ -63,13 +136,10 @@ def get_custom_skills_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     custom_skills_path = path.join(dirs.user_data_dir, "custom_skills")
-    if not path.exists(custom_skills_path):
-        makedirs(custom_skills_path, exist_ok=True)
-    return custom_skills_path
+    return ensure_dir(custom_skills_path)
 
 
 def get_audio_library_dir() -> str:
@@ -81,13 +151,10 @@ def get_audio_library_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     audio_library_path = path.join(dirs.user_data_dir, "audio_library")
-    if not path.exists(audio_library_path):
-        makedirs(audio_library_path, exist_ok=True)
-    return audio_library_path
+    return ensure_dir(audio_library_path)
 
 
 def get_models_dir() -> str:
@@ -99,13 +166,10 @@ def get_models_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     models_path = path.join(dirs.user_data_dir, "models")
-    if not path.exists(models_path):
-        makedirs(models_path, exist_ok=True)
-    return models_path
+    return ensure_dir(models_path)
 
 
 def get_pocket_tts_models_dir() -> str:
@@ -116,9 +180,7 @@ def get_pocket_tts_models_dir() -> str:
     """
     models_root = get_models_dir()
     pocket_tts_path = path.join(models_root, "pocket-tts")
-    if not path.exists(pocket_tts_path):
-        makedirs(pocket_tts_path, exist_ok=True)
-    return pocket_tts_path
+    return ensure_dir(pocket_tts_path)
 
 
 def get_generated_files_dir(skill_name: str) -> str:
@@ -136,13 +198,10 @@ def get_generated_files_dir(skill_name: str) -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     generated_files_path = path.join(dirs.user_data_dir, "generated_files", skill_name)
-    if not path.exists(generated_files_path):
-        makedirs(generated_files_path, exist_ok=True)
-    return generated_files_path
+    return ensure_dir(generated_files_path)
 
 
 def get_custom_voices_dir() -> str:
@@ -154,12 +213,10 @@ def get_custom_voices_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     custom_voices_path = path.join(dirs.user_data_dir, "custom_voices")
-    if not path.exists(custom_voices_path):
-        makedirs(custom_voices_path, exist_ok=True)
+    ensure_dir(custom_voices_path)
     _create_custom_voices_readme(custom_voices_path)
     return custom_voices_path
 
@@ -173,13 +230,10 @@ def get_persistent_memory_dir() -> str:
     dirs = PlatformDirs(
         appname=APP_NAME,
         appauthor=APP_AUTHOR,
-        ensure_exists=True,
         roaming=True,
     )
     persistent_memory_path = path.join(dirs.user_data_dir, "persistent_memory")
-    if not path.exists(persistent_memory_path):
-        makedirs(persistent_memory_path, exist_ok=True)
-    return persistent_memory_path
+    return ensure_dir(persistent_memory_path)
 
 
 def _create_custom_voices_readme(custom_voices_path: str) -> None:

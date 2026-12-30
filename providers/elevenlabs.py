@@ -118,6 +118,8 @@ class ElevenLabs:
             if response.status_code >= 400:
                 error = ValueError(_error_message(response))
                 error.status_code = response.status_code
+                error.code = _error_code(response)
+                error.response = response
                 response.close()
                 raise error
             return response
@@ -159,7 +161,14 @@ class ElevenLabs:
 
     def get_models(self) -> list[ElevenlabsModel]:
         """The text to speech models, with the request limit of this account."""
-        free = self.get_subscription_data().get("tier") == "free"
+        try:
+            free = self.get_subscription_data().get("tier") == "free"
+        except ValueError as e:
+            # ElevenLabs lets a key do only some things. One that may not read
+            # the account can still speak: the lower limit is right for all.
+            if getattr(e, "code", "") != "missing_permissions":
+                raise
+            free = True
         return [
             ElevenlabsModel(
                 name=model["name"],

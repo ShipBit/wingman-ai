@@ -141,8 +141,7 @@ class VoiceChanger(Skill):
         list only contains voices for the active provider.
         """
         # Only voices for the active provider are usable (no cross-provider switching).
-        current_provider = self.wingman.config.features.tts_provider
-        voices = [v for v in voices if v.provider == current_provider]
+        voices = [v for v in voices if self.wingman.tts.can_speak(v)]
         voices = await self._drop_missing_voices(voices)
         if not voices:
             return "No configured voice matches the current TTS provider."

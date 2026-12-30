@@ -510,7 +510,7 @@ custom_properties:
     value: true
   - id: react_tm_locked_on
     group: combat
-    name: Locked on
+    name: Targeted
     property_type: boolean
     required: false
     value: true

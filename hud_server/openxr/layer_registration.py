@@ -18,32 +18,20 @@ import shutil
 from pathlib import Path
 
 from api.enums import LogType
+from hud_server import openxr
+from hud_server.openxr import LIBRARY, SUFFIXES, data_home, layer_folder
 from services.printr import Printr
 
 printr = Printr()
 
 REGISTRY_KEY = r"Software\Khronos\OpenXR\1\ApiLayers\Implicit"
 LAYER_NAME = "XR_APILAYER_WINGMAN_hud"
-LIBRARY = "XrApiLayer_wingman"
-SUFFIXES = {"Windows": ".dll", "Linux": ".so"}
-BUILT = Path(__file__).parent / "bin"
-"""Built from layer/, see docs/ci-cd.md. A checkout has none."""
-
-
-def _data_home() -> Path:
-    """Where the loader looks on Linux; like it, an unset and an empty variable are the same."""
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-
-
-def _folder() -> Path:
-    base = Path(os.environ["LOCALAPPDATA"]) if platform.system() == "Windows" else _data_home()
-    return base / "WingmanAI" / "openxr"
 
 
 def _manifest() -> Path:
     if platform.system() == "Windows":
-        return _folder() / f"{LIBRARY}.json"
-    return _data_home() / "openxr" / "1" / "api_layers" / "implicit.d" / f"{LIBRARY}.json"
+        return layer_folder() / f"{LIBRARY}.json"
+    return data_home() / "openxr" / "1" / "api_layers" / "implicit.d" / f"{LIBRARY}.json"
 
 
 def sync_layer(enabled: bool) -> bool:
@@ -51,20 +39,19 @@ def sync_layer(enabled: bool) -> bool:
     suffix = SUFFIXES.get(platform.system())
     if not suffix:
         return False
-    source = BUILT / f"{LIBRARY}{suffix}"
     try:
         if not enabled:
             _unregister(suffix)
             return False
-        if not source.is_file():
+        if not openxr.vr_supported():
             printr.print(
-                f"[HUD] The HUD in VR is on, but this build has no OpenXR layer ({source})",
+                "[HUD] The HUD in VR is on, but this build does not have it",
                 color=LogType.WARNING,
                 server_only=True,
             )
             _unregister(suffix)
             return False
-        _register(source)
+        _register(openxr.built_layer())
         return True
     except Exception as e:
         printr.print(
@@ -76,7 +63,7 @@ def sync_layer(enabled: bool) -> bool:
 
 
 def _register(source: Path) -> None:
-    folder = _folder()
+    folder = layer_folder()
     folder.mkdir(parents=True, exist_ok=True)
     library = folder / f"{LIBRARY}.{hashlib.sha256(source.read_bytes()).hexdigest()[:12]}{source.suffix}"
     if not library.is_file():
@@ -121,9 +108,13 @@ def _unregister(suffix: str) -> None:
                 winreg.DeleteValue(key, str(_manifest()))
         except FileNotFoundError:
             pass
-    else:
-        _manifest().unlink(missing_ok=True)
-    _delete_libraries(_folder(), suffix)
+    _manifest().unlink(missing_ok=True)
+    folder = layer_folder()
+    _delete_libraries(folder, suffix)
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # Not there, or a running game still has the library open: the next start finds the folder and tries again.
 
 
 def _delete_libraries(folder: Path, suffix: str, keep: Path = None) -> None:

@@ -87,6 +87,11 @@ if os.path.exists('explicit_deps'):
             datas.append((item_path, '.'))
             print(f"Adding explicit file: {item}")
 
+# The HUD in VR games: built from hud_server/openxr/layer before this runs. The
+# release build for Windows fails without it (release-windows.yml).
+if sys.platform == 'win32' and os.path.exists('hud_server/openxr/bin/XrApiLayer_wingman.dll'):
+    datas.append(('hud_server/openxr/bin/XrApiLayer_wingman.dll', 'hud_server/openxr/bin'))
+
 # Add python3.dll if it exists (Windows only)
 if os.path.exists('lib/python3.dll'):
     datas.append(('lib/python3.dll', '.'))

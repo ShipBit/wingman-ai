@@ -71,6 +71,10 @@ MIN_SAMPLES = 2
 SPEAK_MARGIN_S = 1.0
 """How much earlier than the answer the line must be ready to be worth it.
 A line still playing when the answer is ready holds the answer back."""
+MIN_REST_S = 1.5
+"""A line from the main model is there at once, but the answer has to wait
+until it is spoken. After a tool that is usually answered faster than this it
+would only be in the way."""
 BACKSTORY_TOKENS = 300
 REQUEST_TOKENS = 200
 
@@ -209,6 +213,22 @@ class FillerResponder:
             ready = FILLER_DELAY_S + self._latency.value + SPEAK_MARGIN_S
         return expected if expected < ready else None
 
+    def announce(self, text: str, request: str, tool_names: list[str]) -> Optional[tuple[str, "FillerLine"]]:
+        """The line the main model wrote next to its tool call, when it is fit
+        to be spoken, and the entry that times the rest of the turn. The rules
+        are those of a line of our own: short, no question, no made-up number.
+        """
+        if not getattr(self._settings, "filler_responses", False) or not tool_names:
+            return None
+        line = clean_filler(text, request)
+        if not line:
+            return None
+        with self._lock:
+            rests = [self._rest.get(name) for name in tool_names]
+        if all(r and r.known for r in rests) and max(r.value for r in rests) < MIN_REST_S:
+            return None
+        return line, FillerLine(tuple(tool_names), skipped=True)
+
     def start(
         self,
         *,
@@ -217,8 +237,12 @@ class FillerResponder:
         immediate: bool,
         name: str,
         backstory: str,
+        fallback: Optional[str] = None,
     ) -> Optional[FillerLine]:
-        """Start the line on its own thread, or return None when it is off."""
+        """Start the line on its own thread, or return None when it is off.
+
+        ``fallback`` is said when the support model fails or its answer cannot
+        be used: for a command that runs so long that silence sounds broken."""
         if not getattr(self._settings, "filler_responses", False):
             return None
         if not request or not tool_names:
@@ -248,7 +272,7 @@ class FillerResponder:
         line = FillerLine(tuple(tool_names))
         threading.Thread(
             target=self._run,
-            args=(line, local_ai, system_prompt, user_message, request, immediate),
+            args=(line, local_ai, system_prompt, user_message, request, immediate, fallback),
             name="filler",
             daemon=True,
         ).start()
@@ -262,6 +286,7 @@ class FillerResponder:
         user_message: str,
         request: str,
         immediate: bool,
+        fallback: Optional[str] = None,
     ) -> None:
         started = time.perf_counter()
         try:
@@ -283,14 +308,17 @@ class FillerResponder:
                     f"Filler: support call failed:\n{traceback.format_exc()}",
                     server_only=True,
                 )
-                return
+                result = None
 
             text = clean_filler(result.text if result else None, request)
             if not text:
                 printr.print(
                     f"Filler: dropped the answer {result.text if result else None!r}.",
                     server_only=True,
+                    breadcrumb="Filler: dropped the answer.",
                 )
+                text = fallback
+            if not text:
                 return
             with line.lock:
                 if line.stopped.is_set():
@@ -303,6 +331,7 @@ class FillerResponder:
                 printr.print(
                     f"Filler: speaking after {time.perf_counter() - started:.1f} s: {text!r}",
                     server_only=True,
+                    breadcrumb="Filler: speaking.",
                 )
                 try:
                     self._speak(text)

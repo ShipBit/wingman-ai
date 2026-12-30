@@ -243,6 +243,7 @@ def hook(callback):
     each time it is moved, a key status changes or the wheel is spun. A mouse
     event is passed as argument, with type either `mouse.ButtonEvent`,
     `mouse.WheelEvent` or `mouse.MoveEvent`.
+    On Windows movements are only reported with `_winmouse.report_moves = True`.
 
     Returns the given callback for easier development.
     """

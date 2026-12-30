@@ -9,10 +9,17 @@ from api.interface import NestedConfig, SettingsConfig
 from services.config_manager import (
     CONFIGS_DIR,
     CONTEXT_FILE,
+    ConfigContextState,
     ConfigManager,
     deep_merge_configs,
 )
-from services.file import get_users_dir, get_custom_skills_dir, get_audio_library_dir
+from services.file import (
+    ensure_dir,
+    get_audio_library_dir,
+    get_custom_skills_dir,
+    get_users_dir,
+    move_into_place,
+)
 from services.migrations import discover_migrations
 from services.migrations.base_migration import strip_legacy_prefixes
 from services.printr import Printr
@@ -143,6 +150,11 @@ class ConfigMigrationService:
             except Exception:
                 self._bring_back()
                 raise
+
+            # What every start does, now that the user's deletions are known:
+            # shipped configs and wingmen the user neither has nor deleted. The
+            # source may lack them, e.g. a version an interrupted update built.
+            self.config_manager.copy_templates()
 
             # Warn about custom skills that need manual review
             if custom_skills:
@@ -589,8 +601,7 @@ class ConfigMigrationService:
                 else:
                     target_dir = target_audio_library
 
-                if not path.exists(target_dir):
-                    os.makedirs(target_dir)
+                ensure_dir(target_dir)
 
                 source_file = path.join(root, file)
                 target_file = path.join(target_dir, file)
@@ -700,8 +711,12 @@ class ConfigMigrationService:
                         )
                         continue
 
-                    # Copy the entire custom skill directory
-                    shutil.copytree(old_skill_path, new_skill_path)
+                    # Copy the entire custom skill directory. It gets its name
+                    # last: a copy that was interrupted would count as done.
+                    unfinished = path.join(self.users_dir, f".{skill_name}.part")
+                    shutil.rmtree(unfinished, ignore_errors=True)
+                    shutil.copytree(old_skill_path, unfinished)
+                    move_into_place(unfinished, new_skill_path)
 
                     # Count all files in the copied directory
                     file_count = sum(
@@ -787,7 +802,7 @@ class ConfigMigrationService:
                     continue
 
                 # discoverable_by_default defaults to True, so check if it's not explicitly False
-                if skill.config.discoverable_by_default is not False:
+                if skill.config.discoverable_by_default is not False and not skill.duplicate_of:
                     discoverable_by_default.append(skill.name)
         except Exception as e:
             self.log_warning(
@@ -966,6 +981,19 @@ class ConfigMigrationService:
         """Remove the legacy state prefixes from a config name for comparison."""
         return strip_legacy_prefixes(config_name)
 
+    def _deletions(self, configs_path: str) -> ConfigContextState:
+        """What the user deleted, from a version's context.yaml. Nothing if
+        there is none (before 3.1.4) or it cannot be read."""
+        context_file = path.join(configs_path, CONTEXT_FILE)
+        if path.exists(context_file):
+            try:
+                return ConfigContextState.model_validate(
+                    self.config_manager.read_config(context_file)
+                )
+            except ValidationError as error:
+                self.log_warning(f"Could not read the deletions in '{context_file}': {error}")
+        return ConfigContextState()
+
     def remove_duplicate_template_configs(
         self, old_version: str, new_version: str
     ) -> None:
@@ -975,6 +1003,11 @@ class ConfigMigrationService:
         For example, if old version has 'Star Citizen' (undefaulted) and new version
         has '_Star Citizen' (template), we remove the template since the old version
         will be migrated.
+
+        A config the user deleted or renamed has no directory in the old version,
+        only its tombstone in context.yaml. The start before the migration did
+        not know it yet and copied the template. The same goes for a config with
+        deleted wingmen; copy_templates() brings back the others after the chain.
         """
         old_config_path = path.join(self.users_dir, old_version, CONFIGS_DIR)
         new_config_path = path.join(self.users_dir, new_version, CONFIGS_DIR)
@@ -997,6 +1030,11 @@ class ConfigMigrationService:
                     f"Old config found for duplicate check: {item} (normalized: {normalized})"
                 )
 
+        deleted = self._deletions(old_config_path)
+        for name in (*deleted.deleted_template_configs, *deleted.deleted_template_wingmen):
+            old_config_normalized.add(self.normalize_config_name(name))
+            self.log(f"Deletion found for duplicate check: {name}")
+
         # Remove new configs that match old configs (after normalization)
         for item in os.listdir(new_config_path):
             item_path = path.join(new_config_path, item)
@@ -1014,8 +1052,7 @@ class ConfigMigrationService:
 
     def copy_file(self, old_file: str, new_file: str):
         new_dir = path.dirname(new_file)
-        if not path.exists(new_dir):
-            os.makedirs(new_dir)
+        ensure_dir(new_dir)
 
         shutil.copyfile(old_file, new_file)
 
@@ -1046,39 +1083,6 @@ class ConfigMigrationService:
         if not path.exists(path.join(users_dir, new_version)):
             os.makedirs(new_config_path, exist_ok=True)
 
-            # Build set of normalized old config names for deduplication.
-            # Includes legacy-deleted dirs ('.Star Citizen') so their templates
-            # are not recreated in the new version either.
-            old_config_normalized = set()
-            if path.exists(old_config_path):
-                for item in os.listdir(old_config_path):
-                    item_path = path.join(old_config_path, item)
-                    if path.isdir(item_path):
-                        normalized = self.normalize_config_name(item)
-                        if not normalized:
-                            continue
-                        old_config_normalized.add(normalized)
-                        self.log(
-                            f"Old config found: {item} (normalized: {normalized})"
-                        )
-
-            # Post-conversion (>= 3.1.4), deleted configs have no directory
-            # anymore - their tombstones live in context.yaml. Include them so
-            # a mid-chain rebuild doesn't resurrect deleted configs from
-            # templates.
-            old_context_file = path.join(old_config_path, CONTEXT_FILE)
-            if path.exists(old_context_file):
-                old_context = (
-                    self.config_manager.read_config(old_context_file) or {}
-                )
-                for name in old_context.get("deleted_template_configs", []):
-                    normalized = self.normalize_config_name(name)
-                    if normalized:
-                        old_config_normalized.add(normalized)
-                        self.log(
-                            f"Deleted config tombstone found: {name} - template will not be recreated"
-                        )
-
             # Copy settings.yaml and defaults.yaml from old version
             # (they'll be transformed by migration callbacks)
             for config_file in ("settings.yaml", "defaults.yaml"):
@@ -1088,42 +1092,12 @@ class ConfigMigrationService:
                     shutil.copyfile(old_file, new_file)
                     self.log(f"Copied {config_file} from old version")
 
-            # Copy wingman template configs and assets from current templates
-            # (templates/configs/) — only for wingmen the user doesn't already have
-            current_templates_path = path.join(self.templates_dir, CONFIGS_DIR)
-            if path.exists(current_templates_path):
-                for item in os.listdir(current_templates_path):
-                    src_path = path.join(current_templates_path, item)
-                    dst_path = path.join(new_config_path, item)
-                    if item.startswith("."):
-                        continue
-                    if path.isdir(src_path):
-                        # Wingman config directory — skip if user already has it
-                        normalized = self.normalize_config_name(item)
-                        if normalized in old_config_normalized:
-                            self.log_highlight(
-                                f"Skipped template config '{item}' - config exists in old version (normalized: {normalized})"
-                            )
-                            continue
-                        shutil.copytree(src_path, dst_path)
-                        # Stamp created_with_version on copied wingman configs
-                        for yaml_file in os.listdir(dst_path):
-                            if yaml_file.endswith(".yaml"):
-                                self.config_manager._stamp_created_with_version(
-                                    path.join(dst_path, yaml_file)
-                                )
-                        self.log(f"Copied new wingman template '{item}' from current templates")
-                    elif not path.isdir(src_path):
-                        # Non-directory files (mcp.template.yaml, default-wingman-avatar.png, etc.)
-                        # Skip settings/defaults — already copied from old version above
-                        if item in ("settings.yaml", "defaults.yaml"):
-                            continue
-                        shutil.copyfile(src_path, dst_path)
-                        self.log(f"Copied '{item}' from current templates")
-
+            # Nothing from the templates: they belong to the latest version and
+            # are there already. In a version the chain only passes, a template
+            # folder would look like a config of the user's to the next step.
             self.log(
                 f"{new_version} configs not found during multi-step migration. "
-                f"Built from old version configs + current templates."
+                f"Built from old version configs."
             )
 
         already_migrated = path.exists(path.join(new_config_path, MIGRATION_LOG))
@@ -1153,8 +1127,7 @@ class ConfigMigrationService:
                         migrated_secrets = migrate_secrets(old_secrets)
                         # Write the migrated secrets
                         new_dir = path.dirname(new_file)
-                        if not path.exists(new_dir):
-                            os.makedirs(new_dir)
+                        ensure_dir(new_dir)
                         self.config_manager.write_config(new_file, migrated_secrets)
                         self.log_highlight("Migrated secrets.yaml")
                     else:
@@ -1289,8 +1262,7 @@ class ConfigMigrationService:
                         # Copy the wingman file anyway so user doesn't lose it
                         if not path.exists(new_file):
                             new_file_dir = path.dirname(new_file)
-                            if not path.exists(new_file_dir):
-                                os.makedirs(new_file_dir)
+                            ensure_dir(new_file_dir)
                             shutil.copyfile(old_file, new_file)
                         continue
                     except Exception as e:
@@ -1298,8 +1270,7 @@ class ConfigMigrationService:
                         # Copy the wingman file anyway so user doesn't lose it
                         if not path.exists(new_file):
                             new_file_dir = path.dirname(new_file)
-                            if not path.exists(new_file_dir):
-                                os.makedirs(new_file_dir)
+                            ensure_dir(new_file_dir)
                             shutil.copyfile(old_file, new_file)
                         continue
                 else:
@@ -1313,8 +1284,7 @@ class ConfigMigrationService:
                     "Creating secrets.yaml (not found in old version)..."
                 )
                 migrated_secrets = migrate_secrets({})
-                if not path.exists(new_config_path):
-                    os.makedirs(new_config_path)
+                ensure_dir(new_config_path)
                 self.config_manager.write_config(new_secrets_file, migrated_secrets)
                 self.log_highlight("Created secrets.yaml with new secrets")
 
@@ -1365,8 +1335,7 @@ class ConfigMigrationService:
                     old_mcp_config if path.exists(old_mcp_file) else template_mcp_config
                 )
 
-            if not path.exists(new_config_path):
-                os.makedirs(new_config_path)
+            ensure_dir(new_config_path)
             self.config_manager.write_config(new_mcp_file, migrated_mcp)
             self.log_highlight("Created/migrated mcp.yaml")
 

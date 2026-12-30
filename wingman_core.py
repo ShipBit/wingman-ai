@@ -46,6 +46,7 @@ from api.interface import (
     ObsState,
     ScTelemetryLive,
     ScTelemetryPanel,
+    ScTelemetryTrends,
     ScSimulatorStatus,
     ScSimulatorUpdate,
     ScTelemetryStatus,
@@ -117,6 +118,7 @@ from services.backstory import parse_enhanced_backstory
 from services.model_downloader import ModelDownloader
 from services.cockpit_library import CockpitLibrary, Conflict, TooLarge
 from services.lan_address import lan_addresses
+from services.left_behind import is_left_behind
 from services.provider_errors import report_failed_lookup
 from services.sc_gamelog.service import ScGameLogService
 from services.sc_telemetry.service import ScTelemetryService
@@ -158,11 +160,11 @@ from services import speech_text
 from services.printr import Printr
 from services.user_activity import user_activity
 from services.secret_keeper import SecretKeeper
-from services.system_manager import SystemManager
+from services.system_manager import LOCAL_VERSION, SystemManager
 from services.tower import Tower
 from services.websocket_user import WebSocketUser
 from hud_server.server import HudServer
-from hud_server.openxr.layer_registration import sync_layer
+from hud_server.openxr import sync_layer
 from hud_server.platform import hud_supported, unsupported_reason
 from hud_server.validation import validate_hud_settings, get_invalid_summary
 
@@ -204,6 +206,10 @@ def _words(text: str) -> list[str]:
 
 class SubscriptionNotSignedIn(Exception):
     """Core has no device token yet, so it cannot ask the subscription backend."""
+
+
+class JoystickRecordingReplaced(Exception):
+    """The user started another recording before this one had a button."""
 
 
 class WingmanCore(WebSocketUser):
@@ -271,6 +277,8 @@ class WingmanCore(WebSocketUser):
         self.router.add_api_route("/sc-telemetry/retry", self.retry_sc_telemetry, methods=["POST"], tags=tags)
         self.router.add_api_route("/sc-telemetry/panels", self.get_sc_telemetry_panels, methods=["GET"],
                                   response_model=list[ScTelemetryPanel], tags=tags)
+        self.router.add_api_route("/sc-telemetry/trends", self.get_sc_telemetry_trends, methods=["GET"],
+                                  response_model=ScTelemetryTrends, tags=tags)
         self.router.add_api_route("/sc-telemetry/simulator", self.get_sc_simulator, methods=["GET"],
                                   response_model=ScSimulatorStatus, tags=tags)
         self.router.add_api_route("/sc-telemetry/simulator", self.update_sc_simulator, methods=["POST"],
@@ -1116,6 +1124,7 @@ class WingmanCore(WebSocketUser):
         self.listen_controller = ListenController(
             gate=self.voice_gate,
             on_utterance=self._on_utterance,
+            on_clip_ahead=lambda clip: self.transcription_worker.transcribe_ahead(clip),
             on_state_changed=self._on_listen_state_changed,
             on_dropped=self._on_ptt_dropped,
             on_hold_expired=self._on_hold_expired,
@@ -1451,6 +1460,14 @@ class WingmanCore(WebSocketUser):
 
         return [ScTelemetryPanel(**panel) for panel in panels()]
 
+    # GET /sc-telemetry/trends
+    def get_sc_telemetry_trends(self, seconds: float = 60) -> ScTelemetryTrends:
+        """The game's debug statistics (frame rate and times, video memory, ping, packet loss, data rates, the
+        server's frame rate, frame times and hitches) over the last `seconds`, at most ten minutes, one sample a
+        second: for a tile that draws a value as a trend. The game sends them only while its option Game Telemetry
+        Debug Info is on; `state` says whether it does."""
+        return ScTelemetryTrends(**ScTelemetryService().performance(seconds))
+
     def _sc_simulator(self):
         """The telemetry simulator, which the cockpit switches to instead of the game."""
         from services.sc_telemetry.simulator_control import controller
@@ -1617,7 +1634,7 @@ class WingmanCore(WebSocketUser):
 
     @staticmethod
     def _openxr_settings(hud_settings) -> dict:
-        """The settings of the HUD in VR. On only when games can get it: on Windows and Linux, in a build with the layer."""
+        """The settings of the HUD in VR. On only when games can get it: in a build that has the layer."""
         openxr = hud_settings.openxr
         return {**openxr.model_dump(), "enabled": sync_layer(openxr.enabled)}
 
@@ -1773,6 +1790,8 @@ class WingmanCore(WebSocketUser):
             state=self.core_state,
             message=self.core_state_message,
             progress=self.core_state_progress,
+            version=LOCAL_VERSION,
+            left_behind=is_left_behind(),
         )
 
     def get_mic_status(self) -> MicStatusResponse:
@@ -1985,6 +2004,7 @@ class WingmanCore(WebSocketUser):
 
         If no joystick thread is running, starts one for recording.
         Returns a dict with 'button', 'guid', and 'name' keys, or None if cancelled.
+        Raises JoystickRecordingReplaced when another recording starts meanwhile: only one waits for the button.
         """
         if not self._joystick_thread or not self._joystick_thread.is_alive():
             config = (
@@ -1994,19 +2014,24 @@ class WingmanCore(WebSocketUser):
 
         # Use a threading.Event to synchronize across event loops instead of
         # asyncio futures, which cannot be awaited from a different loop.
-        self._joystick_recording_event = threading.Event()
+        self.cancel_joystick_recording()
+        event = self._joystick_recording_event = threading.Event()
         self._joystick_recording_result = None
         self._joystick_recording_active = True
 
         try:
             # Poll the threading event from the caller's async loop
-            while not self._joystick_recording_event.is_set():
+            while not event.is_set():
                 await asyncio.sleep(0.01)
+            if self._joystick_recording_event is not event:
+                raise JoystickRecordingReplaced()
             return self._joystick_recording_result
         finally:
-            self._joystick_recording_active = False
-            self._joystick_recording_event = None
-            self._joystick_recording_result = None
+            # Not when another recording has started: this state is its own then.
+            if self._joystick_recording_event is event:
+                self._joystick_recording_active = False
+                self._joystick_recording_event = None
+                self._joystick_recording_result = None
 
     def cancel_joystick_recording(self):
         """Cancel an in-progress joystick recording."""
@@ -2504,12 +2529,19 @@ class WingmanCore(WebSocketUser):
             # not want, not a request.
             if playing:
                 self.printr.print(
-                    f"Heard '{text}' - stopping playback.", server_only=True, color=LogType.INFO
+                    f"Heard '{text}' - stopping playback.",
+                    server_only=True,
+                    color=LogType.INFO,
+                    breadcrumb="Stop word heard - stopping playback.",
                 )
                 self._run_on_main_loop(self.stop_playback())
             elif during_playback:
                 # The playback it meant is over already. Nothing left to cut off.
-                self.printr.print(f"Heard '{text}' - nothing left to stop.", server_only=True)
+                self.printr.print(
+                    f"Heard '{text}' - nothing left to stop.",
+                    server_only=True,
+                    breadcrumb="Stop word heard - nothing left to stop.",
+                )
             else:
                 # Said in the gap between the question and the answer: the
                 # answer is on its way. on_playback_started cuts it off.
@@ -2518,6 +2550,7 @@ class WingmanCore(WebSocketUser):
                     f"Heard '{text}' while nothing plays - the next answer will be cut off.",
                     server_only=True,
                     color=LogType.INFO,
+                    breadcrumb="Stop word heard while nothing plays - the next answer will be cut off.",
                 )
             return
         if during_playback and self._is_echo(words):
@@ -2525,6 +2558,7 @@ class WingmanCore(WebSocketUser):
                 f"Dropped '{text}': that is the wingman's own voice.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb="Dropped a transcript: that is the wingman's own voice.",
             )
             return
         if during_playback and len(own) < len(words):
@@ -2533,6 +2567,7 @@ class WingmanCore(WebSocketUser):
                 f"Heard '{text}' over the wingman - taking '{stripped}'.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb="Heard the user over the wingman - taking their part.",
             )
             text = stripped
         tower = self.tower
@@ -2551,6 +2586,7 @@ class WingmanCore(WebSocketUser):
                 f"Dropped '{text}': {target.name} is not loaded anymore.",
                 server_only=True,
                 color=LogType.INFO,
+                breadcrumb=f"Dropped a transcript: {target.name} is not loaded anymore.",
             )
             return
         if playing:
@@ -2588,7 +2624,11 @@ class WingmanCore(WebSocketUser):
         )
         target = next((w for w in tower.wingmen if w.name == name), None)
         if target:
-            self.printr.print(f"The decision model picked {target.name} for '{text}'.", server_only=True)
+            self.printr.print(
+                f"The decision model picked {target.name} for '{text}'.",
+                server_only=True,
+                breadcrumb=f"The decision model picked {target.name}.",
+            )
         elif self.routing_decision_gate.wingman_choice_active:
             # The decision model is on but the call failed: whoever spoke last is the best guess.
             target = next((w for w in tower.wingmen if w.name == self._last_answer_from), None)
@@ -2596,12 +2636,14 @@ class WingmanCore(WebSocketUser):
                 self.printr.print(
                     f"The decision model gave no answer, {target.name} answered last and gets '{text}'.",
                     server_only=True,
+                    breadcrumb=f"The decision model gave no answer, {target.name} answered last.",
                 )
         if not target:
             self.printr.print(
                 f"Nobody answered '{text}': say a Wingman's name, give one the ⭐ "
                 "or let Fast decisions pick the Wingman.",
                 color=LogType.WARNING,
+                breadcrumb="Nobody answered: no Wingman was named or starred.",
             )
         return target
 

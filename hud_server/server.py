@@ -51,7 +51,6 @@ from hud_server.models import (
 # The overlay renders on every OS; the platform backend puts it on screen
 from hud_server.overlay.overlay import HeadsUpOverlay, PIL_AVAILABLE
 from hud_server.platform import create_backend
-from hud_server.openxr.panel import HudPanel
 from hud_server.obs import ObsBroadcaster, obs_html, same_origin
 
 printr = Printr()
@@ -759,6 +758,9 @@ class HudServer:
         wanted = self._overlay is not None and self._openxr.get("enabled", False)
         try:
             if wanted and self._vr_panel is None:
+                # Loaded only for those who switch it on
+                from hud_server.openxr.panel import HudPanel
+
                 self._vr_panel = HudPanel(self._openxr)
                 self._overlay.set_vr_panel(self._vr_panel)
             elif wanted:

@@ -114,6 +114,24 @@ def test_combat_reports_hits_shields_engines_lock_and_powerplant():
         assert expected in found, expected
 
 
+def test_being_targeted_claims_no_missile():
+    """The radar light says that something has the ship targeted. In the recorded fight the missile light stayed out."""
+    from services.sc_telemetry.cockpit import TELEMETRY_WORDS, CockpitWatch
+    from skills.sc_game_events.telemetry import report
+
+    handler, watch, alerts, events = Handler(), CockpitWatch(), {}, []
+    for t, frame in load_frames("combat_2026-10-28.jsonl"):
+        events.extend(handler.update(frame, t))
+        assert handler.state["vehicle"]["lights"]["misl"] == "nominal"
+        watch.update(handler.state, t, handler)
+        alerts.update({alert["id"]: alert["text"] for alert in watch.alerts})
+    assert "locked_on" in alerts and "missile_inbound" not in alerts
+    targeted = next(event for event in events if event.type == "locked_on")
+    for text in (alerts["locked_on"], TELEMETRY_WORDS["locked_on"][1], targeted.text):
+        assert "targeted" in text and "lock" not in text.lower() and "missile" not in text.lower(), text
+    assert "lock" not in report(targeted) and "no missile warning" in report(targeted)
+
+
 def test_grenade_then_respawn():
     # Health at 0 with no word from the Game.log that the player is only downed: a death.
     _, events, _ = replay(load_frames("grenade_respawn_2026-10-28.jsonl"))
@@ -436,6 +454,33 @@ def test_a_hover_bike_neither_lands_nor_takes_off():
 
     assert events_of("GRAVLEV") == []
     assert events_of("SPACESHIP") == ["took_off", "landed"]
+
+
+def _set_down(*changes: tuple[float, bool], until: float) -> list[tuple[str, float]]:
+    """The events of a flying ship whose `is_landed` changes at these times, ten frames a second, with the time."""
+    handler, fired = Handler(), []
+    for tick in range(round(until * 10) + 1):
+        t = tick / 10
+        landed = next((value for at, value in reversed(changes) if t >= at), False)
+        frame = {"vehicle": {"state": {"name": "DRAK_Cutter_1", "type": "VEHICLE_TYPE_SPACESHIP",
+                                       "flight": {"state": {"is_landed": landed}}}}}
+        fired += [(event.type, t) for event in handler.update(frame, t)]
+    return fired
+
+
+def test_a_ship_that_tips_while_it_settles_has_not_taken_off():
+    """On a rock: "Landing complete", and seconds later "airborne", with the ship still on the ground."""
+    assert _set_down((5, True), (8, False), (10.5, True), (14, False), (18, True), until=60) == [("landed", 6.0)]
+
+
+def test_a_touchdown_as_recorded_and_the_take_off_right_after_it():
+    """The game's own flags of a touchdown on 2026-12-20: down for 0.2 s, up for 0.2 s, down for 10.9 s, and off."""
+    assert _set_down((5, True), (5.2, False), (5.4, True), (16.3, False), until=60) == [
+        ("landed", 6.4), ("took_off", 21.3)]
+
+
+def test_a_ship_that_has_settled_takes_off_as_before():
+    assert _set_down((5, True), (40, False), until=60) == [("landed", 6.0), ("took_off", 41.0)]
 
 
 def test_downed_then_the_games_dead_event_is_a_death():

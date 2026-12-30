@@ -101,12 +101,8 @@ class LocalModelManager:
 
     @staticmethod
     def _get_models_dir() -> str:
-        from services.file import get_models_dir
-        models_root = get_models_dir()
-        local_ai_dir = os.path.join(models_root, "local-ai")
-        if not os.path.exists(local_ai_dir):
-            os.makedirs(local_ai_dir)
-        return local_ai_dir
+        from services.file import ensure_dir, get_models_dir
+        return ensure_dir(os.path.join(get_models_dir(), "local-ai"))
 
     def update_settings(self, new_settings: LlamaCppSettings):
         self.settings = new_settings

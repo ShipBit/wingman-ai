@@ -2,20 +2,25 @@
 hud_server/openxr/layer/test."""
 
 import json
+import os
+import re
+import subprocess
 import sys
 import types
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
 
 from api.interface import HudServerSettings
+from hud_server import openxr
 from hud_server.openxr import layer_registration
 from hud_server.openxr.panel import HudPanel
 from hud_server.openxr.shared_frame import ANCHOR_HEAD, ANCHOR_WORLD, MAX_PIXELS
 from hud_server.server import HudServer
 from services.migrations.migration_334_to_335 import Migration334To335
-from tests.support import FakeHudBackend, make_overlay, run_frames, template
+from tests.support import REPO_ROOT, FakeHudBackend, make_overlay, run_frames, template
 
 SCREEN = (2000, 1000)
 CONFIG = {
@@ -182,14 +187,14 @@ def windows(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     source = tmp_path / "XrApiLayer_wingman.dll"
     source.write_bytes(b"first")
-    monkeypatch.setattr(layer_registration, "BUILT", tmp_path)
+    monkeypatch.setattr(openxr, "BUILT", tmp_path)
     return types.SimpleNamespace(registry=registry, source=source, folder=tmp_path / "local" / "WingmanAI" / "openxr")
 
 
 def test_the_layer_is_registered_updated_and_removed(windows):
-    assert layer_registration.sync_layer(True)
+    assert openxr.sync_layer(True)
     windows.source.write_bytes(b"second")
-    assert layer_registration.sync_layer(True)
+    assert openxr.sync_layer(True)
 
     [(manifest, value)] = windows.registry.items()
     assert value == (4, 0)
@@ -197,17 +202,61 @@ def test_the_layer_is_registered_updated_and_removed(windows):
     assert (windows.folder / library.removeprefix(".\\")).read_bytes() == b"second"
     assert len(list(windows.folder.glob("*.dll"))) == 1
 
-    assert not layer_registration.sync_layer(False)
-    assert windows.registry == {} and not list(windows.folder.glob("*.dll"))
-    assert not layer_registration.sync_layer(False), "already gone"
+    assert not openxr.sync_layer(False)
+    assert windows.registry == {} and not windows.folder.exists()
+    assert not openxr.sync_layer(False), "already gone"
 
 
 def test_a_build_without_the_layer_leaves_nothing_registered(windows):
-    layer_registration.sync_layer(True)
+    openxr.sync_layer(True)
     windows.source.unlink()
 
-    assert not layer_registration.sync_layer(True)
+    assert not openxr.sync_layer(True)
     assert windows.registry == {}
+
+
+def test_a_channel_without_the_feature_takes_the_layer_away(windows, monkeypatch):
+    openxr.sync_layer(True)
+    assert openxr.vr_supported()
+    monkeypatch.setattr("services.build_channel.CHANNEL", "production")
+
+    assert not openxr.vr_supported() and not openxr.sync_layer(True)
+    assert windows.registry == {} and not windows.folder.exists()
+
+
+# ── for everybody without a headset ────────────────────────────────────
+
+
+def test_nothing_of_it_is_loaded_until_it_is_switched_on():
+    """In a Python of its own: here the other tests have loaded it already."""
+    code = """
+import sys
+from unittest.mock import MagicMock
+from hud_server import openxr
+from hud_server.server import HudServer
+
+def loaded():
+    return sorted(name for name in sys.modules if name.startswith("hud_server.openxr."))
+
+server = HudServer()
+server._overlay = MagicMock()
+openxr.vr_supported()
+assert not openxr.sync_layer(False)
+server.update_openxr({"enabled": False})
+server._stop_overlay()
+assert loaded() == [], loaded()
+assert server._vr_panel is None and not server._overlay.set_vr_panel.called
+server.update_openxr({"enabled": True})
+assert "hud_server.openxr.panel" in loaded(), "or this test looks for the wrong names"
+"""
+    home = {"LOCALAPPDATA": "", "XDG_DATA_HOME": ""}
+    done = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, env={**os.environ, **home}, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_core_loads_none_of_it_at_its_start():
+    source = Path(REPO_ROOT, "wingman_core.py").read_text(encoding="utf-8")
+    assert re.findall(r"hud_server\.openxr\S*", source) == ["hud_server.openxr"]
 
 
 # ── the layer on Linux ─────────────────────────────────────────────────
@@ -222,16 +271,16 @@ def linux(tmp_path, monkeypatch, request):
     data = tmp_path / "data" if request.param == "XDG_DATA_HOME" else tmp_path / "home" / ".local" / "share"
     source = tmp_path / "XrApiLayer_wingman.so"
     source.write_bytes(b"first")
-    monkeypatch.setattr(layer_registration, "BUILT", tmp_path)
+    monkeypatch.setattr(openxr, "BUILT", tmp_path)
     return types.SimpleNamespace(
         source=source, folder=data / "WingmanAI" / "openxr", manifests=data / "openxr" / "1" / "api_layers" / "implicit.d"
     )
 
 
 def test_on_linux_the_loader_finds_the_layer_in_the_users_folder(linux):
-    assert layer_registration.sync_layer(True)
+    assert openxr.sync_layer(True)
     linux.source.write_bytes(b"second")
-    assert layer_registration.sync_layer(True)
+    assert openxr.sync_layer(True)
 
     [manifest] = linux.manifests.iterdir()
     assert manifest.suffix == ".json", "the loader reads no other files"
@@ -239,16 +288,16 @@ def test_on_linux_the_loader_finds_the_layer_in_the_users_folder(linux):
     [copy] = linux.folder.iterdir()
     assert library == str(copy) and copy.read_bytes() == b"second"
 
-    assert not layer_registration.sync_layer(False)
-    assert not list(linux.manifests.iterdir()) and not list(linux.folder.iterdir())
-    assert not layer_registration.sync_layer(False), "already gone"
+    assert not openxr.sync_layer(False)
+    assert not list(linux.manifests.iterdir()) and not linux.folder.exists()
+    assert not openxr.sync_layer(False), "already gone"
 
 
 def test_on_linux_a_build_without_the_layer_leaves_nothing_registered(linux):
-    layer_registration.sync_layer(True)
+    openxr.sync_layer(True)
     linux.source.unlink()
 
-    assert not layer_registration.sync_layer(True)
+    assert not openxr.sync_layer(True)
     assert not list(linux.manifests.iterdir())
 
 

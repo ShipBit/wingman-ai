@@ -156,10 +156,11 @@ URL instead of `127.0.0.1`. The page only connects through an IP address or
 
 ## The HUD in VR
 
-On Windows and Linux, the HUD can appear inside VR games that use OpenXR, with
-nothing else installed. It is new and off at first. Switch it on with `enabled: true` under
-`hud_server` → `openxr` in `settings.yaml`, while Wingman is closed, then start
-Wingman and after it the game.
+The HUD can appear inside VR games that use OpenXR, with nothing else installed.
+This is an experiment, on unstable and on Windows only, and off at first. Switch
+it on under Settings → HUD, then start the game. As long as it is off, nothing of
+it runs. The finer settings are under `hud_server` → `openxr` in `settings.yaml`,
+to be changed while Wingman is closed:
 
 | Setting | |
 |---|---|
@@ -172,7 +173,9 @@ Wingman and after it the game.
 How it works: only the running game can show something in the headset. So
 Wingman tells the system about a small OpenXR layer (`XR_APILAYER_WINGMAN_hud`),
 and every OpenXR game that starts then loads it and lays the HUD over its
-picture. Switching the setting off, or the HUD, takes the layer away again.
+picture. Switching the setting off, or the HUD, takes the layer away again, and
+so does uninstalling Wingman. Before you go back to a version older than 3.3.5,
+switch it off: older versions do not know the layer and leave it there.
 
 Good to know:
 

@@ -257,3 +257,67 @@ def test_a_mouse_input_next_to_a_star_citizen_action_is_its_fallback_too(keyboar
         else:
             asyncio.run(executor.execute_action(command))
     assert bool(clicks) is clicked
+
+
+ALT_GR_R = [
+    {"sc_action": {"action_name": "v_flightready"}, "keyboard": {"hotkey": "alt gr", "press": True}},
+    {"wait": 0.5},
+    {"keyboard": {"hotkey": "r", "hold": 0.1}},
+    {"wait": 0.1},
+    {"keyboard": {"hotkey": "alt gr", "release": True}},
+]
+ALT_GR_R_PRESSED = [("send", "alt gr", True, None), ("press", "r"), ("release", "r"), ("send", "alt gr", None, True)]
+
+
+def _run_with_game_result(monkeypatch, result, actions):
+    from services.action_origin import player_action
+    from services.sc_telemetry.service import ScTelemetryService
+
+    async def trigger(self, name, hold_ms=None):
+        return result
+
+    monkeypatch.setattr(ScTelemetryService, "trigger", trigger)
+    executor = CommandExecutor(config=None, audio_library=None, wingman_name="Computer", on_reset_history=None)
+    with player_action():
+        return asyncio.run(executor.execute_command(CommandConfig(name="Flight Ready", actions=actions)))[1]
+
+
+@pytest.mark.parametrize(
+    ("result", "pressed"),
+    [
+        ("OK", []),
+        ("NOT_ALLOWED", ALT_GR_R_PRESSED),
+        ("DISCONNECTED", ALT_GR_R_PRESSED),
+        ("FILTERED", []),  # refused before the first key: Alt Gr must not stay down
+    ],
+)
+def test_a_combination_pressed_step_by_step_is_the_fallback_as_a_whole(keyboard, monkeypatch, result, pressed):
+    _run_with_game_result(monkeypatch, result, ALT_GR_R)
+    assert keyboard.calls == pressed
+
+
+def test_flight_ready_by_key_is_as_certain_as_by_the_game(keyboard, monkeypatch):
+    """Its key is no toggle, so the model is not told that the result is unknown."""
+    from services.command_executor import KeyFallback
+
+    assert _run_with_game_result(monkeypatch, "NOT_ALLOWED", ALT_GR_R) == "OK"
+    lights = [{"sc_action": {"action_name": "v_lights_on"}, "keyboard": {"hotkey": "l"}}]
+    assert isinstance(_run_with_game_result(monkeypatch, "NOT_ALLOWED", lights), KeyFallback)
+
+
+def test_steps_after_the_combination_still_run(keyboard, monkeypatch):
+    _run_with_game_result(monkeypatch, "OK", [*ALT_GR_R, {"keyboard": {"hotkey": "x"}}])
+    assert keyboard.calls == [("press", "x"), ("release", "x")]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [{"keyboard": {"hotkey": "x"}}],  # the key never comes up again
+        [{"sc_action": {"action_name": "v_lights"}}, {"keyboard": {"hotkey": "alt gr", "release": True}}],
+    ],
+)
+def test_only_a_plain_combination_is_skipped(keyboard, monkeypatch, steps):
+    """Anything else runs as it did: the step's own key is the fallback, the next steps are steps."""
+    _run_with_game_result(monkeypatch, "OK", [ALT_GR_R[0], *steps])
+    assert keyboard.calls
