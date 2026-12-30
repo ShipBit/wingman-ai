@@ -14,7 +14,7 @@ def _subscription(monkeypatch, sent: list):
         sent.append(headers)
         return SimpleNamespace(status_code=500)
 
-    monkeypatch.setattr(subscription_module.requests, "post", post)
+    monkeypatch.setattr(subscription_module.backend_http, "post", post)
     ws = WingmanSubscription.__new__(WingmanSubscription)
     ws.settings = SimpleNamespace(base_url="http://backend")
     ws.secret_keeper = SimpleNamespace(secrets={})

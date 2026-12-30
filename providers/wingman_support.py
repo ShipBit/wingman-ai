@@ -5,6 +5,7 @@ import requests
 from api.enums import CommandTag, LogType
 from api.interface import LlamaCppSettings, WingmanProSettings
 from providers.llama_cpp_provider import SupportResult
+from services import backend_http
 from services.printr import Printr
 from services.provider_errors import Outage
 from services.secret_keeper import SecretKeeper
@@ -101,7 +102,7 @@ class WingmanSupport:
             payload["model"] = chosen
 
         try:
-            response = requests.post(
+            response = backend_http.post(
                 url=f"{self.subscription.base_url}/api/v1/support/completions",
                 headers={
                     "Authorization": f"Bearer {self.secret_keeper.secrets.get('wingman_pro', '')}"

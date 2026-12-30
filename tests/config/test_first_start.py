@@ -56,6 +56,15 @@ def boot():
     return config_manager
 
 
+def version_before(steps: int) -> str:
+    """The version an update to this Core has so many migration steps from."""
+    from services.migrations import discover_migrations
+
+    chain = [old for old, _, _ in discover_migrations()]
+    current = chain.index(VERSION_DIR) if VERSION_DIR in chain else len(chain)
+    return chain[current - steps]
+
+
 def files_in(folder: Path) -> dict[str, bytes]:
     return {
         str(file.relative_to(folder)): file.read_bytes()
@@ -138,13 +147,17 @@ def test_a_first_start_ended_halfway_is_completed_by_the_next(app_data, monkeypa
         assert got == expected, f"copy {number}"
 
 
+@pytest.mark.parametrize("steps", [1, 2])
 @pytest.mark.parametrize("die", [die_in_copy, die_in_write])
-def test_an_update_ended_halfway_keeps_what_the_user_made(app_data, monkeypatch, die):
+def test_an_update_ended_halfway_keeps_what_the_user_made(app_data, monkeypatch, die, steps):
+    """Ended at every place, twice in a row. With two steps the second start may go on from the version between."""
+    old_version = version_before(steps)
+
     def old_install(name: str) -> Path:
         base = app_data(name)
         configs = make_old_version(
             str(base),
-            "3_3_3",
+            old_version,
             {
                 "General": {"Clippy.yaml": None},
                 "Mine": {"Buddy.yaml": {"name": "Buddy", "prompts": {"backstory": "my own"}}},
@@ -155,6 +168,15 @@ def test_an_update_ended_halfway_keeps_what_the_user_made(app_data, monkeypatch,
         write_yaml(path.join(configs, "settings.yaml"), settings)
         return base
 
+    def killed_at(number: int) -> bool:
+        with monkeypatch.context() as patch:
+            die(patch, number)
+            try:
+                boot()
+            except Killed:
+                return True
+        return False
+
     complete = old_install("complete")
     boot()
     expected = files_in(complete / VERSION_DIR)
@@ -162,25 +184,107 @@ def test_an_update_ended_halfway_keeps_what_the_user_made(app_data, monkeypatch,
     assert "my own" in (complete / VERSION_DIR / "configs" / "Mine" / "Buddy.yaml").read_text()
 
     # Through the whole start: the templates, then the migration.
-    number = 0
+    number = 1
     while True:
-        number += 1
         halfway = old_install(f"halfway-{number}")
-        before = files_in(halfway / "3_3_3")
-        with monkeypatch.context() as patch:
-            die(patch, number)
-            try:
-                boot()
-                break
-            except Killed:
-                pass
+        before = files_in(halfway / old_version)
+        if not killed_at(number):
+            break
+        killed_at(number)
 
         boot()
 
         got = files_in(halfway / VERSION_DIR)
         assert got == expected, f"interruption {number}"
-        assert files_in(halfway / "3_3_3") == before
+        assert files_in(halfway / old_version) == before
+        number += 1
     assert number > 5
+
+
+OWN = {"name": "Mine", "record_bindings": [], "prompts": {"backstory": "my own"}}
+CLIPPY = {"General": {"Clippy.yaml": None}}
+
+
+@pytest.mark.parametrize(
+    ("configs", "context", "wingmen"),
+    [
+        pytest.param(CLIPPY, {}, {"Star Citizen/ATC", "Star Citizen/Computer"}, id="never had it"),
+        pytest.param(
+            {**CLIPPY, "Star Citizen": {"Computer.yaml": OWN, "ATC.yaml": None, "Extra.yaml": OWN}},
+            {},
+            {"Star Citizen/ATC", "Star Citizen/Computer", "Star Citizen/Extra"},
+            id="changed it",
+        ),
+        pytest.param(CLIPPY, {"deleted_template_configs": ["Star Citizen"]}, set(), id="deleted it"),
+        pytest.param(
+            {**CLIPPY, "My Game": {"Computer.yaml": OWN}},
+            {"default_config": "My Game", "deleted_template_configs": ["Star Citizen"]},
+            {"My Game/Computer"},
+            id="renamed it",
+        ),
+        pytest.param(
+            {**CLIPPY, "Star Citizen": {"Computer.yaml": OWN}},
+            {"deleted_template_wingmen": {"Star Citizen": ["ATC"]}},
+            {"Star Citizen/Computer"},
+            id="deleted a wingman",
+        ),
+        pytest.param(
+            {**CLIPPY, "Star Citizen": {}},
+            {"deleted_template_wingmen": {"Star Citizen": ["ATC", "Computer"]}},
+            set(),
+            id="deleted every wingman",
+        ),
+    ],
+)
+@pytest.mark.parametrize("ended", [None, "in the first step", "between the steps"])
+def test_an_update_over_two_versions_ends_with_the_users_wingmen(
+    app_data, monkeypatch, configs, context, wingmen, ended
+):
+    """Deleted and renamed configs came back with every update, and the shipped ones were missing after one that
+    was ended between two steps."""
+    from services.config_migration_service import ConfigMigrationService as Service
+
+    old_version = version_before(2)
+    base = app_data("update")
+    old_configs = make_old_version(str(base), old_version, configs)
+    write_yaml(path.join(old_configs, "context.yaml"), {"default_config": "General", **context})
+    before = files_in(base / old_version)
+
+    if ended:
+        real = Service.migrate
+
+        def migrate(self, old, new, **steps):
+            if ended == "between the steps" and old == old_version:
+                return real(self, old, new, **steps)
+            raise Killed()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Service, "migrate", lambda self, old_version, new_version, **steps: migrate(
+                self, old_version, new_version, **steps))
+            with pytest.raises(Killed):
+                boot()
+
+    for start in ("the update", "the start after it"):
+        boot()
+        new_configs = base / VERSION_DIR / "configs"
+        found = {str(f.relative_to(new_configs).with_suffix("")) for f in new_configs.glob("*/*.yaml")}
+        assert found == {"General/Clippy"} | wingmen, start
+        for name in wingmen:
+            if name.endswith(("Extra", "My Game/Computer")) or (name.endswith("Computer") and "Star Citizen" in configs):
+                assert "my own" in (new_configs / f"{name}.yaml").read_text(), name
+    assert files_in(base / old_version) == before
+
+
+def test_a_version_an_older_core_left_between_two_steps_is_completed(app_data):
+    """Older Cores put the templates into the version between, which the next step took for the user's config."""
+    base = app_data("left")
+    between = make_old_version(str(base), version_before(1), CLIPPY)
+    shutil.copytree(path.join(TEMPLATES, "Star Citizen"), path.join(between, "Star Citizen"))
+
+    boot()
+
+    star_citizen = base / VERSION_DIR / "configs" / "Star Citizen"
+    assert (star_citizen / "Computer.yaml").is_file() and (star_citizen / "ATC.yaml").is_file()
 
 
 @pytest.mark.parametrize("left", ["cut off", "empty"])

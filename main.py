@@ -110,6 +110,10 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
+    from services.left_behind import watch_client
+
+    watch_client(args.sidecar)
+
     from services.core_lock import claim_data_folder
 
     core_lock = claim_data_folder(port=int(args.port), allow_second=args.allow_second_core)
@@ -159,6 +163,7 @@ from services.connection_manager import ConnectionManager
 from services.esp32_handler import Esp32Handler
 from services import elevated_input
 from services import error_reporting
+from services.audio_stream import AudioStreamSender
 from services.avatar_studio import variant_file
 from services.file import get_generated_images_dir
 from services.secret_keeper import SecretKeeper
@@ -461,6 +466,7 @@ async def websocket_global_audio_endpoint(websocket: WebSocket):
 
     # Reference to the callback function for cleanup
     audio_callback = None
+    sender: AudioStreamSender | None = None
 
     try:
         # Wait for the audio player to be ready
@@ -475,26 +481,12 @@ async def websocket_global_audio_endpoint(websocket: WebSocket):
                 and core.audio_player.stream_event is not None
             ):
                 try:
-                    # Define handler for audio chunks
-                    async def on_audio_chunk(data: bytes):
-                        nonlocal is_connected
-
-                        if not is_connected:
-                            return
-
-                        try:
-                            # Forward the audio chunk to the browser client
-                            await websocket.send_bytes(data)
-                        except Exception as e:
-                            printr.print(
-                                f"Error sending audio: {str(e)}",
-                                server_only=True,
-                                color=LogType.ERROR,
-                            )
-                            is_connected = False
+                    # The player runs on another thread's loop; the sender
+                    # writes to the websocket on this one.
+                    sender = AudioStreamSender(websocket.send_bytes)
 
                     # Save reference to the callback for later cleanup
-                    audio_callback = on_audio_chunk
+                    audio_callback = sender.push
 
                     # Subscribe without expecting a return value
                     core.audio_player.stream_event.subscribe("audio", audio_callback)
@@ -540,6 +532,8 @@ async def websocket_global_audio_endpoint(websocket: WebSocket):
     except Exception as e:
         printr.print(f"Audio error: {str(e)}", server_only=True, color=LogType.ERROR)
     finally:
+        if sender is not None:
+            sender.close()
         # Clean up subscription using the audio_callback reference
         if (
             audio_callback is not None

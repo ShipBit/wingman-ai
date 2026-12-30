@@ -198,7 +198,10 @@ class ProviderFactory:
             from providers.open_ai import OpenAi, OpenAiLlm
 
             openai = OpenAi(
-                api_key=api_key, organization=self._config.openai.organization
+                api_key=api_key,
+                organization=self._config.openai.organization,
+                # Spaces around a pasted address would end up in every request.
+                base_url=(self._config.openai.base_url or "").strip() or None,
             )
             return OpenAiLlm(openai_instance=openai, config=self._config)
         elif llm_enum == ConversationProvider.MISTRAL:

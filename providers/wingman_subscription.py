@@ -26,11 +26,13 @@ from providers.interfaces import (
     tts_provider,
     llm_provider,
 )
+from services import backend_http
 from services.audio_player import AudioPlayer
 from services.openai_utils import get_minimal_reasoning_by_model
 from services.printr import Printr
 from services.context_budget import ContextOverflowError, is_context_overflow
 from services.secret_keeper import SecretKeeper
+from services.speech_text import nothing_to_say
 from services.spoken_language import inworld_language
 
 if TYPE_CHECKING:
@@ -131,9 +133,22 @@ class WingmanSubscription:
         self.printr.print(text=message, color=LogType.ERROR)
 
     def send_server_error(self, response: requests.Response):
+        """The backend or the model behind it failed (502, 503). The Wingman
+        has nothing to say then, so a toast tells the user why. The backend's
+        own sentence is preferred, as in ``send_quota_error``; a gateway in
+        between answers with a page instead, and that is only for the log."""
         self.printr.print(
-            text=f"Server Error: {response.text}",
+            text=f"Server Error {response.status_code}: {response.text}",
             color=LogType.ERROR,
+            server_only=True,
+        )
+        message = ""
+        try:
+            message = (response.json().get("message") or "").strip()
+        except Exception:
+            pass
+        self.printr.toast_warning(
+            message or "The Wingman server cannot answer right now. Please try again in a moment."
         )
 
     def transcribe(self, filename: str, languages: Optional[list[str]] = None):
@@ -146,7 +161,7 @@ class WingmanSubscription:
             # OpenAI takes a single language hint, not a list.
             if languages:
                 data["language"] = languages[0]
-            response = requests.post(
+            response = backend_http.post(
                 url=f"{self.settings.base_url}/api/v1/audio/transcriptions",
                 files=files,
                 data=data,
@@ -200,7 +215,7 @@ class WingmanSubscription:
         # backend hashes it with the account, so it carries nothing else.
         if session:
             headers["x-wingman-session"] = session
-        response = requests.post(
+        response = backend_http.post(
             url=f"{self.settings.base_url}/api/v1/chat/completions",
             headers=headers,
             json=data,
@@ -235,7 +250,13 @@ class WingmanSubscription:
             response.raise_for_status()
 
         json_response = response.json()
-        completion = openai.types.chat.ChatCompletion.model_validate(json_response)
+        # Built like OpenAI's own client does it, without holding the values to
+        # its lists: Gemini answers with `service_tier: "standard"` or
+        # `finish_reason: "other"`, and a strict check threw the whole answer
+        # away, command included.
+        completion = openai.types.chat.ChatCompletion.construct(**json_response)
+        if not completion.choices or completion.choices[0].message is None:
+            raise ValueError("The backend's answer carries no message.")
         self._log_request(completion, response.headers.get("x-wingman-model", deployment))
         return completion
 
@@ -270,8 +291,8 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if not text or not text.strip():
-            return  # the backend refuses an empty input with a 400
+        if nothing_to_say(text):
+            return
         data = {
             "provider": "inworld",
             "input": text,
@@ -324,8 +345,8 @@ class WingmanSubscription:
         language: Optional[str] = None,
         preview: bool = False,
     ):
-        if not text or not text.strip():
-            return  # the backend refuses an empty input with a 400
+        if nothing_to_say(text):
+            return
         data = {
             "provider": "azure",
             "input": text,
@@ -409,7 +430,7 @@ class WingmanSubscription:
 
         def buffer_generator():
             nonlocal substituted
-            with requests.post(
+            with backend_http.post(
                 url=f"{self.settings.base_url}/api/v1/audio/speech",
                 json=data,
                 headers=self._get_headers(),
@@ -478,7 +499,7 @@ class WingmanSubscription:
         audio_player: AudioPlayer,
         wingman_name: str,
     ):
-        response = requests.post(
+        response = backend_http.post(
             url=f"{self.settings.base_url}/api/v1/audio/speech",
             headers=self._get_headers(),
             json=data,
@@ -514,7 +535,7 @@ class WingmanSubscription:
         # An image takes 7 to 15 seconds. In a thread, so Core keeps talking to
         # the client and listening meanwhile.
         response = await asyncio.to_thread(
-            requests.post,
+            backend_http.post,
             url=f"{self.settings.base_url}/api/v1/images/generations",
             headers=self._get_headers(),
             json=data,

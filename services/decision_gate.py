@@ -356,6 +356,7 @@ class DecisionGate:
                 + ", ".join(f"{heard} -> {entry}" for heard, entry in applied),
                 color=LogType.SYSTEM,
                 server_only=True,
+                breadcrumb="",
             )
         return confirmed
 

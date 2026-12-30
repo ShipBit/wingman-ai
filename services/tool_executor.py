@@ -514,12 +514,14 @@ class ToolExecutor:
                 # Always show simple 'called' message in UI
                 await printr.print_async(
                     f"{display_name}: called `{original_name}` with {function_args}",
+                    breadcrumb=f"{display_name}: called `{original_name}`",
                     color=LogType.MCP,
                 )
 
                 # Detailed 'calling' log only in terminal/log file
                 await printr.print_async(
                     f"{display_name}: calling `{original_name}` with {function_args}...",
+                    breadcrumb=f"{display_name}: calling `{original_name}`...",
                     color=LogType.MCP,
                     server_only=True,
                 )
@@ -577,6 +579,7 @@ class ToolExecutor:
             # Always show simple 'called' message in UI
             await printr.print_async(
                 f"{display_name}: called `{function_name}` with {function_args}",
+                breadcrumb=f"{display_name}: called `{function_name}`",
                 color=LogType.SKILL,
                 skill_name=skill.name,
             )
@@ -584,6 +587,7 @@ class ToolExecutor:
             # Detailed 'calling' log only in terminal/log file
             await printr.print_async(
                 f"{display_name}: calling `{function_name}` with {function_args}...",
+                breadcrumb=f"{display_name}: calling `{function_name}`...",
                 color=LogType.SKILL,
                 skill_name=skill.name,
                 server_only=True,

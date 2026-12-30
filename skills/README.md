@@ -1644,7 +1644,8 @@ Runs on the user's machine. Returns `""` when the local model is unavailable —
 | `.voice` | The voice configured on the current provider (read). |
 | `await .voices()` | All voices on the current provider (best-effort; `[]` if not cheaply enumerable). |
 | `await .missing_voices(voices)` | The voices in the list the current provider doesn't have, e.g. a Pocket TTS voice whose file was deleted. Only Pocket TTS is checked; other providers return `[]`. |
-| `await .set_voice(voice, errors=None)` | Set the voice on the **current** provider (no provider switch) and rebuild TTS so it takes effect. Refuses a voice from `missing_voices`. Returns a human-readable result string. |
+| `.can_speak(selection)` | Whether a voice from a `voice_selection` property belongs to the provider the wingman speaks with right now. With the subscription, an Azure voice does not fit a wingman on Inworld and the other way around. Check it before `set_voice`. |
+| `await .set_voice(voice, errors=None)` | Set the voice on the **current** provider (no provider switch) and rebuild TTS so it takes effect. Refuses a voice from `missing_voices`, and one of the subscription's other voice provider. Returns a human-readable result string. |
 | `await .speak(text, *, interrupt=True, sound_config=None, priority=None)` | Say text in the wingman's voice; returns whether it was spoken. `interrupt=True` (default) cuts off current playback; `interrupt=False` waits for it. `interrupt` is **keyword-only** and inverted from the old `no_interrupt`. Lines said on the skill's own initiative pass a `priority` (`SpeechPriority` from `api.enums`). The order is answers, then events, then background: `EVENT` (a game event, a timer) waits until the user and every answer are done, also when one starts while the line is synthesized, and talks over background audio. `BACKGROUND` (radio chatter) never talks over anything and never waits: it is dropped when it can't be said right away, also while another background line plays. To say several background lines in a row, wait until `audio.is_playing` and `conversation.user_busy` are False before each one. A `priority` overrides `interrupt`. |
 
 ### `self.wingman.audio` — playback & devices
@@ -2002,6 +2003,7 @@ telemetry knows the ship and the body. A skill that needs it declares
 | `.snapshot()` | One coherent frame, normalized state, contract, session, sequence, age and schema, or None outside live play. |
 | `.schema` | SDK version, game build when known, revision and source. |
 | `.history(seconds=60)` | Up to five minutes of local instrument samples at approximately 1 Hz. |
+| `.performance(seconds=60)` | How the game runs, up to ten minutes at 1 Hz: `state` (`reporting`, `off` when the game's option Game Telemetry Debug Info is off, `no_game`), `times`, and per number in `series` its `value`, `number`, `minimum`, `average`, `maximum` and `values` (`None` where the game sent none). |
 | `.tracked_contract()` | `revision`, `details`, `details_revision`, `pending`: the game sends the details once per revision, Core keeps them like the SDK's `ContractLatch`. While `pending` is true, `details` belong to the previous revision: do not present them as current. |
 | `.actions()` | Action names, categories and hold support: from the connected game, else the list it gave last. |
 | `await .trigger(action_name, hold_ms=None)` | One player-requested action. Returns `OK` or the rejection reason. Never retry automatically. |

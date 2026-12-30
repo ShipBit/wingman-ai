@@ -22,7 +22,7 @@ MOMENTS: dict[tuple[str, Optional[str]], tuple[str, int, float]] = {
     ("ship", "landing"): ("demo", 18, 0.5),          # gear deploying on approach
     ("ship", "quantum"): ("transit", 3, 0.3),        # quantum travel with distance and ETA
     ("ship", "combat"): ("combat", 7, 0.5),          # shields down, hull hit
-    ("turret", None): ("turret", 4, 0.5),            # firing from the top turret, locked on
+    ("turret", None): ("turret", 4, 0.5),            # firing from the top turret, targeted
     ("ground_vehicle", None): ("hover-bike", 5, 0.5),  # full throttle on a hover bike
 }
 DELAY = 8.0

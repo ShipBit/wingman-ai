@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 
 import numpy as np
 
-from services.audio.voice_gate import FRAME_MS, GateParams, Utterance, VoiceGate
+from services.audio.voice_gate import FRAME_MS, TAIL_MS, GateParams, Utterance, VoiceGate
 
 if TYPE_CHECKING:
     from wingmen.wingman import Wingman
@@ -85,6 +85,7 @@ class ListenController:
         on_state_changed: Callable[["ListenState"], None],
         on_dropped: Optional[Callable[[Optional["Wingman"]], None]] = None,
         on_hold_expired: Optional[Callable[[str], None]] = None,
+        on_clip_ahead: Optional[Callable[[Utterance], None]] = None,
     ):
         self._gate = gate
         # A hold that lasted MAX_HOLD_S and was ended here; for the log.
@@ -94,6 +95,10 @@ class ListenController:
         self._on_state_changed = on_state_changed
         # A push-to-talk clip that held no speech; for the log line.
         self._on_dropped = on_dropped or (lambda _wingman: None)
+        # The clip a release will hand on if nothing more is said, while the
+        # grace still runs; see _announce_clip.
+        self._on_clip_ahead = on_clip_ahead or (lambda _utterance: None)
+        self._announced = False
         self._lock = threading.RLock()
         # Frames still to take after a push-to-talk key went up; None when
         # no release is pending.
@@ -251,9 +256,24 @@ class ListenController:
     def _cancel_release(self) -> None:
         """Called under the lock. Drops a pending release and its watchdog."""
         self._release_in = None
+        self._announced = False
         if self._release_timer is not None:
             self._release_timer.cancel()
             self._release_timer = None
+
+    def _announce_clip(self) -> None:
+        """Called under the lock while a release is pending. Once it has been
+        quiet for TAIL_MS the clip is complete, unless the speaker goes on: the
+        silence after that is cut off anyway. Transcribing can start now
+        instead of after the grace. The grace itself stays: closing early was
+        measured (2026-12-28) and lost the last word of people who let go in a
+        pause and said one more."""
+        if self._announced or self._gate.quiet_ms < TAIL_MS:
+            return
+        self._announced = True
+        utterance = self._gate.peek()
+        if utterance is not None and self.held_wingman is not None:
+            self._on_clip_ahead(utterance)
 
     def _finish_release(self) -> None:
         """Called under the lock from feed(), the watchdog, or a new key."""
@@ -340,6 +360,7 @@ class ListenController:
                 if self._release_in <= 0:
                     self._finish_release()
                     return
+                self._announce_clip()
             if utterance is not None and state == ListenState.HELD and wingman is None:
                 # A capture (the mic test): the caller collects the clip from
                 # capture_stop, so a piece cut off here is kept, not dispatched.

@@ -161,9 +161,7 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - sc_action:
-          action_name: v_light_amplification_toggle
-        keyboard:
+      - keyboard:
           hotkey: alt gr
           press: true
       - wait: 0.25
@@ -180,9 +178,7 @@ commands:
     is_system_command: false
     force_instant_activation: false
     actions:
-      - sc_action:
-          action_name: v_toggle_all_portlocks
-        keyboard:
+      - keyboard:
           hotkey: alt gr
           press: true
       - wait: 0.35

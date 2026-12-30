@@ -5,6 +5,7 @@ from google.genai import types
 from openai import APIStatusError, OpenAI
 from api.enums import ConversationProvider
 from providers.interfaces import LlmInterface, llm_provider
+from services import error_reporting
 from services.printr import Printr
 
 if TYPE_CHECKING:
@@ -123,6 +124,7 @@ class GoogleGenAI:
                 )
             return completion
         except APIStatusError as e:
+            error_reporting.note_model(e, model)
             self._handle_api_error(e)
             return None
         except UnicodeEncodeError:
@@ -140,12 +142,13 @@ class GoogleGenAI:
             http_options=types.HttpOptions(api_version="v1alpha"),
         )
         try:
-            models: list[types.Model] = []
-            for model in client.models.list():
-                for action in model.supported_actions:
-                    if action == "generateContent":
-                        models.append(model)
-            return models
+            # Google lists some models without saying what they support. One of
+            # them used to fail the whole list.
+            return [
+                model
+                for model in client.models.list()
+                if "generateContent" in (model.supported_actions or [])
+            ]
         finally:
             client.close()
 
