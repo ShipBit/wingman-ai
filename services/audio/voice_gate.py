@@ -167,6 +167,16 @@ class VoiceGate:
         way, or the first frames of one that may still turn out to be noise."""
         return self._speaking or self._first_speech is not None or bool(self._candidate)
 
+    @property
+    def quiet_ms(self) -> float:
+        """How long it has been quiet since the last speech in a held
+        utterance. 0 while someone speaks, and as long as nobody has."""
+        return self._silence_run * FRAME_MS if self._first_speech is not None else 0.0
+
+    def peek(self) -> Optional[Utterance]:
+        """What `release` would return right now. Changes nothing."""
+        return self._finish(truncated=False) if self.mode == "held" else None
+
     # --- frames ---
 
     def feed(self, frame: np.ndarray) -> Optional[Utterance]:

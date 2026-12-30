@@ -34,6 +34,11 @@ menu, on foot) or did not answer in time (it may have acted): a key or click wou
 else, like open the inventory on foot."""
 
 
+SAME_AS_KEY = frozenset({"v_flightready"})
+"""Game actions whose own key does exactly the same, though their name says neither "toggle" nor a state. Done with
+the key, nothing about the result is uncertain (KeyFallback)."""
+
+
 def _command_has_effective_actions(command: CommandConfig) -> bool:
     """True if the command has at least one action the LLM can meaningfully trigger."""
     if command.is_system_command:
@@ -66,6 +71,23 @@ def _needs_game_actions(command: CommandConfig) -> bool:
     )
 
 
+def _fallback_end(steps: list, index: int) -> int:
+    """The last step of the fallback that begins with the key of this step. A key that goes down and stays down is
+    the start of a combination (Alt Gr down, R, Alt Gr up): all of it is the fallback, up to where that key comes
+    up again. With anything but keys, clicks and waits in between it is not one combination, and only this step is."""
+    held = steps[index].keyboard
+    if not held or not held.press or held.release:
+        return index
+    for end in range(index + 1, len(steps)):
+        step = steps[end]
+        if not step or step.sc_action or step.write or step.audio or step.joystick or step.skill_action:
+            return index
+        key = step.keyboard
+        if key and key.release and not key.press and key.hotkey == held.hotkey:
+            return end
+    return index
+
+
 def needs_confirmation(command: CommandConfig) -> bool:
     """The player is asked before this command, every time: they want it so, or a game action in it is final."""
     from services.sc_telemetry.service import ASK_FIRST
@@ -74,6 +96,20 @@ def needs_confirmation(command: CommandConfig) -> bool:
         action and action.sc_action is not None and action.sc_action.action_name in ASK_FIRST
         for action in command.actions or []
     )
+
+
+def duration(command: CommandConfig) -> float:
+    """Seconds a command takes, from its holds and pauses."""
+    seconds = 0.0
+    for action in command.actions or []:
+        if not action:
+            continue
+        seconds += action.wait or 0.0
+        if action.keyboard and action.keyboard.press == action.keyboard.release:
+            seconds += action.keyboard.hold or 0.1
+        if action.mouse:
+            seconds += action.mouse.hold or 0.0
+    return seconds
 
 
 def _plays_by_strokes(config: CommandKeyboardConfig) -> bool:
@@ -155,7 +191,7 @@ class CommandExecutor:
         on_add_forced_commands=None,  # async callable: add_forced_assistant_command_calls
         on_execute_skill_action=None,  # async (skill_name, function_name, parameters) -> (func_resp, instant_resp)
         propose=None,
-        on_refused=None,  # async (label, status) -> the line that says why it did not run
+        on_refused=None,  # async (label, status, reason=) -> the line that says why it did not run
     ):
         self.config = config
         self.audio_library = audio_library
@@ -207,43 +243,47 @@ class CommandExecutor:
 
         return None, False
 
+    def instant_commands(self, transcript: str) -> list[CommandConfig]:
+        """The commands whose phrase this is, word for word."""
+        commands_by_phrase: dict[tuple[str, ...], list[CommandConfig]] = {}
+        for command in self.config.commands or []:
+            for phrase in command.instant_activation or []:
+                key = tuple(words_of(phrase))
+                if not key:
+                    continue
+                # "Lower landing gear" and "lower landing gear." are one
+                # phrase, and a command copied into the list twice is one
+                # command. Both used to fire it twice, and a toggle fired
+                # twice ends where it started.
+                listed = commands_by_phrase.setdefault(key, [])
+                if all(other.name != command.name for other in listed):
+                    listed.append(command)
+
+        # Compared word by word: the speech model adds punctuation and
+        # capitals, and with voice activation the sentence opens with the
+        # wingman's name. Neither is part of the phrase.
+        words = words_of(transcript)
+        phrase = next(
+            (
+                candidate
+                for candidate in (tuple(words), tuple(without_name(words, self.wingman_name)))
+                if candidate in commands_by_phrase
+            ),
+            None,
+        )
+
+        return commands_by_phrase[phrase] if phrase else []
+
     async def _execute_instant_activation_command(
         self, transcript: str
     ) -> tuple[list[CommandConfig], list[str], dict[str, str]] | None:
         if not self.config.commands:
             return None
         try:
-            commands_by_phrase: dict[tuple[str, ...], list[CommandConfig]] = {}
-            for command in self.config.commands:
-                for phrase in command.instant_activation or []:
-                    key = tuple(words_of(phrase))
-                    if not key:
-                        continue
-                    # "Lower landing gear" and "lower landing gear." are one
-                    # phrase, and a command copied into the list twice is one
-                    # command. Both used to fire it twice, and a toggle fired
-                    # twice ends where it started.
-                    listed = commands_by_phrase.setdefault(key, [])
-                    if all(other.name != command.name for other in listed):
-                        listed.append(command)
-
-            # Compared word by word: the speech model adds punctuation and
-            # capitals, and with voice activation the sentence opens with the
-            # wingman's name. Neither is part of the phrase.
-            words = words_of(transcript)
-            phrase = next(
-                (
-                    candidate
-                    for candidate in (tuple(words), tuple(without_name(words, self.wingman_name)))
-                    if candidate in commands_by_phrase
-                ),
-                None,
-            )
-
-            if not phrase:
+            commands = self.instant_commands(transcript)
+            if not commands:
                 return None
 
-            commands = commands_by_phrase[phrase]
             instant_responses = []
             completed = []
             results = {}
@@ -270,7 +310,7 @@ class CommandExecutor:
         self, command: CommandConfig, is_instant=False
     ) -> tuple[str | None, str]:
         if not command:
-            return None, "Command not found"
+            return None, ActionFailure("Command not found", "there is no such command")
 
         try:
             skill_results: list[tuple[str, str]] = []
@@ -323,6 +363,8 @@ class CommandExecutor:
             spoken = None
             if is_instant and self.on_refused and error.status:
                 spoken = await self.on_refused(command.name, error.status)
+            elif is_instant:
+                spoken = await self._broke(command)
             reason = reason_for(error.status) if error.status else str(error)
             return spoken, ActionFailure(f"It did not run: {reason}.", reason)
         except Exception as e:
@@ -331,7 +373,14 @@ class CommandExecutor:
                 color=LogType.ERROR,
             )
             printr.print(traceback.format_exc(), color=LogType.ERROR, server_only=True)
-            return None, ActionFailure("ERROR DURING PROCESSING")
+            return await self._broke(command) if is_instant else None, ActionFailure("ERROR DURING PROCESSING")
+
+    async def _broke(self, command: CommandConfig) -> str | None:
+        """The line for an instant command that broke. Without one the model would be asked for a confirmation next,
+        and nothing in front of it says that the command did not run."""
+        if not self.on_refused:
+            return None
+        return await self.on_refused(command.name, "", "something went wrong")
 
     # ───────────────── Tool definition ───────────────────────── #
 
@@ -451,7 +500,10 @@ class CommandExecutor:
             tokens = hotkey.lower().split("+")
             return any(token.startswith("num ") for token in tokens)
 
-        for action in command.actions:
+        done_until = -1
+        for index, action in enumerate(command.actions):
+            if index <= done_until:
+                continue
             use_inputs = True
             if action.sc_action:
                 from services.sc_telemetry.service import ScTelemetryService
@@ -466,6 +518,7 @@ class CommandExecutor:
                     # A key or mouse input in the same step is the fallback for when the game cannot be asked;
                     # it would act twice.
                     use_inputs = False
+                    done_until = _fallback_end(command.actions, index)
                 elif (action.keyboard or action.mouse) and result in INPUT_FALLBACK:
                     printr.print(
                         f"Command '{command.name}': {action.sc_action.action_name} not sent through the game ({result}), "
@@ -473,7 +526,8 @@ class CommandExecutor:
                         server_only=True,
                     )
                     # An action that toggles says so in the command's name. One that sets a state does not.
-                    by_key = by_key or "toggle" not in action.sc_action.action_name
+                    name = action.sc_action.action_name
+                    by_key = by_key or "toggle" not in name and name not in SAME_AS_KEY
                 else:
                     raise ActionRejected(f"Star Citizen refused {action.sc_action.action_name}: {result}", result)
             if not use_inputs:
@@ -553,11 +607,10 @@ class CommandExecutor:
                 except ImportError:
                     mouse_denied = True
                 if mouse_denied:
-                    await printr.print_async(
-                        f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: mouse actions on Linux need root or uinput access.",
-                        color=LogType.ERROR,
+                    raise ActionRejected(
+                        f"Command '{command.name}' of wingman '{self.wingman_name}' could not use the mouse: "
+                        "mouse actions on Linux need root or uinput access."
                     )
-                    return collected, by_key
 
             if action.write:
                 keyboard.write(action.write)

@@ -80,7 +80,10 @@ class SttService:
         corrected = self._correct(text)
         if corrected != text:
             self.printr.print(
-                f"Vocabulary: '{text}' -> '{corrected}'", server_only=True, color=LogType.INFO
+                f"Vocabulary: '{text}' -> '{corrected}'",
+                server_only=True,
+                color=LogType.INFO,
+                breadcrumb="",
             )
         return corrected
 

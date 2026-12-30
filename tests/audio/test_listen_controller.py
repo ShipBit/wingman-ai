@@ -4,6 +4,7 @@ every state, plus where utterances go."""
 import time
 
 import numpy as np
+import pytest
 
 import services.audio.listen_controller as lc
 from services.audio.listen_controller import ListenController, ListenState
@@ -123,6 +124,50 @@ def test_the_grace_period_keeps_the_last_syllable():
         controller.feed(SILENCE)
     assert len(rec.utterances) == 1
     assert rec.utterances[0][0].duration_s > 9 * FRAME_SAMPLES / 16000
+
+
+def clip_ahead(quiet_before: int, then=()):
+    """Hold, speak, be quiet, key up, then whatever comes in the grace.
+    Returns the clips announced ahead and the ones handed on."""
+    ahead = []
+    controller, rec, _ = make()
+    controller._on_clip_ahead = ahead.append
+    controller.ptt_down("f1", object())
+    speak(controller, speech_frames=10, silence_frames=quiet_before)
+    controller.ptt_up("f1")
+    for frame in [*then, *[SILENCE] * 20]:
+        controller.feed(frame)
+    return ahead, [utterance for utterance, _, _ in rec.utterances]
+
+
+@pytest.mark.parametrize("quiet_before", [0, 3, 8, 30])
+def test_a_clip_that_is_complete_is_announced_once_and_is_the_one_handed_on(quiet_before):
+    ahead, handed_on = clip_ahead(quiet_before)
+    assert len(ahead) == len(handed_on) == 1
+    assert np.array_equal(ahead[0].samples, handed_on[0].samples)
+
+
+def test_a_word_said_after_the_key_went_up_is_still_in_the_clip():
+    ahead, handed_on = clip_ahead(8, then=[SILENCE] + [SPEECH] * 5)
+    assert len(handed_on) == 1
+    assert len(handed_on[0].samples) > len(ahead[0].samples)
+
+
+def test_nothing_is_announced_while_someone_still_speaks():
+    ahead, handed_on = clip_ahead(0, then=[SPEECH] * 20)
+    assert ahead == [] and len(handed_on) == 1
+
+
+def test_a_key_let_go_before_anything_was_heard_gets_the_whole_grace():
+    """The detector answers a frame or two late: a short word may just begin."""
+    controller, rec, _ = make()
+    controller.ptt_down("f1", object())
+    for _ in range(20):
+        controller.feed(SILENCE)
+    controller.ptt_up("f1")
+    for frame in [SILENCE] * 3 + [SPEECH] * 5 + [SILENCE] * 5:
+        controller.feed(frame)
+    assert len(rec.utterances) == 1
 
 
 def test_pressing_again_within_the_grace_keeps_holding():

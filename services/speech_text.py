@@ -32,6 +32,7 @@ has no Windows or macOS wheels. This covers what Wingman's answers contain.
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Iterable, Optional
@@ -281,3 +282,10 @@ def prepare_for_speech(
             server_only=True,
         )
         return text
+
+
+def nothing_to_say(text: Optional[str]) -> bool:
+    """Empty, or only punctuation like "..." where a model had nothing to add.
+    No voice has a sound for it: the subscription refuses it, and Edge sends no
+    audio, which would be told to the user as a broken voice."""
+    return all(unicodedata.category(char)[0] in "PZC" for char in text or "")

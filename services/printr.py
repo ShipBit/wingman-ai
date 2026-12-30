@@ -56,9 +56,12 @@ class StreamToLogger:
                     self.stream.write(redacted + "\n")
         except Exception as e:
             original_stderr = getattr(sys, "__stderr__", sys.stderr)
-            original_stderr.write(
-                f"Error in StreamToLogger: {str(e)} - Buffer: {buf}\n"
-            )
+            try:
+                original_stderr.write(
+                    f"Error in StreamToLogger: {str(e)} - Buffer: {buf}\n"
+                )
+            except (AttributeError, OSError, ValueError):
+                pass  # The client that read it is gone: the log file has the line.
 
     def flush(self):
         # The console may be gone (closed or detached on Windows): there is
@@ -196,12 +199,15 @@ class Printr(WebSocketUser):
         command_tag: CommandTag = None,
         additional_data: dict = None,
         wingman_name: str = None,
+        breadcrumb: str = None,
     ):
+        """``breadcrumb`` is what error reports say instead of ``text``, for a
+        line with words from the conversation. "" leaves the line out."""
         # print to server (terminal) with source_name prefix
         self.print_colored(
             text, color=self.get_terminal_color(color), source_name=source_name
         )
-        self._report(text, color, toast, source_name)
+        self._report(text, color, toast, source_name, breadcrumb)
 
         if not server_only and self._connection_manager is not None:
             # send to GUI without print() having to be async
@@ -232,7 +238,9 @@ class Printr(WebSocketUser):
         benchmark_result: BenchmarkResult = None,
         token_usage: TokenUsage = None,
         wingman_name: str = None,
+        breadcrumb: str = None,
     ):
+        """``breadcrumb``: see ``print``."""
         # Build the server (terminal) display string
         server_text = text
         suffix_parts = []
@@ -251,7 +259,7 @@ class Printr(WebSocketUser):
             color=self.get_terminal_color(color),
             source_name=source_name,
         )
-        self._report(text, color, toast, source_name)
+        self._report(text, color, toast, source_name, breadcrumb)
         if benchmark_result and benchmark_result.snapshots:
             for snapshot in benchmark_result.snapshots:
                 self.print_colored(
@@ -289,10 +297,13 @@ class Printr(WebSocketUser):
 
     # INTERNAL METHODS
 
-    def _report(self, text, color: LogType, toast: ToastType, source_name: str):
+    def _report(
+        self, text, color: LogType, toast: ToastType, source_name: str, breadcrumb: str = None
+    ):
         """Hands the line to error reporting, which does nothing until Sentry runs."""
         log_type = getattr(color, "value", str(color))
-        error_reporting.add_breadcrumb(text, log_type, source_name)
+        if breadcrumb != "":
+            error_reporting.add_breadcrumb(breadcrumb or text, log_type, source_name)
         if log_type == LogType.ERROR.value or toast == ToastType.ERROR:
             error_reporting.capture_logged_error(text, source_name)
 

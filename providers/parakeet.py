@@ -37,6 +37,14 @@ CPU_THREADS = min(4, max(1, (os.cpu_count() or 2) // 2))
 and a game running unlimited wants them all too. Measured 2026-11-04 on an M5
 Max, 4 threads took 73-108 ms per sentence against 74-115 ms with all cores."""
 
+KEEP_MEMORY_ARENA = platform.system() == "Darwin"
+"""ONNX Runtime's arena never gives back what the longest recording took, until
+Core restarts. Measured 2026-12-27 on a Mac Studio whose allocator was told to
+return freed memory at once: after a recording of 30 s 1428 MB with the arena
+and 674 MB without, after 120 s 3639 and 811 MB. Without it a sentence of 4 s
+takes 83 ms instead of 80 ms. macOS itself keeps what is freed, so there it
+saves nothing and medium recordings end up higher."""
+
 CUDA_OPTIONS = {"arena_extend_strategy": "kSameAsRequested"}
 """The default arena grows in powers of two, so it can hold far more VRAM than
 the model needs. VRAM a game is short of makes it stutter."""
@@ -163,6 +171,7 @@ class Parakeet:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = CPU_THREADS
+        options.enable_cpu_mem_arena = KEEP_MEMORY_ARENA
         # After a sentence ONNX Runtime's threads keep spinning on the cores
         # for the next one. Here the next one comes seconds later, and the
         # spinning only takes the CPU from the game.

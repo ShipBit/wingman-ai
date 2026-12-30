@@ -317,6 +317,81 @@ def test_a_clone_from_another_pocket_tts_is_stale(tmp_path, monkeypatch):
     assert provider.list_custom_voices_needing_precompute() == []
 
 
+class CloningModel:
+    """Clones to the first sample of the recording, so a test can tell which
+    recording a state came from, and counts what it was asked for."""
+
+    config = type("C", (), {"mimi": type("M", (), {"sample_rate": 24000})})()
+
+    def __init__(self):
+        self.cloned = 0
+        self.loaded = 0
+
+    def get_state_for_audio_prompt(self, prompt, truncate=False):
+        if isinstance(prompt, str):
+            from safetensors.torch import load_file
+
+            self.loaded += 1
+            return {"attn": {"cache": load_file(prompt)["attn/cache"]}}
+        self.cloned += 1
+        return {"attn": {"cache": prompt.flatten()[:1].clone()}}
+
+
+def make_cloning_provider(tmp_path, monkeypatch):
+    provider, voices_dir = make_provider(tmp_path, monkeypatch, model="german")
+    provider.model = CloningModel()
+    provider._loaded_model_id = "german"
+    return provider, voices_dir
+
+
+def record(path, level: float):
+    import numpy as np
+    import soundfile as sf
+
+    sf.write(str(path), np.full(24000, level, dtype=np.float32), 24000, subtype="FLOAT")
+
+
+def test_a_cloned_voice_is_found_again_in_memory(tmp_path, monkeypatch):
+    provider, voices_dir = make_cloning_provider(tmp_path, monkeypatch)
+    record(voices_dir / "Joe.wav", 0.5)
+
+    first = provider.get_voice_state("Joe")
+
+    assert provider.get_voice_state("Joe") is first
+    assert (provider.model.cloned, provider.model.loaded) == (1, 0)
+    assert list(provider.voice_cache) == [str(voices_dir / "Joe.german.safetensors")]
+
+
+def test_a_replaced_recording_stays_replaced(tmp_path, monkeypatch):
+    """The new clone was kept under the recording and the old one under the
+    voice file, so the second answer spoke with the old voice again."""
+    import os, time
+
+    provider, voices_dir = make_cloning_provider(tmp_path, monkeypatch)
+    record(voices_dir / "Joe.wav", 0.5)
+    provider.get_voice_state("Joe")
+
+    long_ago = time.time() - 100
+    os.utime(voices_dir / "Joe.german.safetensors", (long_ago, long_ago))
+    record(voices_dir / "Joe.wav", 0.25)
+
+    spoken_with = [float(provider.get_voice_state("Joe")["attn"]["cache"][0]) for _ in range(2)]
+    assert spoken_with == [0.25, 0.25]
+
+
+def test_preparing_all_voices_keeps_none_in_memory(tmp_path, monkeypatch):
+    provider, voices_dir = make_cloning_provider(tmp_path, monkeypatch)
+    for name in ("Ann", "Joe"):
+        record(voices_dir / f"{name}.wav", 0.5)
+
+    assert provider.precompute_custom_voices()["succeeded"] == 2
+
+    assert not provider.voice_cache
+    assert provider.list_custom_voices_needing_precompute() == []
+    provider.get_voice_state("Joe")
+    assert (provider.model.cloned, provider.model.loaded) == (2, 1)
+
+
 def test_during_a_model_switch_nothing_is_cloned_under_the_new_name(tmp_path, monkeypatch):
     import numpy as np
     import soundfile as sf

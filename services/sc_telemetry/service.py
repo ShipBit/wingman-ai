@@ -33,6 +33,7 @@ from services.sc_telemetry.events import TelemetryEvent
 from services.sc_telemetry.ground_seats import ground_vehicle_of
 from services.sc_telemetry.handler import Handler
 from services.sc_telemetry.health import GameLogCheck
+from services.sc_telemetry.performance import PerformanceHistory
 from services.sc_telemetry.game_settings import passphrases
 from services.sc_telemetry.setup import release_passphrase, set_up_in
 from services.sc_gamelog.item_names import vehicle_name
@@ -164,6 +165,7 @@ class ScTelemetryService:
         self._generation = 0
         """Raised on every start and stop. Callbacks of an older reader thread are dropped."""
         self._history = deque(maxlen=300)
+        self._performance = PerformanceHistory()
         self._reset_handler()
         self._state: Optional[dict] = None
         self._last_frame_at = 0.0
@@ -356,6 +358,7 @@ class ScTelemetryService:
             self._state = self._message = self._contract = None
             self._last_frame_at = 0.0
             self._history.clear()
+            self._performance.clear()
             self._reader_state = ""
             self._detail = None
         self._game_without_telemetry = False
@@ -484,6 +487,13 @@ class ScTelemetryService:
         cutoff = time.time() - min(300, max(0, seconds))
         with self._lock:
             return [dict(row) for row in self._history if row["time"] >= cutoff]
+
+    def performance(self, seconds: float = 60) -> dict:
+        """The game's debug statistics over the last `seconds`, at most ten minutes, one sample a second
+        (performance.PerformanceHistory.trends): for trends on a screen and for a Wingman asked how the game runs.
+        `state` says whether the game reports them at all."""
+        with self._lock:
+            return self._performance.trends(time.time(), seconds)
 
     def target(self) -> tuple:
         """Invalidate a proposal when the stream, vehicle or seat changes."""
@@ -711,8 +721,11 @@ class ScTelemetryService:
                 if sequence == self._sequence and self._message is not None:
                     # The same frame sent again: nothing new, but the stream is alive.
                     self._last_frame_at = time.monotonic()
+                    self._performance.seen(t, "debug" in (frame.get("game") or {}))
                     return
                 if self._sequence is not None and sequence < self._sequence:
+                    # The game started again: its performance before that is another run's.
+                    self._performance.clear()
                     self._reset_handler()
                     self._session += 1
                     self._recent.clear()
@@ -720,6 +733,13 @@ class ScTelemetryService:
                 self._sequence = sequence
             # Every frame, also in menus and while loading: the details come once per revision (contract.rs).
             self._absorb_contract(frame)
+            # The game's debug statistics, also in menus and while loading, where the frame rate still counts.
+            reporting = "debug" in (frame.get("game") or {})
+            self._performance.seen(t, reporting)
+            if reporting and self._performance.due(t):
+                from services.sc_telemetry.schema import raw_frame
+
+                self._performance.sample(raw_frame(message), t)
             if "game" in frame and frame["game"].get("state") != "GAME_STATE_IN_GAME":
                 if self._state is not None:
                     self._session += 1
