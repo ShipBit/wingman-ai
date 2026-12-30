@@ -45,7 +45,11 @@ from services.skill_copies import module_folder
 from services.pub_sub import PubSub
 from services.system_manager import SystemManager
 from services.tower import Tower
-from services.wingman_default_voices import restore_voice_defaults
+from services.wingman_default_voices import (
+    apply_default_voices,
+    forget_elevenlabs_voice,
+    restore_voice_defaults,
+)
 
 
 class ConfigService:
@@ -1629,6 +1633,9 @@ class ConfigService:
             self.config_manager.restore_wingman_from_template(
                 config_dir=config_dir, wingman_file=wingman_file
             )
+            forget_elevenlabs_voice(
+                self.config_manager, f"{config_dir.directory}/{wingman_file.name}.yaml"
+            )
         except FileNotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         except ValueError as e:
@@ -2151,6 +2158,14 @@ class ConfigService:
         if not saved:
             self.printr.toast_error("Failed to save default configuration.")
             return
+
+        # A new ElevenLabs voice for all takes over from the Computer's German one.
+        apply_default_voices(
+            self.config_manager,
+            self.config_manager.app_root_path,
+            self.config_manager.settings_config.spoken_language.value,
+            elevenlabs_only=True,
+        )
 
         message = "Default configuration changed."
         if not silent:

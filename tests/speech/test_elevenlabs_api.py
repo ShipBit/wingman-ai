@@ -150,6 +150,10 @@ def test_short_name_finds_the_elevenlabs_voice_before_an_own_one(monkeypatch):
     [
         (402, "paid_plan_required", GERMAN, [GERMAN, "adam-id", "adam-id"]),
         (404, "voice_not_found", GERMAN, [GERMAN, "adam-id", "adam-id"]),
+        (403, "voice_access_denied", GERMAN, [GERMAN, "adam-id", "adam-id"]),
+        (403, "subscription_required", GERMAN, [GERMAN, "adam-id", "adam-id"]),
+        # Used up credits are reported: Adam could not speak either.
+        (402, "insufficient_credits", GERMAN, [GERMAN, GERMAN]),
         # A voice the user picked is reported, never replaced.
         (402, "paid_plan_required", "mine", ["mine", "mine"]),
     ],
@@ -181,4 +185,19 @@ def test_a_refused_german_voice_falls_back_to_adam(monkeypatch, status, code, vo
         )
 
     assert asked == spoken
-    assert len(warnings) == (1 if voice_id == GERMAN else 0)
+    assert len(warnings) == (1 if "adam-id" in spoken else 0)
+
+
+@pytest.mark.parametrize("code", ["paid_plan_required", "voice_access_denied"])
+def test_a_refused_stream_keeps_its_error_code(monkeypatch, code):
+    monkeypatch.setattr(
+        elevenlabs.requests,
+        "post",
+        lambda *a, **k: FakeResponse(403, {"detail": {"code": code, "message": "no"}}),
+    )
+    provider = elevenlabs.ElevenLabs("key", "Computer")
+
+    with pytest.raises(ValueError) as error:
+        provider._open_pcm_stream("Hallo.", make_config(id=GERMAN), GERMAN)
+
+    assert elevenlabs._voice_refused(error.value)

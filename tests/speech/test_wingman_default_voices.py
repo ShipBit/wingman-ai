@@ -13,6 +13,7 @@ from services.wingman_default_voices import (
     TEMPLATE_DEFAULTS_FILE,
     apply_default_voices,
     default_voice_for,
+    forget_elevenlabs_voice,
     is_default_voice,
     load_default_voices,
     restore_tts_sections,
@@ -294,3 +295,20 @@ def test_a_changed_shared_voice_applies_to_the_computer(tmp_path):
     cm.write_config(cm.default_config_path, {"elevenlabs": {"voice": {"id": "mine"}}})
     apply_default_voices(cm, app, "de")
     assert elevenlabs_voice(folder) is None
+
+
+def test_a_shared_voice_chosen_later_replaces_hannah(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    apply_default_voices(cm, app, "de")
+    cm.write_config(cm.default_config_path, {"elevenlabs": {"voice": {"id": "mine"}}})
+    apply_default_voices(cm, app, "de", elevenlabs_only=True)
+    assert elevenlabs_voice(folder) is None
+
+
+def test_a_restored_computer_gets_hannah_again(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    apply_default_voices(cm, app, "de")
+    cm.write_config(str(folder / "Computer.yaml"), {"name": "Computer"})
+    forget_elevenlabs_voice(cm, "Star Citizen/Computer.yaml")
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) == HANNAH

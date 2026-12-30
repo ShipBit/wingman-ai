@@ -383,36 +383,49 @@ def follow_elevenlabs_voice(
     ELEVENLABS_RECORD_FILE). Returns the new state; changes ``config``."""
     german = language == "de"
     own = _get(config, ELEVENLABS_VOICE)
+    # A voice the user chose for all Wingmen applies to the Computer too.
+    shared = _get(defaults, ELEVENLABS_VOICE) or {}
+    shared_changed = {k: v for k, v in shared.items() if v} != template_voice
     if own:
         if own.get("id") != GERMAN_ELEVENLABS_VOICE["id"]:
             return "kept"
         # Hannah picked by the user herself stays in every language.
-        if german or state != "given":
+        if state != "given" or (german and not shared_changed):
             return state
         del config["elevenlabs"]["voice"]
         if not config["elevenlabs"]:
             del config["elevenlabs"]
-        return "removed"
+        return "kept" if shared_changed else "removed"
     # We gave it and it is gone: the user went back to the default voice.
     if state in ("given", "kept"):
         return "kept"
     in_use = _effective(config, defaults, *TTS_PROVIDER) == "elevenlabs"
     if in_use and state != "removed":
         return "kept"
-    # A default voice the user changed for all Wingmen applies here too.
-    shared = _get(defaults, ELEVENLABS_VOICE) or {}
-    if {k: v for k, v in shared.items() if v} != template_voice or not german:
+    if shared_changed or not german:
         return state
     _set(config, ELEVENLABS_VOICE, dict(GERMAN_ELEVENLABS_VOICE))
     return "given"
 
 
-def apply_default_voices(config_manager: ConfigManager, app_root: str, language: str) -> list[str]:
+def forget_elevenlabs_voice(config_manager: ConfigManager, key: str) -> None:
+    """The Wingman "directory/file.yaml" is as shipped again, so what happened
+    to its ElevenLabs voice before does not count."""
+    record_path = os.path.join(config_manager.config_dir, ELEVENLABS_RECORD_FILE)
+    record = _read(record_path)
+    if key in record:
+        record[key] = "reset"
+        _write(record_path, record)
+
+
+def apply_default_voices(
+    config_manager: ConfigManager, app_root: str, language: str, elevenlabs_only: bool = False
+) -> list[str]:
     """Give every shipped Wingman that still has a default voice the one for
     ``language``: its Pocket TTS voice, its subscription Azure voice, its
     Inworld voice and its Edge voice, each on its own. Returns "config/wingman" of each Wingman
     changed."""
-    providers = [
+    providers = [] if elevenlabs_only else [
         (POCKET_VOICE, load_default_voices(app_root, DEFAULTS_FILE), RECORD_FILE),
         (AZURE_VOICE, load_default_voices(app_root, AZURE_DEFAULTS_FILE), AZURE_RECORD_FILE),
         (INWORLD_VOICE, load_default_voices(app_root, INWORLD_DEFAULTS_FILE), INWORLD_RECORD_FILE),
@@ -726,12 +739,7 @@ def restore_voice_defaults(
     if not config_manager.write_config(path, restore_tts_sections(config, template)):
         return False
     if template_path:
-        # The voice is as shipped again, so what happened before does not count.
-        record_path = os.path.join(config_manager.config_dir, ELEVENLABS_RECORD_FILE)
-        record = _read(record_path)
         key = os.path.relpath(path, config_manager.config_dir).replace(os.sep, "/")
-        if key in record:
-            record[key] = "reset"
-            _write(record_path, record)
+        forget_elevenlabs_voice(config_manager, key)
         apply_default_voices(config_manager, app_root, language)
     return True

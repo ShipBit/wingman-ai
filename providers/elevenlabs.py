@@ -96,11 +96,21 @@ def _api_error(response: requests.Response) -> ValueError:
     return error
 
 
+# What may be answered to an account that cannot speak a library voice.
+_REFUSAL_CODES = (
+    "paid_plan_required",
+    "subscription_required",
+    "voice_access_denied",
+    "voice_not_found",
+)
+
+
 def _voice_refused(error: Exception) -> bool:
-    return getattr(error, "status_code", None) == 402 or getattr(error, "code", "") in (
-        "paid_plan_required",
-        "voice_not_found",
-    )
+    code = getattr(error, "code", "")
+    # Also 402, but the account's credits are used up: no voice would speak.
+    if code == "insufficient_credits":
+        return False
+    return code in _REFUSAL_CODES or getattr(error, "status_code", None) == 402
 
 
 def _error_code(response: requests.Response) -> str:
@@ -305,7 +315,7 @@ class ElevenLabs:
                 if code in ("subscription_required", "output_format_not_allowed"):
                     _pcm_format_by_key[self.api_key] = formats[-1]
                     continue
-                raise ValueError(_error_message(response))
+                raise _api_error(response)
             if response.status_code >= 400:
                 error = _api_error(response)
                 response.close()
