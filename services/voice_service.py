@@ -25,6 +25,7 @@ from providers.pocket_tts import PocketTTS
 from services.audio_player import AudioPlayer
 from services import speech_text
 from services.config_manager import ConfigManager
+from services.wingman_default_voices import GERMAN_ELEVENLABS_VOICE
 from services.printr import Printr
 from services.provider_errors import report_failed_lookup
 from services.spoken_language import elevenlabs_language, inworld_language
@@ -180,6 +181,10 @@ class VoiceService:
 
             convert = lambda voice: VoiceInfo(id=voice["voice_id"], name=voice["name"])
             result = [convert(voice) for voice in voices]
+            # The shipped German voice is a library voice the account need not
+            # have saved; without an entry the Client reports it as missing.
+            if all(voice.id != GERMAN_ELEVENLABS_VOICE["id"] for voice in result):
+                result.insert(0, VoiceInfo(**GERMAN_ELEVENLABS_VOICE))
             return result
         except Exception as e:
             report_failed_lookup("ElevenLabs", e, "voices", in_use=True)

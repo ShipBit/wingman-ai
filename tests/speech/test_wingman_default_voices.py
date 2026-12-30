@@ -8,7 +8,9 @@ import yaml
 from services.wingman_default_voices import (
     AZURE_DEFAULTS_FILE,
     DEFAULTS_FILE,
+    GERMAN_ELEVENLABS_VOICE,
     INWORLD_DEFAULTS_FILE,
+    TEMPLATE_DEFAULTS_FILE,
     apply_default_voices,
     default_voice_for,
     is_default_voice,
@@ -223,3 +225,72 @@ def test_a_wingman_of_its_own_inherits_the_default_voices_again(tmp_path):
 
     assert restore_voice_defaults(cm, app, str(folder / "Mine.yaml"), None, "de")
     assert voice(folder, "Mine") is None
+
+
+# ── ElevenLabs (own key) ──
+
+HANNAH = GERMAN_ELEVENLABS_VOICE["id"]
+
+
+def setup_elevenlabs(tmp_path, computer):
+    app, cm, folder = setup(tmp_path, {"Computer": {"name": "Computer", **computer}})
+    defaults = tmp_path / "app" / TEMPLATE_DEFAULTS_FILE
+    defaults.parent.mkdir(parents=True)
+    defaults.write_text(yaml.safe_dump({"elevenlabs": {"voice": {"name": "Adam"}}}))
+    cm.write_config(cm.default_config_path, {"elevenlabs": {"voice": {"name": "Adam"}}})
+    return app, cm, folder
+
+
+def elevenlabs_voice(folder):
+    config = yaml.safe_load((folder / "Computer.yaml").read_text())
+    return ((config.get("elevenlabs") or {}).get("voice") or {}).get("id")
+
+
+ON_ELEVENLABS = {"features": {"tts_provider": "elevenlabs"}}
+
+
+def test_a_german_computer_gets_hannah_and_follows_the_language(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    for language, expected in [("de", HANNAH), ("en", None), ("de", HANNAH)]:
+        apply_default_voices(cm, app, language)
+        assert elevenlabs_voice(folder) == expected
+
+
+def test_an_english_computer_keeps_the_default(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    assert apply_default_voices(cm, app, "en") == []
+    assert elevenlabs_voice(folder) is None
+
+
+@pytest.mark.parametrize("first", ["de", "en"])
+def test_a_computer_already_on_elevenlabs_keeps_its_voice(tmp_path, first):
+    app, cm, folder = setup_elevenlabs(tmp_path, ON_ELEVENLABS)
+    apply_default_voices(cm, app, first)
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) is None
+    # Also after a detour to another provider.
+    cm.write_config(str(folder / "Computer.yaml"), {"name": "Computer"})
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) is None
+
+
+def test_an_own_elevenlabs_voice_stays(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {"elevenlabs": {"voice": {"id": "mine"}}})
+    for language in ("de", "en", "de"):
+        apply_default_voices(cm, app, language)
+        assert elevenlabs_voice(folder) == "mine"
+
+
+def test_going_back_to_the_default_voice_sticks(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    apply_default_voices(cm, app, "de")
+    cm.write_config(str(folder / "Computer.yaml"), {"name": "Computer"})
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) is None
+
+
+def test_a_changed_shared_voice_applies_to_the_computer(tmp_path):
+    app, cm, folder = setup_elevenlabs(tmp_path, {})
+    cm.write_config(cm.default_config_path, {"elevenlabs": {"voice": {"id": "mine"}}})
+    apply_default_voices(cm, app, "de")
+    assert elevenlabs_voice(folder) is None

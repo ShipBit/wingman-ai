@@ -1,10 +1,14 @@
 """ElevenLabs talks to the HTTP API directly: tier fallback for PCM streaming,
 voice lookup by name, speed and the language hint."""
 
+import asyncio
+
 import pytest
 
 import providers.elevenlabs as elevenlabs
 from api.interface import ElevenlabsConfig
+
+GERMAN = elevenlabs.GERMAN_ELEVENLABS_VOICE["id"]
 
 
 class FakeResponse:
@@ -43,9 +47,11 @@ def make_config(model: str = "eleven_v4", **voice) -> ElevenlabsConfig:
 def clean_caches():
     elevenlabs._pcm_format_by_key.clear()
     elevenlabs._lookup_cache.clear()
+    elevenlabs._german_voice_refused.clear()
     yield
     elevenlabs._pcm_format_by_key.clear()
     elevenlabs._lookup_cache.clear()
+    elevenlabs._german_voice_refused.clear()
 
 
 def test_stream_falls_back_to_24khz_below_pro_and_remembers_it(monkeypatch):
@@ -137,3 +143,42 @@ def test_short_name_finds_the_elevenlabs_voice_before_an_own_one(monkeypatch):
 
     assert provider._get_voice_id(make_config(name="Bob")) == "stock"
     assert provider._get_voice_id(make_config(name="bobby")) == "exact"
+
+
+@pytest.mark.parametrize(
+    "status, code, voice_id, spoken",
+    [
+        (402, "paid_plan_required", GERMAN, [GERMAN, "adam-id", "adam-id"]),
+        (404, "voice_not_found", GERMAN, [GERMAN, "adam-id", "adam-id"]),
+        # A voice the user picked is reported, never replaced.
+        (402, "paid_plan_required", "mine", ["mine", "mine"]),
+    ],
+)
+def test_a_refused_german_voice_falls_back_to_adam(monkeypatch, status, code, voice_id, spoken):
+    asked: list[str] = []
+    warnings: list[str] = []
+
+    def fake_request(method, url, **kwargs):
+        if url.endswith("/v2/voices"):
+            return FakeResponse(200, {"voices": [{"voice_id": "adam-id", "name": "Adam"}]})
+        if url.endswith("/v1/models"):
+            return FakeResponse(200, [])
+        asked.append(url.rsplit("/", 1)[1])
+        if asked[-1] == "adam-id":
+            return FakeResponse(200)
+        return FakeResponse(status, {"detail": {"code": code, "message": "no"}})
+
+    monkeypatch.setattr(elevenlabs.requests, "request", fake_request)
+    provider = elevenlabs.ElevenLabs("key", "Computer")
+    monkeypatch.setattr(provider.printr, "toast_warning", warnings.append)
+    monkeypatch.setattr(provider.printr, "toast_error", lambda text: None)
+
+    for _ in range(2):
+        asyncio.run(
+            provider.play_audio(
+                "Hallo.", make_config(id=voice_id), None, None, "Computer", stream=False
+            )
+        )
+
+    assert asked == spoken
+    assert len(warnings) == (1 if voice_id == GERMAN else 0)

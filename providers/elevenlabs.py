@@ -9,6 +9,7 @@ from api.enums import LogType, SoundEffect, TtsProvider, WingmanInitializationEr
 from api.interface import (
     ElevenlabsConfig,
     ElevenlabsModel,
+    ElevenlabsVoiceConfig,
     SoundConfig,
     WingmanInitializationError,
 )
@@ -17,6 +18,7 @@ from services.audio_player import AudioPlayer
 from services.printr import Printr
 from services.spoken_language import elevenlabs_language
 from services.sound_effects import get_sound_effects
+from services.wingman_default_voices import GERMAN_ELEVENLABS_VOICE
 from services.websocket_user import WebSocketUser
 
 if TYPE_CHECKING:
@@ -40,6 +42,11 @@ _last_lookup_at = 0.0
 # after the first refusal we ask for 24 kHz right away.
 _PCM_FORMATS = ("pcm_44100", "pcm_24000")
 _pcm_format_by_key: dict[str, str] = {}
+
+# Keys whose account may not speak the shipped German voice (a Voice Library
+# voice, paid accounts only). They get the premade default until a restart.
+_german_voice_refused: set[str] = set()
+_FALLBACK_VOICE = "Adam"
 
 # mp3_44100_128 is the best MP3 every tier gets.
 _MP3_FORMAT = "mp3_44100_128"
@@ -82,6 +89,20 @@ def _error_message(response: requests.Response) -> str:
     return str(detail or response.status_code)
 
 
+def _api_error(response: requests.Response) -> ValueError:
+    error = ValueError(_error_message(response))
+    error.status_code = response.status_code
+    error.code = _error_code(response)
+    return error
+
+
+def _voice_refused(error: Exception) -> bool:
+    return getattr(error, "status_code", None) == 402 or getattr(error, "code", "") in (
+        "paid_plan_required",
+        "voice_not_found",
+    )
+
+
 def _error_code(response: requests.Response) -> str:
     try:
         detail = response.json().get("detail")
@@ -116,8 +137,7 @@ class ElevenLabs:
                 time.sleep(1.0 + attempt)
                 continue
             if response.status_code >= 400:
-                error = ValueError(_error_message(response))
-                error.status_code = response.status_code
+                error = _api_error(response)
                 response.close()
                 raise error
             return response
@@ -287,9 +307,9 @@ class ElevenLabs:
                     continue
                 raise ValueError(_error_message(response))
             if response.status_code >= 400:
-                message = _error_message(response)
+                error = _api_error(response)
                 response.close()
-                raise ValueError(message)
+                raise error
             _pcm_format_by_key[self.api_key] = output_format
             return response, int(output_format.split("_")[1])
         raise ValueError("No PCM output format available.")
@@ -419,30 +439,59 @@ class ElevenLabs:
     ):
         """language: ISO 639-1 code of the spoken language, sent when the
         model speaks it (services/spoken_language.elevenlabs_language)."""
+        german = config.voice.id == GERMAN_ELEVENLABS_VOICE["id"]
+        fallback = config.model_copy(
+            update={"voice": ElevenlabsVoiceConfig(name=_FALLBACK_VOICE)}
+        )
+        if german and self.api_key in _german_voice_refused:
+            config, german = fallback, False
+        args = (sound_config, audio_player, wingman_name, stream, language)
         try:
-            voice_id = await asyncio.to_thread(self._get_voice_id, config)
-            if stream:
-                await self._play_streamed(
-                    text,
-                    config,
-                    voice_id,
-                    sound_config,
-                    audio_player,
-                    wingman_name,
-                    language,
+            try:
+                await self._speak(text, config, *args)
+            except ValueError as e:
+                if not german or not _voice_refused(e):
+                    raise
+                _german_voice_refused.add(self.api_key)
+                self.printr.toast_warning(
+                    "ElevenLabs: the voice Hannah needs a paid ElevenLabs account. "
+                    f"{_FALLBACK_VOICE} speaks instead."
                 )
-            else:
-                audio_bytes = await asyncio.to_thread(
-                    self._generate_audio, text, config, voice_id, language
-                )
-                if audio_bytes:
-                    await audio_player.play_with_effects(
-                        input_data=audio_bytes,
-                        config=sound_config,
-                        wingman_name=wingman_name,
-                    )
+                await self._speak(text, fallback, *args)
         except (ValueError, requests.RequestException) as e:
             self.printr.toast_error(f"ElevenLabs: {e}")
+
+    async def _speak(
+        self,
+        text: str,
+        config: ElevenlabsConfig,
+        sound_config: SoundConfig,
+        audio_player: AudioPlayer,
+        wingman_name: str,
+        stream: bool,
+        language: Optional[str],
+    ):
+        voice_id = await asyncio.to_thread(self._get_voice_id, config)
+        if stream:
+            await self._play_streamed(
+                text,
+                config,
+                voice_id,
+                sound_config,
+                audio_player,
+                wingman_name,
+                language,
+            )
+        else:
+            audio_bytes = await asyncio.to_thread(
+                self._generate_audio, text, config, voice_id, language
+            )
+            if audio_bytes:
+                await audio_player.play_with_effects(
+                    input_data=audio_bytes,
+                    config=sound_config,
+                    wingman_name=wingman_name,
+                )
 
     async def _play_streamed(
         self,

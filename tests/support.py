@@ -173,6 +173,7 @@ class FakeConfigManager:
 
     def __init__(self, root):
         self.config_dir = str(root / "configs")
+        self.default_config_path = str(root / "configs" / "defaults.yaml")
 
     def get_config_dirs(self):
         return [
