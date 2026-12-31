@@ -5,10 +5,23 @@ audio and lore libraries) is redirected into a pytest tmp folder. The real
 templates from the repository are used, the same way main.py boots the app.
 """
 
+import atexit
 import os
+import shutil
+import tempfile
 from os import path
 
 import pytest
+
+# Before anything of Core is imported, and not with monkeypatch: whatever a test
+# forgets to redirect, or takes back, must not reach the Wingman of whoever runs
+# the tests.
+_HOME = os.environ.get("WINGMAN_TEST_HOME") or tempfile.mkdtemp(prefix="wingman-tests-")
+if "WINGMAN_TEST_HOME" not in os.environ:  # the workers of pytest-xdist share it
+    os.environ["WINGMAN_TEST_HOME"] = _HOME
+    atexit.register(shutil.rmtree, _HOME, True)
+os.environ.update({name: _HOME for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")})
+os.environ.update({name: path.join(_HOME, name) for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME")})
 
 from services.module_manager import set_bundled_skills_dir
 from tests.support import REPO_ROOT, VERSION_DIR, migration_modules
