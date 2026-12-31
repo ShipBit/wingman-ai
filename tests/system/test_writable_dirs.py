@@ -2,6 +2,7 @@
 or a second Core started at the same moment."""
 
 import os
+import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -112,3 +113,9 @@ def test_a_file_that_stays_in_use_is_copied(tmp_path, monkeypatch):
     file_module.move_into_place(str(tmp_path / "a.part"), str(tmp_path / "a"))
 
     assert (tmp_path / "a").read_text() == "whole"
+
+
+def test_no_test_reaches_the_users_own_folder():
+    """Without any fixture that redirects it."""
+    folder = os.path.realpath(file_module.get_users_dir())
+    assert folder.startswith(os.path.realpath(tempfile.gettempdir()))
