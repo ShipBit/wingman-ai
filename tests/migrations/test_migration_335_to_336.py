@@ -1,8 +1,11 @@
-"""3.3.6: the telemetry goes first in Star Citizen Events, also for Wingmen saved before, and nobody hears more or less."""
+"""3.3.6: the telemetry goes first in Star Citizen Events, also for Wingmen saved before, and nobody hears more or less.
+The text the AI picks StarHead by covers all StarHead knows, also for users who already have an mcp.yaml."""
 
+from copy import deepcopy
 from unittest.mock import MagicMock
 
-from services.migrations.migration_335_to_336 import Migration335To336
+from services.migrations.migration_335_to_336 import OLD_DESCRIPTION, OLD_KEYWORDS, Migration335To336
+from tests.support import template
 
 
 def migrate(**saved):
@@ -62,3 +65,29 @@ def test_others_get_no_entry_for_a_skill_they_never_set_up():
     assert only_telemetry({"discoverable_skills": ["ScGameEvents"]}, log=True) == {}
     assert only_telemetry({"discoverable_skills": ["ScGameEvents"]}, telemetry=False) == {}
     assert only_telemetry({"discoverable_skills": []}) == {}
+
+
+SHIPPED = next(s for s in template("mcp.template.yaml")["servers"] if s["name"] == "wingman_starhead")
+AS_335 = {**SHIPPED, "description": OLD_DESCRIPTION, "discovery_keywords": OLD_KEYWORDS}
+
+
+def migrate_servers(*servers):
+    return Migration335To336(MagicMock()).migrate_mcp({"servers": deepcopy(list(servers))}, {})["servers"]
+
+
+def test_new_and_existing_users_get_the_same_text():
+    other = {"name": "mine", "description": OLD_DESCRIPTION, "discovery_keywords": OLD_KEYWORDS}
+
+    assert migrate_servers(other, AS_335) == [other, SHIPPED]
+
+
+def test_what_the_user_wrote_stays():
+    own_text = {**AS_335, "description": "Everything about ship parts."}
+    own_keywords = {**AS_335, "discovery_keywords": ["mining laser"]}
+
+    assert migrate_servers(own_text) == [{**SHIPPED, "description": own_text["description"]}]
+    assert migrate_servers(own_keywords) == [{**SHIPPED, "discovery_keywords": ["mining laser"]}]
+
+
+def test_an_mcp_yaml_without_servers_is_left_alone():
+    assert Migration335To336(MagicMock()).migrate_mcp({"servers": None}, {}) == {"servers": None}
