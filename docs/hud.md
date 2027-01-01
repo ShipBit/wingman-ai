@@ -175,6 +175,11 @@ the game get to tell where your hands are. A HUD at its full size is big for a
 wrist, so make it smaller. Wingman does not do that by itself. In a game that
 uses no VR controllers the HUD stays in your view.
 
+In games with anti-cheat it stays in your view for now, also with a wrist picked:
+nobody knows yet how an anti-cheat reacts to Wingman asking for your hands.
+Wingman recognizes Star Citizen, and games with a folder named `EasyAntiCheat` or
+`BattlEye`. It does not recognize any other anti-cheat.
+
 The HUD moves while the game runs. Switch a profile to [preview](#preview) to have
 something to look at while you try. How see-through the HUD is in VR is `opacity`
 (0 to 1) under `hud_server` → `openxr` in `settings.yaml`, to be changed while

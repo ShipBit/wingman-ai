@@ -6,6 +6,8 @@ stand-in headset (layer_test.cpp), pixel by pixel.
     python hud_server/openxr/layer/test/run.py <build folder> d3d12
 """
 
+import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,10 +31,14 @@ def picture(width: int, height: int, blue: int) -> bytes:
 
 
 class Game:
-    def __init__(self, folder: Path, arguments: list[str]):
+    def __init__(self, folder: Path, arguments: list[str], installed: Path = None):
+        """`installed`: where the game lies for this run, with the name its program has there."""
         built = [path for path in folder.rglob("*") if path.is_file()]
         layer = next(path for path in built if path.stem == "XrApiLayer_wingman" and path.suffix in (".dll", ".so", ".dylib"))
         program = next(path for path in built if path.name in ("layer_test", "layer_test.exe"))
+        if installed:
+            installed.parent.mkdir(parents=True, exist_ok=True)
+            program = shutil.copy(program, installed)
         self.output = Path(tempfile.mkdtemp()) / "picture"
         self.process = subprocess.Popen(
             [program, layer, self.output, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -138,8 +144,64 @@ def test_wrist(arguments: list[str]):
     print("ok: a runtime that refuses the hands")
 
 
+def test_anti_cheat(arguments: list[str]):
+    """Next to an anti-cheat the game's controls are never touched, also with a wrist picked before the start."""
+    writer = SharedFrameWriter()
+    small = picture(33, 21, 200)
+    left = Placement(0, 0, 1, 0.3, 0.2, ANCHOR_LEFT_WRIST, 0.08)
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    alone, hands = "controls 1 1", "controls 3 2"
+
+    def controls(program: str, folder: str = None, file: str = None, windows_program: str = None) -> Game:
+        """A new game, started with these things on the disk, after it has set up its controls."""
+        root = Path(tempfile.mkdtemp()) / "Some Game"
+        if folder:
+            (root / folder).mkdir(parents=True)
+        if file:
+            (root / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / file).write_bytes(b"MZ")
+        writer.clear(ANCHOR_LEFT_WRIST)
+        game = Game(Path(arguments[0]), arguments[1:], root / program)
+        if windows_program:
+            game.say(f"wine {root / windows_program}")
+        game.controls = game.frame("controls")
+        return game
+
+    def check_controls(wanted: str, *things, **named):
+        game = controls(*things, **named)
+        assert game.controls == wanted, f"{things} {named}: {game.controls}"
+        game.close()
+
+    deep = f"Project/Binaries/Win64/game{suffix}"
+    check_controls(hands, deep)
+    check_controls(hands, deep, file="EasyAntiCheat")  # a file, not the folder
+    check_controls(hands, deep, folder="Project/Content/BattlEye")
+    for folder in ("EasyAntiCheat", "Project/BattlEye", "Project/Binaries/easyanticheat", "Project/Binaries/Win64/BattlEye"):
+        check_controls(alone, deep, folder=folder)
+    check_controls(hands, f"bin/{deep}", folder="EasyAntiCheat")  # too far up to belong to the game
+    check_controls(alone, "StarCitizen.exe")
+
+    game = controls(deep, folder="EasyAntiCheat")
+    game.say("hands")
+    writer.write(33, 21, small, left)
+    time.sleep(0.6)
+    numbers, pixels = game.hud()
+    assert pixels == small and numbers[2:5] == [0, 0, -1] and numbers[11] == HEAD, "the HUD is there, in the view"
+    game.close()
+
+    if platform.system() == "Linux":  # Proton: the program is Wine's, the game is a file it has mapped.
+        wine, windows = "proton/wine64-preloader", "drive/Bin64/Game.exe"
+        check_controls(hands, wine, file=windows, windows_program=windows)
+        check_controls(alone, wine, file=windows, windows_program=windows, folder="drive/EasyAntiCheat")
+        check_controls(alone, wine, file="drive/StarCitizen.exe", windows_program="drive/StarCitizen.exe")
+        check_controls(alone, wine)
+    writer.close()
+    print("ok: no hands in a game with an anti-cheat")
+
+
 def main():
     test_wrist(sys.argv[1:])
+    test_anti_cheat(sys.argv[1:])
     game = Game(Path(sys.argv[1]), sys.argv[2:])
     assert game.frame() == "game", "without Wingman the game stays as it is"
 

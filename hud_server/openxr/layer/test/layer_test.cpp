@@ -7,6 +7,7 @@
 //   controls the game sets up its controllers; prints how many bindings and action sets reached the runtime
 //   plain    from now on the runtime refuses every binding, action set and sync that is not the game's own
 //   hands    from now on the headset sees the hands (lost: not any more)
+//   wine <file>  maps a Windows program the way Wine does (Linux)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +22,9 @@
 #include <dxgi1_4.h>
 #else
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 [[noreturn]] void fail(const std::string& what) {
@@ -719,6 +723,16 @@ int main(int count, char** arguments) {
             runtime.hands = word == "hands";
             continue;
         }
+#ifndef _WIN32
+        if (word == "wine") {
+            std::string path;
+            std::getline(std::cin >> std::ws, path);
+            const int file = open(path.c_str(), O_RDONLY);
+            check(file >= 0 && mmap(nullptr, 1, PROT_READ, MAP_PRIVATE, file, 0) != MAP_FAILED, "map " + path);
+            close(file);
+            continue;
+        }
+#endif
         const XrActionSet set = XrActionSet(1);
         if (word == "controls") {
             const XrActionSuggestedBinding binding{XrAction(1), 5};

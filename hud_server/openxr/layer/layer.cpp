@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "anti_cheat.h"
 #include "backend.h"
 #include "hands.h"
 #include "shared_frame.h"
@@ -63,7 +64,8 @@ std::unique_ptr<Backend> create_backend(const void* chain) {
 }
 
 // Asks the runtime where the hands are, next to the game's own controls. Only in games that started while the player
-// had the HUD on a wrist; everywhere else the game's input calls are passed on untouched.
+// had the HUD on a wrist, and never next to an anti-cheat; everywhere else the game's input calls are passed on
+// untouched.
 class HandInput {
 public:
     // The game's bindings for one kind of controller with ours added, or null to leave them alone.
@@ -87,7 +89,7 @@ private:
     bool wanted(XrInstance instance) {
         if (!decided_) {
             decided_ = true;
-            if (is_wrist(SharedFrame::wanted_anchor()) && !create(instance)) {
+            if (is_wrist(SharedFrame::wanted_anchor()) && !anti_cheat::expected() && !create(instance)) {
                 if (set_) next.DestroyActionSet(set_);
                 set_ = XR_NULL_HANDLE;
             }
