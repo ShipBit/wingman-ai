@@ -379,8 +379,7 @@ class ElevenLabs:
             finally:
                 if my_stream is not None:
                     try:
-                        my_stream.stop()
-                        my_stream.close()
+                        audio_player.close_stream(my_stream)
                     except Exception:
                         pass
                 try:
