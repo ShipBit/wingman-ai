@@ -277,9 +277,23 @@ def main():
         time.sleep(0.05)
     print("ok: Wingman restarted")
 
+    for _ in range(2):
+        writer.beat()
+        assert game.frame("broken") == "refused 2", "the game gets the first error"
+        assert game.hud()[1] == small, "and keeps the HUD"
+    print("ok: a broken frame of the game's own")
+
     writer.beat()
     assert game.frame("reject") == "game", "the game's frame gets through without the HUD"
     assert game.frame() == "game", "and the HUD stays away then"
+    game.close()
+
+    writer.beat()
+    game = Game(Path(sys.argv[1]), sys.argv[2:])
+    time.sleep(0.6)
+    assert game.hud()[1] == small
+    assert [game.frame("broken") for _ in range(3)] == ["refused 2", "refused 2", "refused 1"]
+    assert game.frame() == "game", "two refused frames in a row, and the HUD stays away"
     game.close()
     writer.close()
     print("ok: a runtime that refuses the HUD, and a clean end")

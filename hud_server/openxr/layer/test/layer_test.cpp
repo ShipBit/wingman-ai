@@ -3,6 +3,7 @@
 //   frame    hands in a frame and prints what reached the runtime, with the HUD's pixels in the output file
 //   busy     the same, with the swapchain image not ready in time
 //   reject   the same, with a runtime that refuses the additional layer
+//   broken   a frame the runtime refuses in any case; prints how often it was handed in
 // and without a frame:
 //   controls the game sets up its controllers; prints how many bindings and action sets reached the runtime
 //   plain    from now on the runtime refuses every binding, action set and sync that is not the game's own
@@ -464,6 +465,8 @@ struct Runtime {
     std::string output;
     bool busy = false;
     bool reject = false;
+    bool broken = false;
+    int tries = 0;
     int spaces = 0;
     int swapchains = 0;
     int created = 0;
@@ -551,6 +554,7 @@ XRAPI_ATTR XrResult XRAPI_CALL ReleaseSwapchainImage(XrSwapchain, const XrSwapch
     return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL EndFrame(XrSession, const XrFrameEndInfo* frame) {
+    if (runtime.broken) return runtime.tries++ ? XR_ERROR_CALL_ORDER_INVALID : XR_ERROR_LAYER_INVALID;
     if (runtime.reject && frame->layerCount > 1) return XR_ERROR_LAYER_INVALID;
     check(frame->layers[0]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION, "the game's own layer comes first");
     if (frame->layerCount == 1) {
@@ -762,7 +766,11 @@ int main(int count, char** arguments) {
         }
         runtime.busy = word == "busy";
         runtime.reject = word == "reject";
-        check(end_frame(session, &frame) == XR_SUCCESS, "xrEndFrame");
+        runtime.broken = word == "broken";
+        runtime.tries = 0;
+        const XrResult result = end_frame(session, &frame);
+        check(result == (runtime.broken ? XR_ERROR_LAYER_INVALID : XR_SUCCESS), "xrEndFrame");
+        if (runtime.broken) std::cout << "refused " << runtime.tries << std::endl;
     }
     reinterpret_cast<PFN_xrDestroySession>(game("xrDestroySession"))(session);
     reinterpret_cast<PFN_xrDestroyInstance>(game("xrDestroyInstance"))(instance);

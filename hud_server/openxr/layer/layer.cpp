@@ -213,6 +213,15 @@ public:
 
     void give_up() { broken_ = true; }
 
+    void accepted() { refused_before_ = false; }
+
+    // The runtime took the frame neither with the HUD nor without. Once, that is the game's own mistake. Twice in a row
+    // it may be the HUD after all: some runtimes refuse every second try, whatever was wrong with the first.
+    void refused() {
+        if (refused_before_) give_up();
+        refused_before_ = true;
+    }
+
 private:
     // Moves the picture from the view to the hand. Without a hand it stays in the view.
     void hang_on_wrist(XrTime time) {
@@ -334,6 +343,7 @@ private:
     XrSpace head_ = XR_NULL_HANDLE;
     XrSpace room_ = XR_NULL_HANDLE;
     bool broken_ = false;
+    bool refused_before_ = false;
 
     std::atomic<XrActionSet> actions_{XR_NULL_HANDLE};  // Games may read their controls on another thread.
     XrSpace hands_[2]{};
@@ -404,10 +414,16 @@ XRAPI_ATTR XrResult XRAPI_CALL EndFrame(XrSession session, const XrFrameEndInfo*
     if (!with_hud) return next.EndFrame(session, frame);
 
     const XrResult result = next.EndFrame(session, with_hud);
+    if (XR_SUCCEEDED(result)) hud->accepted();
     if (XR_SUCCEEDED(result) || result == XR_ERROR_SESSION_LOST || result == XR_ERROR_INSTANCE_LOST) return result;
     // The runtime does not take it. If that is because of the HUD, the game's own frame still gets through.
-    hud->give_up();
-    return next.EndFrame(session, frame);
+    const XrResult alone = next.EndFrame(session, frame);
+    if (XR_SUCCEEDED(alone)) {
+        hud->give_up();
+        return alone;
+    }
+    hud->refused();
+    return result;  // The first error says what is wrong, the second may only say that the frame is over.
 }
 
 // Each of these three hands in the game's own call once more, unchanged, when the runtime refuses it with our part.
