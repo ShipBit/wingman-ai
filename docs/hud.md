@@ -158,17 +158,20 @@ URL instead of `127.0.0.1`. The page only connects through an IP address or
 
 The HUD can appear inside VR games that use OpenXR, with nothing else installed.
 This is an experiment, on unstable and on Windows only, and off at first. Switch
-it on under Settings → HUD, then start the game. As long as it is off, nothing of
-it runs. The finer settings are under `hud_server` → `openxr` in `settings.yaml`,
-to be changed while Wingman is closed:
+it on under Settings → HUD Overlay, then start the game. As long as it is off,
+nothing of it runs. While it is on, the same page shows where the HUD hangs:
 
 | Setting | |
 |---|---|
-| `anchor` | `head`: the HUD moves with your view. `world`: it stays in front of the place you recentered to. |
-| `panel_width_m` | How wide the whole HUD screen is in VR, in meters. |
-| `panel_distance_m` | How far away it is. |
-| `panel_vertical_offset_m` | Moves it up, or down when negative. |
-| `opacity` | From 0 to 1. |
+| **Position** | *Follows your head*: the HUD moves with your view. *Fixed in the room*: it stays in front of the place you recentered to. |
+| **Size** | How wide the whole HUD screen is in VR, in meters. |
+| **Distance** | How far away it is. |
+| **Height** | Moves it up, or down when negative. |
+
+The HUD moves while the game runs. Switch a profile to [preview](#preview) to have
+something to look at while you try. How see-through the HUD is in VR is `opacity`
+(0 to 1) under `hud_server` → `openxr` in `settings.yaml`, to be changed while
+Wingman is closed.
 
 How it works: only the running game can show something in the headset. So
 Wingman tells the system about a small OpenXR layer (`XR_APILAYER_WINGMAN_hud`),
