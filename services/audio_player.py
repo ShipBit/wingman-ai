@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 import inspect
 import io
 import os
@@ -49,7 +50,9 @@ class AudioPlayer:
         self.event_loop = None
         self.stream = None
         # Stopping a stream and closing it at the same time fails on macOS
-        # (AUHAL err -50): stop_playback stops, the playback thread closes.
+        # (AUHAL err -50) and crashes Core on Windows (access violation in
+        # PortAudio): stop_playback stops, the playback thread closes, and
+        # every stop, start and close of a playback stream holds this lock.
         self.stream_lock = Lock()
         self.raw_stream = None
         self.wingman_name = ""
@@ -184,7 +187,8 @@ class AudioPlayer:
             stream.start()
         except Exception:
             if stream is not None:
-                stream.close()
+                with self.stream_lock:
+                    stream.close()
             # Nothing will play, so nothing else ends this playback: Core
             # would wait for it and not listen. Unless a newer one took over.
             if self.stream is stream and self.raw_stream is None:
@@ -226,27 +230,48 @@ class AudioPlayer:
         # first, the writer sees it was stopped on purpose (elevenlabs.py).
         raw_stream, self.raw_stream = self.raw_stream, None
         if raw_stream is not None:
-            try:
-                raw_stream.stop()
-            except sd.PortAudioError:
-                pass  # its writer closed it in the meantime
+            with self.stream_lock:
+                try:
+                    raw_stream.stop()
+                except sd.PortAudioError:
+                    pass  # its writer closed it in the meantime
 
         self.is_playing = False
         if was_playing:
             await self.notify_playback_finished(self.wingman_name)
 
+    def close_stream(self, stream):
+        """Stop and close a streamed playback's stream, on the thread that
+        plays it. stop_playback stops the same stream from Core's loop when the
+        user talks over the answer; the two at once crashed Core."""
+        with self.stream_lock:
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+
+    @contextmanager
+    def started(self, stream):
+        """The stream's own ``with``, closed through close_stream."""
+        try:
+            stream.start()
+            yield stream
+        finally:
+            self.close_stream(stream)
+
     async def pause_playback(self):
-        if self.stream is not None:
-            self.stream.stop()
-        if self.raw_stream is not None:
-            self.raw_stream.stop()
+        with self.stream_lock:
+            for stream in (self.stream, self.raw_stream):
+                if stream is not None:
+                    stream.stop()
         self.is_playing = False
 
     async def resume_playback(self):
-        if self.stream is not None:
-            self.stream.start()
-        if self.raw_stream is not None:
-            self.raw_stream.start()
+        with self.stream_lock:
+            for stream in (self.stream, self.raw_stream):
+                # Closed by its playback in the meantime: nothing to resume.
+                if stream is not None and not stream.closed:
+                    stream.start()
         self.is_playing = True
 
     def _claim(self) -> bool:
@@ -692,7 +717,7 @@ class AudioPlayer:
             await end_current_playback()
             opened = audio_devices.open_output(open_stream, wait=0)
 
-        with opened as stream:
+        with self.started(opened) as stream:
             if self.is_playing:
                 await self.stop_playback()
 
