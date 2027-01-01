@@ -788,6 +788,95 @@ def test_the_star_system_reads_as_a_system_not_a_ship():
     assert "In the Stanton system" in only_system
 
 
+def _place_state(*names, in_jump=False):
+    location = {"hierarchy": [{"display_name": name} for name in names]}
+    return {"vehicle": None, "player": {"locomotion": "seated", "location": location}, "derived": {"in_jump": in_jump}}
+
+
+def test_the_live_place_beats_the_one_the_log_still_holds():
+    # The log keeps its last place after the user left it.
+    wingman = FakeWingman()
+    log_state = {"location_name": "New Babbage", "location_status": "at", "system": "Stanton",
+                 "jurisdiction": "microTech"}
+
+    def overview(state, **values):
+        _sources(wingman, state=state, **values)
+        wingman.sc_gamelog.state = lambda: log_state
+        return asyncio.run(_skill(wingman).star_citizen_status("overview"))
+
+    there = overview(_place_state("Stanton", "microTech", "Calliope"))
+    assert "Now at: Calliope, in the Stanton system" in there and "New Babbage" not in there
+    assert "Jurisdiction" not in there
+    jumping = overview(_place_state("Stanton", in_jump=True))
+    assert "In a quantum jump, in the Stanton system" in jumping and "New Babbage" not in jumping
+    space = overview(_place_state("Pyro"))
+    assert "Now in the Pyro system" in space and "New Babbage" not in space
+    # Without a live place the log's is all there is.
+    assert "At: New Babbage" in overview(_place_state())
+    assert "At: New Babbage" in overview(_place_state("Stanton", "Calliope"), status="no_game")
+    log_state["location_status"] = "unknown"
+    assert "Last seen at: New Babbage" in overview(None, telemetry=False)
+
+
+def test_the_place_follows_the_telemetry_when_it_drops_out_and_comes_back():
+    wingman = FakeWingman()
+    _sources(wingman, state=_place_state("Stanton", "microTech", "Calliope"))
+    wingman.sc_gamelog.state = lambda: {"location_name": "New Babbage", "location_status": "unknown",
+                                        "system": "Stanton", "jurisdiction": "microTech"}
+    skill = _skill(wingman)
+
+    def overview():
+        return asyncio.run(skill.star_citizen_status("overview"))
+
+    assert "Now at: Calliope" in overview()
+    wingman.sc_telemetry.answering, wingman.sc_telemetry.state = False, lambda: None
+    dropped = overview()
+    assert "Last seen at: New Babbage" in dropped and "Calliope" not in dropped
+    assert "Jurisdiction: microTech" in dropped
+    wingman.sc_telemetry.answering = True
+    wingman.sc_telemetry.state = lambda: _place_state("Stanton", "Hurston", "Lorville")
+    back = overview()
+    assert "Now at: Lorville" in back and "New Babbage" not in back and "microTech" not in back
+
+
+def test_every_log_announcement_stays_while_the_telemetry_is_live(monkeypatch):
+    _clocked(monkeypatch)
+    wingman = FakeWingman()
+    _sources(wingman, state=_place_state("Stanton", "Hurston", "Lorville"))
+    wingman.audio.is_playing = True  # All of it goes into one line.
+
+    async def run():
+        skill = _skill(wingman, react_location=True, max_unanswered=0)
+        skill._on_event(_event("location_arrived", location_name="Lorville"))
+        skill._on_event(_event("jurisdiction_change", jurisdiction="Hurston Dynamics"))
+        skill._on_event(_event("mission_objective_new", objective="Collect the crate"))  # Not the tracked contract.
+        skill._on_telemetry(make_event("location_changed", 1.0, place="Lorville"))
+        skill._on_telemetry(make_event("jurisdiction_changed", 1.0, place="Hurston Dynamics"))
+        skill._on_telemetry(make_event("objective_changed", 1.0, objective="Collect the crate"))
+        wingman.audio.is_playing = False
+        await until(lambda: wingman.said)
+        await skill.unload()
+
+    asyncio.run(run())
+    report = " ".join(prompt[1].split("Report:\n", 1)[1] for prompt in wingman.prompts)
+    for news in ("arrived at Lorville", "Hurston Dynamics", "Collect the crate"):
+        assert report.count(news) == 1
+
+
+def test_a_reaction_names_the_live_place(monkeypatch):
+    from skills.sc_game_events import main
+
+    monkeypatch.setattr(main, "ANGLES", (main.LINK_ANGLE, "plain"))
+    wingman = FakeWingman()
+    _sources(wingman, state=_place_state("Stanton", "microTech", "Calliope"))
+    wingman.sc_gamelog.state = lambda: {"location_name": "New Babbage", "location_status": "at", "system": "Stanton"}
+    skill = _skill(wingman)
+    skill._angle = "plain"
+    asyncio.run(skill._phrase(["The user took off."]))
+    prompt = wingman.prompts[0][1]
+    assert "Now at: Calliope" in prompt and "New Babbage" not in prompt
+
+
 def test_on_foot_from_the_telemetry_beats_the_ship_the_log_still_holds(monkeypatch):
     # The log kept "Aboard: Drake Clipper" all session, so lines talked about the Clipper while the user was
     # on foot; the player's name in the situation became "Laura, your Drake Clipper ..." (live test 2026-11-03).

@@ -61,6 +61,17 @@ def test_a_quantum_arrival_matches_the_display_name_of_the_boarded_ship():
     assert session.send(500, "qt_arrived", entity_class="RSI_Hermes") == []  # Another ship nearby.
 
 
+def test_after_a_quantum_jump_the_last_place_is_no_longer_the_current_one():
+    session = Session()
+    arrive_and_board(session)
+    session.send(400, "qt_arrived", entity_class="RSI_Constellation_Mk5_Centaurus")
+    assert session.state.data["location_status"] == "unknown"
+    assert session.state.data["location_name"] == "Everus Harbor"
+    assert session.send(500, "location_change", location="RR_HUR_LEO", **ME) == ["location_arrived"]
+    session.send(505, "qt_arrived", entity_class="RSI_Constellation_Mk5_Centaurus")
+    assert session.state.data["location_status"] == "at"  # The destination, logged just before the arrival.
+
+
 def test_a_contract_keeps_all_its_open_objectives():
     session = Session()
     mission = {"mission_id": "abc-123"}

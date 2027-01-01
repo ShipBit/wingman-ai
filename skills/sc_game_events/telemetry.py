@@ -216,6 +216,23 @@ def whereabouts(state: dict | None) -> str | None:
     return None
 
 
+def live_place(state: dict | None) -> dict | None:
+    """The place as a line and its jurisdiction ("" outside any); None when the telemetry names no place."""
+    state = state or {}
+    location = (state.get("player") or {}).get("location") or {}
+    names = [name for place in location.get("hierarchy") or [] if (name := _literal(place.get("display_name", "")))]
+    if not names:
+        return None
+    system = f"in the {names[0]} system"  # Outermost first.
+    if (state.get("derived") or {}).get("in_jump"):
+        line = f"In a quantum jump, {system}"
+    elif len(names) == 1:
+        line = f"Now {system}"
+    else:
+        line = f"Now at: {names[-1]}, {system}"
+    return {"line": line, "jurisdiction": _literal((location.get("jurisdiction") or {}).get("display_name") or "")}
+
+
 NOT_LIVE = {
     "waiting": "The game sends no telemetry: it is not running, or it was started before telemetry was switched on.",
     "game_without_telemetry": "Enable Game Telemetry in the Star Citizen Comms options.",
