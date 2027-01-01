@@ -112,6 +112,12 @@ def test_blacklists_apply_before_the_skill_is_ready(tmp_path, monkeypatch):
 
         assert database.execute_fetchall("SELECT is_blacklisted FROM commodity WHERE id = 11")[0][0] == 1
         assert database.execute_fetchall("SELECT is_blacklisted FROM terminal WHERE id = 5")[0][0] == 1
+
+        # A write that fails leaves the user's list where it is
+        before = (config / "commodity_blacklist.yaml").read_text()
+        monkeypatch.setattr(config_handler.yaml, "dump", lambda _: (_ for _ in ()).throw(OSError("disk full")))
+        handler.sync_blacklists()
+        assert (config / "commodity_blacklist.yaml").read_text() == before
     finally:
         database.destroy()
 
