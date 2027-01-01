@@ -520,7 +520,7 @@ class ScGameEvents(Skill):
         # in every line.
         state = self.wingman.sc_gamelog.state() if self._angle == LINK_ANGLE else None
         if state:
-            parts.append("Situation:\n" + self._situation(state, ship_known=where is not None))
+            parts.append("Situation:\n" + self._situation(state, ship_known=where is not None, live=self._live_place()))
         # Always, unlike the situation: without it every line assumed a ship.
         now_line = " ".join(part for part in (where, self._player_line()) if part)
         if now_line:
@@ -561,15 +561,22 @@ class ScGameEvents(Skill):
             return None
         return telemetry.whereabouts(source.state())
 
+    def _live_place(self) -> dict | None:
+        """Where the user is, from the live telemetry; None without it."""
+        source = self.wingman.sc_telemetry
+        if not source.available or not source.answering:
+            return None
+        return telemetry.live_place(source.state())
+
     @classmethod
-    def _situation(cls, state: dict, ship_known: bool = False) -> str:
+    def _situation(cls, state: dict, ship_known: bool = False, live: dict | None = None) -> str:
         """The overview without the timestamp and the mission count: where the
         pilot is, the ship, zones, injuries. Without the player's name (the
         model used it, and even called the user by its own name) and, when
         the telemetry knows, without the log's ship, which stays set after
         leaving it."""
         dropped = ("Active missions", "Player:") + (("Aboard:",) if ship_known else ())
-        lines = cls._overview(state).splitlines()[1:]
+        lines = cls._overview(state, live).splitlines()[1:]
         return "\n".join(line for line in lines if not line.startswith(dropped))
 
     # --- answering questions ------------------------------------------------------
@@ -623,7 +630,7 @@ class ScGameEvents(Skill):
                 if objective := _literal(details.get("current_objective", {}).get("text")):
                     missions += f"\nCurrent objective: {objective}."
             return missions
-        return self._overview(state)
+        return self._overview(state, self._live_place())
 
     @tool(
         description=(
@@ -671,13 +678,17 @@ class ScGameEvents(Skill):
     # (bounded, no markup) like the reactions do.
 
     @staticmethod
-    def _overview(state: dict) -> str:
+    def _overview(state: dict, live: dict | None = None) -> str:
+        """`live`: the telemetry's place. It wins: the log names a place only at certain moments
+        and keeps it after the user left."""
         lines = [f"As last logged ({state.get('last_source_timestamp') or 'time unknown'}):"]
         if state.get("player_name"):
             lines.append(f"Player: {_literal(state['player_name'])}")
         place = _literal(state.get("location_name"))
-        if place:
-            where = "Left" if state.get("location_status") == "departed" else "At"
+        if live:
+            lines.append(live["line"])
+        elif place:
+            where = {"departed": "Left", "unknown": "Last seen at"}.get(state.get("location_status"), "At")
             # "Upper Platform (Stanton)" came out as "exited the Stanton", and the
             # Stanton then flew in every line: name the system as a system.
             system = f", in the {_literal(state['system'])} system" if state.get("system") else ""
@@ -697,8 +708,9 @@ class ScGameEvents(Skill):
         ]
         if zones:
             lines.append("In: " + ", ".join(zones))
-        if state.get("jurisdiction"):
-            lines.append(f"Jurisdiction: {_literal(state['jurisdiction'])}")
+        jurisdiction = live["jurisdiction"] if live else _literal(state.get("jurisdiction"))
+        if jurisdiction:
+            lines.append(f"Jurisdiction: {jurisdiction}")
         injuries = state.get("injuries") or {}
         if injuries:
             lines.append(f"Injuries: {telemetry.injury_list(injuries)}")
