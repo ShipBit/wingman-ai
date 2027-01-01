@@ -839,28 +839,80 @@ def test_the_place_follows_the_telemetry_when_it_drops_out_and_comes_back():
     assert "Now at: Lorville" in back and "New Babbage" not in back and "microTech" not in back
 
 
-def test_every_log_announcement_stays_while_the_telemetry_is_live(monkeypatch):
-    _clocked(monkeypatch)
+def _heard(monkeypatch, *steps, live=True, **values):
+    """What is said after events from both sources: ("log" or "telemetry", event), a number is the seconds between."""
+    from skills.sc_game_events import main
+
+    clock = _clocked(monkeypatch)
+    monkeypatch.setattr(main, "LOG_WAITS_S", 0.05)
     wingman = FakeWingman()
-    _sources(wingman, state=_place_state("Stanton", "Hurston", "Lorville"))
+    _sources(wingman, status="live" if live else "no_game")
     wingman.audio.is_playing = True  # All of it goes into one line.
 
     async def run():
-        skill = _skill(wingman, react_location=True, max_unanswered=0)
-        skill._on_event(_event("location_arrived", location_name="Lorville"))
-        skill._on_event(_event("jurisdiction_change", jurisdiction="Hurston Dynamics"))
-        skill._on_event(_event("mission_objective_new", objective="Collect the crate"))  # Not the tracked contract.
-        skill._on_telemetry(make_event("location_changed", 1.0, place="Lorville"))
-        skill._on_telemetry(make_event("jurisdiction_changed", 1.0, place="Hurston Dynamics"))
-        skill._on_telemetry(make_event("objective_changed", 1.0, objective="Collect the crate"))
+        skill = _skill(wingman, max_unanswered=0, **values)
+        for step in steps:
+            if isinstance(step, (int, float)):
+                await asyncio.sleep(0.1)  # Whatever waited is through.
+                clock[0] += step
+            else:
+                (skill._on_event if step[0] == "log" else skill._on_telemetry)(step[1])
+        await asyncio.sleep(0.1)
         wingman.audio.is_playing = False
-        await until(lambda: wingman.said)
+        await asyncio.sleep(0.4)
         await skill.unload()
 
     asyncio.run(run())
-    report = " ".join(prompt[1].split("Report:\n", 1)[1] for prompt in wingman.prompts)
-    for news in ("arrived at Lorville", "Hurston Dynamics", "Collect the crate"):
-        assert report.count(news) == 1
+    return " ".join(prompt[1].split("Report:\n", 1)[1] for prompt in wingman.prompts)
+
+
+LOG_ARRIVAL = ("log", _event("location_arrived", location_name="Lorville"))
+LOG_BORDER = ("log", _event("jurisdiction_change", jurisdiction="UEE"))
+LIVE_ARRIVAL = ("telemetry", make_event("location_changed", 1.0, place="Calliope"))
+LIVE_BORDER = ("telemetry", make_event("jurisdiction_changed", 1.0, place="Hurston Dynamics"))
+ARRIVALS_ON = {"react_location": True, "react_tm_location": True}
+
+
+def test_the_telemetry_goes_first_where_both_know_the_same(monkeypatch):
+    for first, second in ((LOG_BORDER, LIVE_BORDER), (LIVE_BORDER, LOG_BORDER)):
+        heard = _heard(monkeypatch, first, second)
+        assert "Hurston Dynamics" in heard and "UEE" not in heard
+    heard = _heard(monkeypatch, LOG_ARRIVAL, LIVE_ARRIVAL, **ARRIVALS_ON)
+    assert "Calliope" in heard and "Lorville" not in heard
+
+
+def test_the_log_fills_in_where_the_telemetry_says_nothing(monkeypatch):
+    # After the login the telemetry's first place is its starting point, no change.
+    assert "Lorville" in _heard(monkeypatch, LOG_ARRIVAL, **ARRIVALS_ON)
+    left = ("log", _event("location_departed", location_name="Lorville"))
+    assert "left Lorville" in _heard(monkeypatch, left, **ARRIVALS_ON)
+    # Arrivals switched on for the log only.
+    assert "Lorville" in _heard(monkeypatch, LOG_ARRIVAL, react_location=True)
+    # No telemetry: at once, nothing to wait for.
+    assert "UEE" in _heard(monkeypatch, LOG_BORDER, live=False)
+
+
+def test_one_moment_is_said_once_also_when_the_telemetry_is_late(monkeypatch):
+    heard = _heard(monkeypatch, LOG_ARRIVAL, 5, LIVE_ARRIVAL, **ARRIVALS_ON)
+    assert "Lorville" in heard and "Calliope" not in heard
+    # Later it is another place.
+    assert "Calliope" in _heard(monkeypatch, LOG_ARRIVAL, 15, LIVE_ARRIVAL, **ARRIVALS_ON)
+
+
+def test_the_log_speaks_for_one_who_picks_it(monkeypatch):
+    heard = _heard(monkeypatch, LIVE_BORDER, LOG_BORDER, source_jurisdiction="log")
+    assert "UEE" in heard and "Hurston Dynamics" not in heard
+
+
+def test_new_objectives_of_every_contract_are_still_said(monkeypatch):
+    objective = ("log", _event("mission_objective_new", objective="Collect the crate"))
+    tracked = ("telemetry", make_event("objective_changed", 1.0, objective="Deliver the box"))
+    heard = _heard(monkeypatch, tracked, objective)
+    assert "Collect the crate" in heard and "Deliver the box" not in heard
+
+
+def test_arrivals_stay_quiet_by_default(monkeypatch):
+    assert _heard(monkeypatch, LOG_ARRIVAL, LIVE_ARRIVAL) == ""
 
 
 def test_a_reaction_names_the_live_place(monkeypatch):
@@ -1002,7 +1054,7 @@ def test_the_arrival_leads_the_reports_whatever_came_first(monkeypatch):
     wingman.audio.is_playing = True
 
     async def run():
-        skill = _skill(wingman, react_location=True, max_unanswered=0)
+        skill = _skill(wingman, react_location=True, source_jurisdiction="log", max_unanswered=0)
         skill._on_telemetry(make_event("engines_damaged", 1.0))
         clock[0] += 1
         skill._on_event(_event("jurisdiction_change", jurisdiction="UEE"))
