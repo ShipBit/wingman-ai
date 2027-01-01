@@ -104,3 +104,8 @@ def test_only_one_profile_is_previewed(service):
 
     state = _run(service.set_hud_profile_preview("default", HudProfilePreviewRequest(enabled=False)))
     assert state.preview_profile_id == racing
+
+
+def test_the_client_gets_the_shipped_vr_settings_for_its_reset(service):
+    shipped = template("settings.yaml")["hud_server"]["openxr"]
+    assert _run(service.get_hud_vr_defaults()).model_dump() == shipped

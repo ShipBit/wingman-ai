@@ -3,10 +3,15 @@
 //   frame    hands in a frame and prints what reached the runtime, with the HUD's pixels in the output file
 //   busy     the same, with the swapchain image not ready in time
 //   reject   the same, with a runtime that refuses the additional layer
+// and without a frame:
+//   controls the game sets up its controllers; prints how many bindings and action sets reached the runtime
+//   plain    from now on the runtime refuses every binding, action set and sync that is not the game's own
+//   hands    from now on the headset sees the hands (lost: not any more)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -462,6 +467,11 @@ struct Runtime {
     int acquired = -1;
     bool waited = false;
     int released = -1;
+    bool plain = false;
+    bool hands = false;
+    uint32_t bindings = 0;
+    uint32_t attached = 0;
+    uint32_t synced = 0;
 } runtime;
 
 const auto kInstance = XrInstance(1);
@@ -553,7 +563,67 @@ XRAPI_ATTR XrResult XRAPI_CALL EndFrame(XrSession, const XrFrameEndInfo* frame) 
     std::fclose(file);
     std::cout << "hud " << size.width << ' ' << size.height << ' ' << quad.pose.position.x << ' '
               << quad.pose.position.y << ' ' << quad.pose.position.z << ' ' << quad.size.width << ' '
-              << quad.size.height << ' ' << uint64_t(quad.space) << ' ' << runtime.created << std::endl;
+              << quad.size.height << ' ' << quad.pose.orientation.x << ' ' << quad.pose.orientation.y << ' '
+              << quad.pose.orientation.z << ' ' << quad.pose.orientation.w << ' ' << uint64_t(quad.space) << ' ' << runtime.created << std::endl;
+    return XR_SUCCESS;
+}
+
+// The controllers. The game has one action set with one action, number 1 each; the layer's are number 2.
+const char* const kPaths[] = {"", "/user/hand/left", "/user/hand/right", "/user/hand/left/input/grip/pose",
+                              "/user/hand/right/input/grip/pose", "/user/hand/right/input/select/click",
+                              "/interaction_profiles/khr/simple_controller"};
+XRAPI_ATTR XrResult XRAPI_CALL StringToPath(XrInstance, const char* text, XrPath* out) {
+    for (XrPath path = 1; path < std::size(kPaths); ++path) {
+        if (!std::strcmp(text, kPaths[path])) return *out = path, XR_SUCCESS;
+    }
+    return XR_ERROR_PATH_FORMAT_INVALID;
+}
+XRAPI_ATTR XrResult XRAPI_CALL CreateActionSet(XrInstance, const XrActionSetCreateInfo* info, XrActionSet* out) {
+    check(info->priority == 0, "the game's controls go first");
+    *out = XrActionSet(2);
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL DestroyActionSet(XrActionSet) { return XR_SUCCESS; }
+XRAPI_ATTR XrResult XRAPI_CALL CreateAction(XrActionSet set, const XrActionCreateInfo* info, XrAction* out) {
+    check(set == XrActionSet(2) && info->actionType == XR_ACTION_TYPE_POSE_INPUT, "only a pose is asked for");
+    *out = XrAction(2);
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance,
+                                                                 const XrInteractionProfileSuggestedBinding* info) {
+    if (runtime.plain && info->countSuggestedBindings > 1) return XR_ERROR_PATH_UNSUPPORTED;
+    check(info->suggestedBindings[0].action == XrAction(1), "the game's own binding is still there");
+    runtime.bindings = info->countSuggestedBindings;
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL AttachSessionActionSets(XrSession, const XrSessionActionSetsAttachInfo* info) {
+    if (runtime.plain && info->countActionSets > 1) return XR_ERROR_VALIDATION_FAILURE;
+    check(info->actionSets[0] == XrActionSet(1), "the game's own action set is still there");
+    runtime.attached = info->countActionSets;
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL SyncActions(XrSession, const XrActionsSyncInfo* info) {
+    if (runtime.plain && info->countActiveActionSets > 1) return XR_ERROR_VALIDATION_FAILURE;
+    check(info->activeActionSets[0].actionSet == XrActionSet(1), "the game's own controls are read");
+    runtime.synced = info->countActiveActionSets;
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL CreateActionSpace(XrSession, const XrActionSpaceCreateInfo* info, XrSpace* out) {
+    check(info->action == XrAction(2), "a space for the layer's own action");
+    *out = XrSpace(100 + info->subactionPath);
+    ++runtime.spaces;
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL LocateSpace(XrSpace space, XrSpace base, XrTime time, XrSpaceLocation* out) {
+    check(base == XrSpace(uint64_t(XR_REFERENCE_SPACE_TYPE_LOCAL)) && time == 42, "in the room, at the frame's time");
+    const bool head = space == XrSpace(uint64_t(XR_REFERENCE_SPACE_TYPE_VIEW));
+    out->locationFlags = 0;
+    if (!head && (!runtime.hands || runtime.synced < 2)) return XR_SUCCESS;
+    out->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    out->pose.orientation.w = 1.0f;
+    // run.py knows these places.
+    out->pose.position = head ? XrVector3f{0.1f, 0.2f, 0.0f}
+                              : XrVector3f{space == XrSpace(101) ? -0.3f : 0.3f, -0.4f, -0.5f};
     return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name, PFN_xrVoidFunction* out) {
@@ -562,7 +632,9 @@ XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance, const char* name,
     ENTRY(DestroyInstance) ENTRY(GetSystemProperties) ENTRY(CreateSession) ENTRY(DestroySession) ENTRY(EndFrame)
     ENTRY(CreateReferenceSpace) ENTRY(DestroySpace) ENTRY(EnumerateSwapchainFormats) ENTRY(CreateSwapchain)
     ENTRY(DestroySwapchain) ENTRY(EnumerateSwapchainImages) ENTRY(AcquireSwapchainImage) ENTRY(WaitSwapchainImage)
-    ENTRY(ReleaseSwapchainImage)
+    ENTRY(ReleaseSwapchainImage) ENTRY(StringToPath) ENTRY(CreateActionSet) ENTRY(DestroyActionSet)
+    ENTRY(CreateAction) ENTRY(SuggestInteractionProfileBindings) ENTRY(AttachSessionActionSets) ENTRY(SyncActions)
+    ENTRY(CreateActionSpace) ENTRY(LocateSpace)
     return XR_ERROR_FUNCTION_UNSUPPORTED;
 }
 XRAPI_ATTR XrResult XRAPI_CALL CreateInstance(const XrInstanceCreateInfo*, const XrApiLayerCreateInfo*,
@@ -632,10 +704,48 @@ int main(int count, char** arguments) {
     const XrCompositionLayerProjection projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     const auto* layers = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection);
     XrFrameEndInfo frame{XR_TYPE_FRAME_END_INFO};
+    frame.displayTime = 42;
     frame.layerCount = 1;
     frame.layers = &layers;
     std::cout << "ready" << std::endl;
+    bool controls = false;
+    const auto sync = reinterpret_cast<PFN_xrSyncActions>(game("xrSyncActions"));
     for (std::string word; std::cin >> word;) {
+        if (word == "plain") {
+            runtime.plain = true;
+            continue;
+        }
+        if (word == "hands" || word == "lost") {
+            runtime.hands = word == "hands";
+            continue;
+        }
+        const XrActionSet set = XrActionSet(1);
+        if (word == "controls") {
+            const XrActionSuggestedBinding binding{XrAction(1), 5};
+            XrInteractionProfileSuggestedBinding suggested{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+            suggested.interactionProfile = 6;
+            suggested.countSuggestedBindings = 1;
+            suggested.suggestedBindings = &binding;
+            check(reinterpret_cast<PFN_xrSuggestInteractionProfileBindings>(
+                      game("xrSuggestInteractionProfileBindings"))(instance, &suggested) == XR_SUCCESS,
+                  "suggest the bindings");
+            XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+            attach.countActionSets = 1;
+            attach.actionSets = &set;
+            check(reinterpret_cast<PFN_xrAttachSessionActionSets>(game("xrAttachSessionActionSets"))(
+                      session, &attach) == XR_SUCCESS,
+                  "attach the action set");
+            controls = true;
+            std::cout << "controls " << runtime.bindings << ' ' << runtime.attached << std::endl;
+            continue;
+        }
+        if (controls) {
+            const XrActiveActionSet active{set, XR_NULL_PATH};
+            XrActionsSyncInfo info{XR_TYPE_ACTIONS_SYNC_INFO};
+            info.countActiveActionSets = 1;
+            info.activeActionSets = &active;
+            check(sync(session, &info) == XR_SUCCESS, "read the controls");
+        }
         runtime.busy = word == "busy";
         runtime.reject = word == "reject";
         check(end_frame(session, &frame) == XR_SUCCESS, "xrEndFrame");

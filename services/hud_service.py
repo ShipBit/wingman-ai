@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException
 from api.enums import LogType
 from api.interface import (
     CreateHudProfileRequest,
+    HudOpenXrSettings,
     HudProfile,
     HudProfilePreviewRequest,
     HudProfilesState,
@@ -126,6 +127,10 @@ class HudService:
             methods=["POST"], path="/hud/profiles/{profile_id}/preview",
             endpoint=self.set_hud_profile_preview, response_model=HudProfilesState, tags=tags,
         )
+        self.router.add_api_route(
+            methods=["GET"], path="/hud/vr/defaults", endpoint=self.get_hud_vr_defaults,
+            response_model=HudOpenXrSettings, tags=tags,
+        )
 
     def configure(self, config_manager: "ConfigManager", config_service: "ConfigService") -> None:
         self.config_manager = config_manager
@@ -185,6 +190,11 @@ class HudService:
     # GET /hud/profiles
     async def get_hud_profiles(self) -> HudProfilesState:
         return self.state()
+
+    # GET /hud/vr/defaults
+    async def get_hud_vr_defaults(self) -> HudOpenXrSettings:
+        """The shipped settings of the HUD in VR: what the client's Reset goes back to, and its 100 % size."""
+        return HudOpenXrSettings(**self._template_settings()["hud_server"]["openxr"])
 
     # POST /hud/profiles
     async def create_hud_profile(self, request: CreateHudProfileRequest) -> HudProfilesState:
@@ -254,9 +264,12 @@ class HudService:
 
     def _template_profile(self) -> HudProfile:
         """The profile shipped in templates/configs/settings.yaml."""
+        return HudProfile(**self._template_settings()["hud_profiles"][0])
+
+    def _template_settings(self) -> dict:
         template = path.join(self.config_manager.templates_dir, "configs", "settings.yaml")
         with open(template, "r", encoding="utf-8") as f:
-            return HudProfile(**yaml.safe_load(f)["hud_profiles"][0])
+            return yaml.safe_load(f)
 
     # ─────────────────────────────── configs ─────────────────────────────── #
 

@@ -1616,17 +1616,18 @@ class HudOpenXrSettings(BaseModel):
     enabled: bool
     """Show the HUD in VR. Puts Wingman's OpenXR layer into every OpenXR game that starts while this is on."""
 
-    anchor: Literal["head", "world"]
-    """'head': the HUD moves with the view. 'world': it stays where the player looked when they last recentered."""
+    anchor: Literal["head", "world", "left_wrist", "right_wrist"]
+    """'head': the HUD moves with the view. 'world': it stays where the player looked when they last recentered.
+    'left_wrist', 'right_wrist': it floats above that hand and faces the player, in games started with this set."""
 
     panel_width_m: float = Field(ge=0.1, le=10)
     """Width of the whole HUD screen in VR, in meters."""
 
     panel_distance_m: float = Field(ge=0.2, le=10)
-    """Distance from the eyes in meters."""
+    """Distance from the eyes in meters. Without effect on a wrist, unless the game gives no hands."""
 
     panel_vertical_offset_m: float = Field(ge=-3, le=3)
-    """Moves the HUD up, or down when negative, in meters."""
+    """Moves the HUD up, or down when negative, in meters: from the middle of the view, or from above the hand."""
 
     opacity: float = Field(ge=0, le=1)
     """0 is invisible, 1 as on the monitor."""

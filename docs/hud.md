@@ -163,10 +163,17 @@ nothing of it runs. While it is on, the same page shows where the HUD hangs:
 
 | Setting | |
 |---|---|
-| **Position** | *Follows your head*: the HUD moves with your view. *Fixed in the room*: it stays in front of the place you recentered to. |
-| **Size** | How wide the whole HUD screen is in VR, in meters. |
-| **Distance** | How far away it is. |
-| **Height** | Moves it up, or down when negative. |
+| **Position** | *Follows your head*: the HUD moves with your view. *Fixed in the room*: it stays in front of the place you recentered to. *Left wrist*, *Right wrist*: it floats above that hand and faces you, however you hold it. |
+| **Size** | How big the HUD is in VR, in percent of the default: at 100 % the whole HUD screen is 1.2 meters wide. |
+| **Distance** | How far away it is, in meters. Not on a wrist. |
+| **Height** | Moves it up, or down when negative, in meters. |
+
+**Reset** brings all four back to the default.
+
+For a wrist, pick it while Wingman runs and then start the game: only then does
+the game get to tell where your hands are. A HUD at its full size is big for a
+wrist, so make it smaller. Wingman does not do that by itself. In a game that
+uses no VR controllers the HUD stays in your view.
 
 The HUD moves while the game runs. Switch a profile to [preview](#preview) to have
 something to look at while you try. How see-through the HUD is in VR is `opacity`

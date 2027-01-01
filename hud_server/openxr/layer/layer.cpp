@@ -7,6 +7,7 @@
 // the game. After the first real error the HUD stays away until the game starts its next VR session.
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "backend.h"
+#include "hands.h"
 #include "shared_frame.h"
 #include "vulkan_backend.h"
 #ifdef _WIN32
@@ -29,7 +31,9 @@ namespace {
     X(DestroyInstance) X(GetSystemProperties) X(CreateSession) X(DestroySession) X(EndFrame)                 \
     X(CreateReferenceSpace) X(DestroySpace) X(EnumerateSwapchainFormats) X(CreateSwapchain)                  \
     X(DestroySwapchain) X(EnumerateSwapchainImages) X(AcquireSwapchainImage) X(WaitSwapchainImage)           \
-    X(ReleaseSwapchainImage)
+    X(ReleaseSwapchainImage) X(StringToPath) X(CreateActionSet) X(CreateAction) X(DestroyActionSet)          \
+    X(SuggestInteractionProfileBindings) X(AttachSessionActionSets) X(SyncActions) X(CreateActionSpace)      \
+    X(LocateSpace)
 
 // The next layer's functions, or the runtime's.
 struct Next {
@@ -58,6 +62,80 @@ std::unique_ptr<Backend> create_backend(const void* chain) {
     return nullptr;
 }
 
+// Asks the runtime where the hands are, next to the game's own controls. Only in games that started while the player
+// had the HUD on a wrist; everywhere else the game's input calls are passed on untouched.
+class HandInput {
+public:
+    // The game's bindings for one kind of controller with ours added, or null to leave them alone.
+    const XrInteractionProfileSuggestedBinding* add_to(XrInstance instance,
+                                                       const XrInteractionProfileSuggestedBinding& game) {
+        if (!wanted(instance)) return nullptr;
+        bindings_.assign(game.suggestedBindings, game.suggestedBindings + game.countSuggestedBindings);
+        for (const XrPath grip : grips_) bindings_.push_back({pose_, grip});
+        suggested_ = game;
+        suggested_.countSuggestedBindings = uint32_t(bindings_.size());
+        suggested_.suggestedBindings = bindings_.data();
+        return &suggested_;
+    }
+
+    XrActionSet set() const { return set_; }
+    XrAction pose() const { return pose_; }
+    XrPath hand(int side) const { return hands_[side]; }
+
+private:
+    // Decided once, with the first binding: a game cannot be given an action later on.
+    bool wanted(XrInstance instance) {
+        if (!decided_) {
+            decided_ = true;
+            if (is_wrist(SharedFrame::wanted_anchor()) && !create(instance)) {
+                if (set_) next.DestroyActionSet(set_);
+                set_ = XR_NULL_HANDLE;
+            }
+        }
+        return set_ != XR_NULL_HANDLE;
+    }
+
+    bool create(XrInstance instance) {
+        if (!next.StringToPath || !next.CreateActionSet || !next.CreateAction || !next.DestroyActionSet ||
+            !next.AttachSessionActionSets || !next.SyncActions || !next.CreateActionSpace || !next.LocateSpace) {
+            return false;
+        }
+        const char* const hands[] = {"/user/hand/left", "/user/hand/right"};
+        const char* const grips[] = {"/user/hand/left/input/grip/pose", "/user/hand/right/input/grip/pose"};
+        for (int side = 0; side < 2; ++side) {
+            if (XR_FAILED(next.StringToPath(instance, hands[side], &hands_[side])) ||
+                XR_FAILED(next.StringToPath(instance, grips[side], &grips_[side]))) {
+                return false;
+            }
+        }
+        // Priority 0, the lowest: a higher one would take the controllers away from the game.
+        XrActionSetCreateInfo set{XR_TYPE_ACTION_SET_CREATE_INFO};
+        std::strcpy(set.actionSetName, "wingman_ai_hud");
+        std::strcpy(set.localizedActionSetName, "Wingman AI HUD");
+        if (XR_FAILED(next.CreateActionSet(instance, &set, &set_))) {
+            set_ = XR_NULL_HANDLE;
+            return false;
+        }
+        XrActionCreateInfo action{XR_TYPE_ACTION_CREATE_INFO};
+        std::strcpy(action.actionName, "hand");
+        std::strcpy(action.localizedActionName, "Hand");
+        action.actionType = XR_ACTION_TYPE_POSE_INPUT;
+        action.countSubactionPaths = 2;
+        action.subactionPaths = hands_;
+        return XR_SUCCEEDED(next.CreateAction(set_, &action, &pose_));
+    }
+
+    bool decided_ = false;
+    XrPath hands_[2]{};
+    XrPath grips_[2]{};
+    XrActionSet set_ = XR_NULL_HANDLE;
+    XrAction pose_ = XR_NULL_HANDLE;
+    std::vector<XrActionSuggestedBinding> bindings_;
+    XrInteractionProfileSuggestedBinding suggested_{};
+};
+std::mutex hand_input_mutex;
+HandInput hand_input;
+
 // The HUD in one VR session of the game.
 class Hud {
 public:
@@ -82,7 +160,26 @@ public:
         if (swapchain_) next.DestroySwapchain(swapchain_);
         if (head_) next.DestroySpace(head_);
         if (room_) next.DestroySpace(room_);
+        for (const XrSpace hand : hands_) {
+            if (hand) next.DestroySpace(hand);
+        }
     }
+
+    // The game's controls are attached to this session, and ours with them.
+    void follow_hands(const HandInput& input) {
+        for (int side = 0; side < 2; ++side) {
+            XrActionSpaceCreateInfo space{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+            space.action = input.pose();
+            space.subactionPath = input.hand(side);
+            space.poseInActionSpace.orientation.w = 1.0f;
+            if (XR_FAILED(next.CreateActionSpace(session_, &space, &hands_[side]))) hands_[side] = XR_NULL_HANDLE;
+        }
+        actions_ = input.set();
+    }
+
+    // The action set to keep up to date with the game's own, or none.
+    XrActionSet actions() const { return actions_; }
+    void forget_actions() { actions_ = XR_NULL_HANDLE; }
 
     // The game's frame with the HUD on top, or null when there is nothing to add.
     const XrFrameEndInfo* add_to(const XrFrameEndInfo& frame) {
@@ -102,6 +199,7 @@ public:
         quad_.pose.orientation.w = 1.0f;
         quad_.pose.position = {placed_.x, placed_.y, -placed_.distance};
         quad_.size = {placed_.panel_width, placed_.panel_height};
+        if (is_wrist(placed_.anchor)) hang_on_wrist(frame.displayTime);
 
         layers_.assign(frame.layers, frame.layers + frame.layerCount);
         layers_.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad_));
@@ -114,6 +212,30 @@ public:
     void give_up() { broken_ = true; }
 
 private:
+    // Moves the picture from the view to the hand. Without a hand it stays in the view.
+    void hang_on_wrist(XrTime time) {
+        const int side = placed_.anchor == 3 ? 1 : 0;
+        XrVector3f hand, head;
+        if (actions_ && hands_[side] && locate(hands_[side], time, hand)) {
+            last_hand_[side] = hand;
+            seen_[side] = true;
+        }
+        // A controller that is out of sight for a moment does not send the HUD across the view.
+        if (!seen_[side] || !locate(head_, time, head)) return;
+        quad_.space = room_;
+        quad_.pose = above_hand(last_hand_[side], head, placed_.above_hand + placed_.panel_height / 2);
+    }
+
+    bool locate(XrSpace space, XrTime time, XrVector3f& position) {
+        XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+        if (XR_FAILED(next.LocateSpace(space, room_, time, &location)) ||
+            !(location.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+            return false;
+        }
+        position = location.pose.position;
+        return true;
+    }
+
     void update() {
         // A new picture replaces one that is still waiting; only the latest counts.
         if (frame_.read(header_, pixels_)) waiting_ = true;
@@ -211,6 +333,11 @@ private:
     XrSpace room_ = XR_NULL_HANDLE;
     bool broken_ = false;
 
+    std::atomic<XrActionSet> actions_{XR_NULL_HANDLE};  // Games may read their controls on another thread.
+    XrSpace hands_[2]{};
+    XrVector3f last_hand_[2]{};
+    bool seen_[2]{};
+
     SharedFrame frame_;
     FrameHeader header_{};  // the latest picture
     std::vector<uint8_t> pixels_;
@@ -281,7 +408,75 @@ XRAPI_ATTR XrResult XRAPI_CALL EndFrame(XrSession session, const XrFrameEndInfo*
     return next.EndFrame(session, frame);
 }
 
+// Each of these three hands in the game's own call once more, unchanged, when the runtime refuses it with our part.
+
+XRAPI_ATTR XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance instance,
+                                                                 const XrInteractionProfileSuggestedBinding* info) {
+    if (info && info->countSuggestedBindings) {
+        try {
+            const std::lock_guard<std::mutex> lock(hand_input_mutex);
+            if (const auto* with_hands = hand_input.add_to(instance, *info)) {
+                const XrResult result = next.SuggestInteractionProfileBindings(instance, with_hands);
+                if (XR_SUCCEEDED(result)) return result;
+            }
+        } catch (...) {
+            // Out of memory: the HUD stays in the view.
+        }
+    }
+    return next.SuggestInteractionProfileBindings(instance, info);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL AttachSessionActionSets(XrSession session, const XrSessionActionSetsAttachInfo* info) {
+    const auto hud = info && info->countActionSets ? take_hud(session, false) : nullptr;
+    if (hud) {
+        try {
+            const std::lock_guard<std::mutex> lock(hand_input_mutex);
+            if (hand_input.set()) {
+                std::vector<XrActionSet> sets(info->actionSets, info->actionSets + info->countActionSets);
+                sets.push_back(hand_input.set());
+                XrSessionActionSetsAttachInfo with_hands = *info;
+                with_hands.countActionSets = uint32_t(sets.size());
+                with_hands.actionSets = sets.data();
+                const XrResult result = next.AttachSessionActionSets(session, &with_hands);
+                if (XR_SUCCEEDED(result)) {
+                    hud->follow_hands(hand_input);
+                    return result;
+                }
+            }
+        } catch (...) {
+            // Out of memory: the HUD stays in the view.
+        }
+    }
+    return next.AttachSessionActionSets(session, info);
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL SyncActions(XrSession session, const XrActionsSyncInfo* info) {
+    const auto hud = info ? take_hud(session, false) : nullptr;
+    if (hud && hud->actions()) {
+        try {
+            std::vector<XrActiveActionSet> active(info->activeActionSets,
+                                                  info->activeActionSets + info->countActiveActionSets);
+            active.push_back({hud->actions(), XR_NULL_PATH});
+            XrActionsSyncInfo with_hands = *info;
+            with_hands.countActiveActionSets = uint32_t(active.size());
+            with_hands.activeActionSets = active.data();
+            const XrResult result = next.SyncActions(session, &with_hands);
+            if (XR_SUCCEEDED(result) || result == XR_ERROR_SESSION_LOST || result == XR_ERROR_INSTANCE_LOST) {
+                return result;
+            }
+            hud->forget_actions();
+        } catch (...) {
+            hud->forget_actions();
+        }
+    }
+    return next.SyncActions(session, info);
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL DestroyInstance(XrInstance instance) {
+    {
+        const std::lock_guard<std::mutex> lock(hand_input_mutex);
+        hand_input = {};  // The action set goes with the instance.
+    }
     {
         const std::lock_guard<std::mutex> lock(huds_mutex);
         huds.clear();
@@ -302,6 +497,10 @@ XRAPI_ATTR XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance instance, const ch
         {"xrCreateSession", reinterpret_cast<PFN_xrVoidFunction>(CreateSession)},
         {"xrDestroySession", reinterpret_cast<PFN_xrVoidFunction>(DestroySession)},
         {"xrEndFrame", reinterpret_cast<PFN_xrVoidFunction>(EndFrame)},
+        {"xrSuggestInteractionProfileBindings",
+         reinterpret_cast<PFN_xrVoidFunction>(SuggestInteractionProfileBindings)},
+        {"xrAttachSessionActionSets", reinterpret_cast<PFN_xrVoidFunction>(AttachSessionActionSets)},
+        {"xrSyncActions", reinterpret_cast<PFN_xrVoidFunction>(SyncActions)},
     };
     for (const auto& entry : ours) {
         if (std::strcmp(name, entry.name) == 0) {

@@ -10,19 +10,22 @@ MAGIC = 0x31485857
 MAX_PIXELS = 2048 * 2048
 MAX_SIDE = 4096
 
-# magic, sequence, heartbeat, anchor, width, height, x, y, distance, panel width, panel height, reserved
-HEADER = struct.Struct("<6I5f20x")
+# magic, sequence, heartbeat, anchor, width, height, x, y, distance, panel width, panel height, above hand, reserved
+HEADER = struct.Struct("<6I6f16x")
 SEQUENCE_OFFSET = 4
 HEARTBEAT_OFFSET = 8
 TOTAL_SIZE = HEADER.size + MAX_PIXELS * 4
 
 ANCHOR_HEAD = 0
 ANCHOR_WORLD = 1
+ANCHOR_LEFT_WRIST = 2
+ANCHOR_RIGHT_WRIST = 3
 
 
 @dataclass(frozen=True)
 class Placement:
-    """Where the picture hangs, in meters from the middle of the view."""
+    """Where the picture hangs, in meters from the middle of the view. On a wrist that is the place for a game that
+    gives no hands; with hands, `above_hand` is the way from the hand up to the picture's lower edge."""
 
     x: float
     y: float
@@ -30,9 +33,8 @@ class Placement:
     width: float
     height: float
     anchor: int = ANCHOR_HEAD
+    above_hand: float = 0.0
 
-
-NOWHERE = Placement(0.0, 0.0, 1.0, 0.0, 0.0)
 
 
 class SharedFrameWriter:
@@ -49,14 +51,14 @@ class SharedFrameWriter:
         _, sequence, heartbeat, *_ = HEADER.unpack_from(self._shm.buf)
         self._sequence = (sequence + 1) & 0xFFFFFFFE
         self._heartbeat = heartbeat
-        self._write(0, 0, b"", NOWHERE)
+        self.clear()
 
     def write(self, width: int, height: int, rgba: bytes, placement: Placement) -> None:
         self._write(width, height, rgba, placement)
 
-    def clear(self) -> None:
-        """Nothing to see."""
-        self._write(0, 0, b"", NOWHERE)
+    def clear(self, anchor: int = ANCHOR_HEAD) -> None:
+        """Nothing to see. The anchor is told all the same: a game that starts now asks for the hands or not."""
+        self._write(0, 0, b"", Placement(0.0, 0.0, 1.0, 0.0, 0.0, anchor))
 
     def beat(self) -> None:
         with self._lock:
@@ -84,6 +86,7 @@ class SharedFrameWriter:
             HEADER.pack_into(
                 buffer, 0, MAGIC, self._sequence | 1, self._heartbeat, placement.anchor, width, height,
                 placement.x, placement.y, placement.distance, placement.width, placement.height,
+                placement.above_hand,
             )
             struct.pack_into("<I", buffer, SEQUENCE_OFFSET, done)
             self._sequence = done
