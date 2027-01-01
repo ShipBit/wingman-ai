@@ -74,8 +74,10 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     "source_location": (TELEMETRY, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
     "source_jurisdiction": (TELEMETRY, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
     "source_crime_stat": (TELEMETRY, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
-    # The telemetry knows only the tracked contract. Its contract id was never compared with the log's mission id in the
-    # game, so it cannot be told yet which of the log's objectives it means.
+    # The telemetry knows only the tracked contract, and it skipped an objective the log had (live test 2027-01-01). Its
+    # contract_id is the log's contractDefinitionId, not the MissionId: two contracts of the same kind share it. Only the
+    # log's CreateMarker line has both ids, and Core does not read that line, so it cannot be told yet which of the log's
+    # objectives the telemetry means.
     "source_objective": (LOG, frozenset(["mission_objective_new", "objective_new"]), frozenset({"objective_changed"})),
     "source_down": (TELEMETRY, frozenset({"incapacitated"}), frozenset({"player_down"})),
 }
