@@ -1,5 +1,4 @@
 import json
-import re
 import time
 import copy
 from os import path
@@ -24,6 +23,25 @@ from skills.skill_base import Skill, command_action, tool
 
 if TYPE_CHECKING:
     from wingmen.wingman_context import WingmanContext
+
+
+def read_messages(answer: str) -> list[dict]:
+    """The complete messages in the model's answer, one by one: a comma or a
+    bracket it forgot costs at most the message it belongs to."""
+    decoder = json.JSONDecoder(strict=False)
+    messages = []
+    start = answer.find("{")
+    while start >= 0:
+        end = start + 1
+        try:
+            message, after = decoder.raw_decode(answer, start)
+            if all(isinstance(message.get(key), str) and message[key] for key in ("user", "content")):
+                messages.append(message)
+                end = after
+        except json.JSONDecodeError:
+            pass
+        start = answer.find("{", end)
+    return messages
 
 
 class RadioChatter(Skill):
@@ -321,52 +339,27 @@ class RadioChatter(Skill):
             count_messages=count_message,
             language=self.wingman.language.name,
         )
-        # auto_shorten so a large radio prompt is truncated to the cap rather than
-        # raising (which, in this background thread, would silently kill the loop).
-        messages = await self.wingman.ai.generate(
-            prompt, system=system, auto_shorten=True
-        )
-
-        if not messages:
-            return
-
-        clean_messages = []
-        voice_participant_mapping = {}
-        try:
-            messages = messages.strip()
-            if messages.startswith("```"):
-                messages = re.sub(r"^```(?:json)?\s*|\s*```$", "", messages).strip()
-            messages = json.loads(messages)
-        except json.JSONDecodeError as e:
-            # The model wrote something else than the JSON it was asked for.
-            # That happens with small models; the next round tries again.
+        # Models get the JSON wrong now and then. Nothing usable at all: one more
+        # try, then the next round has to do.
+        for _ in range(2):
+            # auto_shorten so a large radio prompt is truncated to the cap rather than
+            # raising (which, in this background thread, would silently kill the loop).
+            answer = await self.wingman.ai.generate(
+                prompt, system=system, auto_shorten=True
+            )
+            if not answer or not self.is_active(run_id):
+                return
+            messages = read_messages(answer)
+            if messages:
+                break
+        else:
             self.log.warning(
-                f"Radio chatter message generation failed due to invalid JSON: {str(e)}"
+                "Radio chatter: the AI model's answer had no usable message, twice.",
+                server_only=True,
             )
             return
 
-        if not isinstance(messages, list):
-            self.log.error(f"Radio chatter message generation returned no list: {messages}")
-            return
-
-        for message in messages:
-            if not message:
-                continue
-
-            if (
-                not isinstance(message, dict)
-                or "user" not in message
-                or "content" not in message
-            ):
-                self.log.error(
-                    f"Radio chatter message generation failed due to invalid JSON format: {messages}"
-                )
-                return
-
-            if message["user"] not in voice_participant_mapping:
-                voice_participant_mapping[message["user"]] = None
-
-            clean_messages.append(message)
+        voice_participant_mapping = {message["user"]: None for message in messages}
 
         voices = await self._drop_missing_voices(self._get_voices())
         if not voices:
@@ -399,7 +392,7 @@ class RadioChatter(Skill):
 
             voice_participant_mapping[name] = (voice_index[i], sound_config)
 
-        for message in clean_messages:
+        for message in messages:
             name = message["user"]
             text = message["content"]
 
