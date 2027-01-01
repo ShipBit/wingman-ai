@@ -77,7 +77,7 @@ def test_a_fight_drawing_one_weapon_over_and_over_is_one_draw_and_one_holster():
     assert lines[1]["at"] == T0 + 20
 
 
-def test_one_moment_both_sources_report_keeps_the_log_s_line():
+def test_one_moment_both_sources_report_keeps_the_telemetry_s_line():
     log = from_gamelog([log_event("jurisdiction_change", T0, jurisdiction="ArcCorp")], "TestPilot")
     same = from_telemetry(make_event("jurisdiction_changed", T0 + 2, place="ArcCorp"))
     later = from_telemetry(make_event("jurisdiction_changed", T0 + 300, place="Crusader Security"))
@@ -86,8 +86,8 @@ def test_one_moment_both_sources_report_keeps_the_log_s_line():
     events = merge(log, [same, later, shields])
 
     assert [(e["source"], e["kind"]) for e in events] == [
-        ("telemetry", "jurisdiction_changed"), ("telemetry", "shields_down"), ("log", "jurisdiction_change")]
-    assert events[0]["text"] == "Entered Crusader Security jurisdiction" and events[1]["tone"] == "danger"
+        ("telemetry", "jurisdiction_changed"), ("telemetry", "jurisdiction_changed"), ("telemetry", "shields_down")]
+    assert events[0]["text"] == "Entered Crusader Security jurisdiction" and events[2]["tone"] == "danger"
     assert len(merge([from_telemetry(make_event("landed", T0 + i)) for i in range(30)])) == 20
 
 

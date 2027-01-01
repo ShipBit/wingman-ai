@@ -48,8 +48,8 @@ SWITCHES: dict[str, tuple[str, tuple[str, ...]]] = {
     "tm_intoxicated": (BODY, ("intoxicated",)),
     "tm_wallet": (WALLET, ("uec_changed",)),
 }
-"""Off by default (default_config.yaml): the body-needs group, and landing gear and quantum mode, which come on every
-flight. Flight and wallet stay on: the quantum arrival and money pick a source, and the picked one speaks even while
+"""Off by default (default_config.yaml): the body-needs group, location changes (as in the game log's group), and
+landing gear and quantum mode, which come on every flight. Flight and wallet stay on: the quantum arrival and money pick a source, and the picked one speaks even while
 its switch is off, so turning them off would silence the game log's line too."""
 
 LOG = "log"
@@ -70,12 +70,20 @@ SOURCES: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     "source_quantum_arrival": (TELEMETRY, frozenset({"qt_arrived"}), frozenset({"jump_started", "jump_finished"})),
     # The telemetry sees a death and the respawn, both tested live; it tells being downed only from the log's
     # Incapacitated notice, so a death (player_died) is not in this pair and always comes from the telemetry.
-    "source_location": (LOG, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
-    "source_jurisdiction": (LOG, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
-    "source_crime_stat": (LOG, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
+    # Both know the same, so the telemetry goes first; see TELEMETRY_FIRST for what the log adds.
+    "source_location": (TELEMETRY, frozenset(["location_arrived", "location_change", "location_departed"]), frozenset({"location_changed"})),
+    "source_jurisdiction": (TELEMETRY, frozenset(["jurisdiction_change"]), frozenset({"jurisdiction_changed"})),
+    "source_crime_stat": (TELEMETRY, frozenset(["crimestat_increased"]), frozenset({"crime_stat_changed"})),
+    # The telemetry knows only the tracked contract. Its contract id was never compared with the log's mission id in the
+    # game, so it cannot be told yet which of the log's objectives it means.
     "source_objective": (LOG, frozenset(["mission_objective_new", "objective_new"]), frozenset({"objective_changed"})),
     "source_down": (TELEMETRY, frozenset({"incapacitated"}), frozenset({"player_down"})),
 }
+TELEMETRY_FIRST = ("source_location", "source_jurisdiction", "source_crime_stat")
+"""Picking the telemetry here does not silence the log: it is heard where the telemetry says nothing, as for the first
+place after the login (the telemetry's first value is its starting point, not a change) or on leaving a place. One
+moment is said once (LOG_WAITS_S, SAME_MOMENT_S in main.py)."""
+TOPIC_OF: dict[str, str] = {kind: topic for topic in TELEMETRY_FIRST for kinds in SOURCES[topic][1:] for kind in kinds}
 REPORTS: dict[str, str] = {
     # What the line is written from, instead of Core's short report. The small model rewrote "The quantum jump
     # has started." as "Quantum drive spooling.", "Boost is nearly empty." as "Fuel reserves are critically low"
@@ -282,6 +290,8 @@ def performance_summary(trends: dict) -> str | None:
 
 
 ROUTINE_GROUPS = {
+    # Shared with the log's, so crossing borders is not said more often than before.
+    "jurisdiction_changed": "zone",
     # Every flight: paced like the log's routine lines (routine_gap_minutes).
     "gear_deployed": "flight",
     "gear_retracted": "flight",
