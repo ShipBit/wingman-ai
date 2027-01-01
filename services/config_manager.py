@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 from api.enums import LogSource, LogType
 from api.interface import (
+    CommandConfig,
     Config,
     ConfigDirInfo,
     CustomProperty,
@@ -50,6 +51,8 @@ DEFAULT_WINGMAN_AVATAR = "default-wingman-avatar.png"
 DEFAULT_SKILLS_CONFIG = "default_config.yaml"
 
 CONTEXT_FILE = "context.yaml"
+LOCKED_FIELDS = ("is_system_command", "force_instant_activation")
+"""What a Wingman never changes in a system command of the defaults."""
 SHIPPED_DEFAULT_CONFIG = "Star Citizen"
 
 
@@ -1192,11 +1195,13 @@ class ConfigManager:
 
         # Get default config to diff against
         default_config = self.read_default_config()
-        default_commands = default_config.get("commands", [])
+        own_commands = self.__diff_commands(
+            default_config.get("commands") or [], commands_dict
+        )
 
         # Only save commands if they differ from defaults
-        if commands_dict != default_commands:
-            existing_yaml["commands"] = commands_dict
+        if own_commands:
+            existing_yaml["commands"] = own_commands
         elif "commands" in existing_yaml:
             # Remove commands key if it matches defaults (keep config minimal)
             del existing_yaml["commands"]
@@ -1847,7 +1852,11 @@ class ConfigManager:
             wingman_value = wingman_config[key]
             default_value = default_config.get(key, None)
 
-            if default_value is None:
+            if key == "commands" and isinstance(wingman_value, list):
+                own_commands = self.__diff_commands(default_value or [], wingman_value)
+                if own_commands:
+                    diff[key] = own_commands
+            elif default_value is None:
                 # If the key is not in the default config, it's a new addition.
                 diff[key] = wingman_value
             elif isinstance(wingman_value, dict) and isinstance(default_value, dict):
@@ -1865,6 +1874,31 @@ class ConfigManager:
                 diff[key] = wingman_value
 
         return diff
+
+    @staticmethod
+    def __diff_commands(default_commands: list, wingman_commands: list) -> list:
+        """The Wingman's own commands, and of those it shares with the defaults
+        the fields it changed, each with its whole value. The counterpart of
+        __merge_command_lists."""
+        defaults = {cmd["name"]: cmd for cmd in default_commands if "name" in cmd}
+        own = []
+        for cmd in wingman_commands:
+            if "name" not in cmd:
+                continue
+            default = defaults.get(cmd["name"])
+            if default is None:
+                own.append(cmd)
+                continue
+            locked = LOCKED_FIELDS if default.get("is_system_command") else ()
+            changed = {}
+            for key, value in cmd.items():
+                # A field the defaults leave out has the value of the model.
+                field = CommandConfig.model_fields.get(key)
+                if key not in locked and value != default.get(key, field.default if field else None):
+                    changed[key] = value
+            if changed:
+                own.append({"name": cmd["name"], **changed})
+        return own
 
     def __diff_lists(self, default_list, wingman_list):
         """
@@ -1972,20 +2006,30 @@ class ConfigManager:
             return updates
 
     def __merge_command_lists(self, default_commands, wingman_commands):
-        """Merge two lists of commands, where wingman-specific commands override or get added based on the 'name' key."""
+        """The default commands with what the Wingman changed in them, then its own.
 
+        A file holds only the changed fields of a default command, so the rest
+        comes from the defaults. Up to 3.3.5 such an entry replaced the whole
+        command: after any save "Forget everything!" had no phrases left. Files
+        from then are right again here, also those saved several times since.
+        """
         if wingman_commands is None:
             return default_commands
 
-        # Use a dictionary to ensure unique names and allow easy overrides
         merged_commands = {cmd["name"]: cmd for cmd in default_commands}
         for cmd in wingman_commands:
             if "name" not in cmd:
                 # Skip malformed command entries (e.g. from older diff format)
                 continue
-            merged_commands[cmd["name"]] = (
-                cmd  # Will override or add the wingman-specific command
-            )
+            default = merged_commands.get(cmd["name"], {})
+            merged = {**default, **cmd}
+            if default.get("is_system_command"):
+                # Nobody can edit these in the client. Phrases somebody added
+                # while the shipped ones were gone stay next to them.
+                merged.update({key: default[key] for key in LOCKED_FIELDS if key in default})
+                phrases = (default.get("instant_activation") or []) + (cmd.get("instant_activation") or [])
+                merged["instant_activation"] = list(dict.fromkeys(phrases))
+            merged_commands[cmd["name"]] = merged
         # Convert merged commands back to a list since that's the expected format
         return list(merged_commands.values())
 
