@@ -2016,12 +2016,13 @@ class ConfigManager:
         if wingman_commands is None:
             return default_commands
 
-        merged_commands = {cmd["name"]: cmd for cmd in default_commands}
+        defaults = {cmd["name"]: cmd for cmd in default_commands}
+        merged_commands = dict(defaults)
         for cmd in wingman_commands:
             if "name" not in cmd:
                 # Skip malformed command entries (e.g. from older diff format)
                 continue
-            default = merged_commands.get(cmd["name"], {})
+            default = defaults.get(cmd["name"], {})
             merged = {**default, **cmd}
             if default.get("is_system_command"):
                 # Nobody can edit these in the client. Phrases somebody added

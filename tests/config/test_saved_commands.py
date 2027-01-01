@@ -114,3 +114,13 @@ def test_a_phrase_added_while_the_shipped_ones_were_gone_stays(saved):
     assert now == {**shipped, "instant_activation": [*shipped["instant_activation"], "Start anew"]}
     saved.save(saved.load())
     assert saved.commands()[RESET] == now
+
+
+def test_of_two_own_commands_with_one_name_the_last_counts(saved):
+    raw = read_yaml(saved.path)
+    twins = [{"name": "Twin", "responses": ["One."]}, {"name": "Twin", "instant_activation": ["two"]}]
+    write_yaml(saved.path, {**raw, "commands": [*(raw.get("commands") or []), *twins]})
+
+    twin = saved.commands()["Twin"]
+
+    assert twin["instant_activation"] == ["two"] and twin["responses"] is None
