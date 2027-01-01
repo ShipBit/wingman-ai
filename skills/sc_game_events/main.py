@@ -97,9 +97,13 @@ Arriving somewhere logs zone, jurisdiction and arrival within seconds."""
 REPEAT_SECONDS = 90.0
 """The same report is not said again this soon: zones flicker in and out."""
 MAX_REPORTS = 4
+LOG_WAITS_S = 3.0
+"""A log event the telemetry may report as well (telemetry.TELEMETRY_FIRST) waits this long for it."""
+SAME_MOMENT_S = 10.0
+"""Log and telemetry on one topic this close together tell the same moment."""
 MAX_WAITING = 16
 LEAD_EVENTS = frozenset({
-    "location_arrived", "location_departed", "qt_arrived", "jump_finished",
+    "location_arrived", "location_departed", "location_changed", "qt_arrived", "jump_finished",
     "mission_accepted", "mission_complete", "mission_failed",
     "injury", "incapacitated", "player_down", "player_died", "health_low", "under_fire",
 })
@@ -185,6 +189,9 @@ class ScGameEvents(Skill):
         self._telling: dict[str, tuple[str, str]] = {}
         """Queued ONCE_PER_SHIP reports with their event and ship: told only once said."""
         self._said_at: dict[str, float] = {}
+        self._topic_from: dict[str, tuple[str, float]] = {}
+        """Which source spoke last on a topic both know (telemetry.TELEMETRY_FIRST), and when."""
+        self._log_waits: set[asyncio.TimerHandle] = set()
         self._routine_spoken: dict[str, float] = {}
         """When each routine group was last spoken about."""
         self._unnoted: list[str] = []
@@ -201,7 +208,7 @@ class ScGameEvents(Skill):
                 settings[f"notify_{switch}"] = bool(value)
         events = enabled_notification_events(settings)
         for topic, (_, log_events, _) in telemetry.SOURCES.items():
-            if self._source(topic) == telemetry.TELEMETRY:
+            if self._source(topic) == telemetry.TELEMETRY and topic not in telemetry.TELEMETRY_FIRST:
                 events -= log_events
         return events
 
@@ -277,6 +284,9 @@ class ScGameEvents(Skill):
         if self._telemetry:
             self._telemetry.unsubscribe()
             self._telemetry = None
+        for wait in self._log_waits:
+            wait.cancel()
+        self._log_waits.clear()
         if self._reaction and not self._reaction.done():
             self._reaction.cancel()
         await super().unload()
@@ -307,6 +317,30 @@ class ScGameEvents(Skill):
             return
         if not self._speaks():
             return  # The log reader keeps the event for the status tool.
+        topic = telemetry.TOPIC_OF.get(event.type)
+        if topic and event.type in self._enabled_events() and self._telemetry_speaks_on(topic):
+            loop = asyncio.get_running_loop()
+            arrived = _now()
+
+            def say() -> None:
+                self._log_waits.discard(wait)
+                if not self._just_said(topic, telemetry.TELEMETRY, arrived):
+                    self._say_log_event(event)
+
+            wait = loop.call_later(LOG_WAITS_S, say)
+            self._log_waits.add(wait)
+            return
+        self._say_log_event(event)
+
+    def _telemetry_speaks_on(self, topic: str) -> bool:
+        return self._source(topic) == telemetry.TELEMETRY and bool(telemetry.SOURCES[topic][2] & self._enabled_telemetry())
+
+    def _just_said(self, topic: str, source: str, moment: float) -> bool:
+        """Whether this source spoke on the topic around that moment."""
+        last = self._topic_from.get(topic)
+        return bool(last and last[0] == source and abs(last[1] - moment) <= SAME_MOMENT_S)
+
+    def _say_log_event(self, event) -> None:
         events = self._enabled_events()
         if not events:
             return
@@ -340,6 +374,8 @@ class ScGameEvents(Skill):
                 reports.append(message["text"])
         if not reports:
             return
+        if topic := telemetry.TOPIC_OF.get(event.type):
+            self._topic_from[topic] = (telemetry.LOG, now)
         self._queue(reports, group, now, lead=event.type in LEAD_EVENTS)
 
     def _on_telemetry(self, event) -> None:
@@ -361,6 +397,10 @@ class ScGameEvents(Skill):
             return
         if not self._worth_saying_aboard(event.type):
             return
+        if topic := telemetry.TOPIC_OF.get(event.type):
+            if self._just_said(topic, telemetry.LOG, now):
+                return  # The log waited and then told this moment.
+            self._topic_from[topic] = (telemetry.TELEMETRY, now)
         self._telemetry_offered[event.type] = now
         if not event.type.startswith("field.") and event.type not in telemetry.REPORTS and event.type not in self._unknown_telemetry:
             # A newer Core: its own wording ("The pilot ...") until the table knows the event.
@@ -520,7 +560,7 @@ class ScGameEvents(Skill):
         # in every line.
         state = self.wingman.sc_gamelog.state() if self._angle == LINK_ANGLE else None
         if state:
-            parts.append("Situation:\n" + self._situation(state, ship_known=where is not None))
+            parts.append("Situation:\n" + self._situation(state, ship_known=where is not None, live=self._live_place()))
         # Always, unlike the situation: without it every line assumed a ship.
         now_line = " ".join(part for part in (where, self._player_line()) if part)
         if now_line:
@@ -561,15 +601,22 @@ class ScGameEvents(Skill):
             return None
         return telemetry.whereabouts(source.state())
 
+    def _live_place(self) -> dict | None:
+        """Where the user is, from the live telemetry; None without it."""
+        source = self.wingman.sc_telemetry
+        if not source.available or not source.answering:
+            return None
+        return telemetry.live_place(source.state())
+
     @classmethod
-    def _situation(cls, state: dict, ship_known: bool = False) -> str:
+    def _situation(cls, state: dict, ship_known: bool = False, live: dict | None = None) -> str:
         """The overview without the timestamp and the mission count: where the
         pilot is, the ship, zones, injuries. Without the player's name (the
         model used it, and even called the user by its own name) and, when
         the telemetry knows, without the log's ship, which stays set after
         leaving it."""
         dropped = ("Active missions", "Player:") + (("Aboard:",) if ship_known else ())
-        lines = cls._overview(state).splitlines()[1:]
+        lines = cls._overview(state, live).splitlines()[1:]
         return "\n".join(line for line in lines if not line.startswith(dropped))
 
     # --- answering questions ------------------------------------------------------
@@ -623,7 +670,7 @@ class ScGameEvents(Skill):
                 if objective := _literal(details.get("current_objective", {}).get("text")):
                     missions += f"\nCurrent objective: {objective}."
             return missions
-        return self._overview(state)
+        return self._overview(state, self._live_place())
 
     @tool(
         description=(
@@ -671,13 +718,17 @@ class ScGameEvents(Skill):
     # (bounded, no markup) like the reactions do.
 
     @staticmethod
-    def _overview(state: dict) -> str:
+    def _overview(state: dict, live: dict | None = None) -> str:
+        """`live`: the telemetry's place. It wins: the log names a place only at certain moments
+        and keeps it after the user left."""
         lines = [f"As last logged ({state.get('last_source_timestamp') or 'time unknown'}):"]
         if state.get("player_name"):
             lines.append(f"Player: {_literal(state['player_name'])}")
         place = _literal(state.get("location_name"))
-        if place:
-            where = "Left" if state.get("location_status") == "departed" else "At"
+        if live:
+            lines.append(live["line"])
+        elif place:
+            where = {"departed": "Left", "unknown": "Last seen at"}.get(state.get("location_status"), "At")
             # "Upper Platform (Stanton)" came out as "exited the Stanton", and the
             # Stanton then flew in every line: name the system as a system.
             system = f", in the {_literal(state['system'])} system" if state.get("system") else ""
@@ -697,8 +748,9 @@ class ScGameEvents(Skill):
         ]
         if zones:
             lines.append("In: " + ", ".join(zones))
-        if state.get("jurisdiction"):
-            lines.append(f"Jurisdiction: {_literal(state['jurisdiction'])}")
+        jurisdiction = live["jurisdiction"] if live else _literal(state.get("jurisdiction"))
+        if jurisdiction:
+            lines.append(f"Jurisdiction: {jurisdiction}")
         injuries = state.get("injuries") or {}
         if injuries:
             lines.append(f"Injuries: {telemetry.injury_list(injuries)}")

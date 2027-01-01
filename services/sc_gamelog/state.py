@@ -604,6 +604,18 @@ class State:
                 return []
             # Same model is evidence, never an entity-ID ownership proof.
             row["attribution"] = "possible_player_ship"
+            if (
+                kind == "qt_arrived"
+                and s["location_status"] == "at"
+                # The destination may be logged just before the arrival.
+                and not (
+                    now is not None
+                    and s["_arrival_time"] is not None
+                    and 0 <= now - s["_arrival_time"] <= 15
+                )
+            ):
+                # The jump left the last place, and the log does not name the new one.
+                s["location_status"] = "unknown"
         elif kind in ("armistice_zone", "restricted_area"):
             if f.get("action") not in ("entered", "exited"):
                 return []
