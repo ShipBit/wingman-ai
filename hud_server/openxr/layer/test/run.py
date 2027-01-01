@@ -199,7 +199,32 @@ def test_anti_cheat(arguments: list[str]):
     print("ok: no hands in a game with an anti-cheat")
 
 
+def file_version(library: Path) -> str:
+    """The version Windows shows for a file."""
+    import ctypes
+
+    version = ctypes.WinDLL("version")
+    size = version.GetFileVersionInfoSizeW(str(library), None)
+    data = ctypes.create_string_buffer(size)
+    text, length = ctypes.c_wchar_p(), ctypes.c_uint()
+    assert size and version.GetFileVersionInfoW(str(library), 0, size, data), "the library says nothing about itself"
+    assert version.VerQueryValueW(
+        data, "\\StringFileInfo\\040904b0\\FileVersion", ctypes.byref(text), ctypes.byref(length)
+    ), "the library has no version"
+    return text.value
+
+
+def test_version(folder: Path):
+    """The library says which Wingman it came with."""
+    library = next(path for path in folder.rglob("XrApiLayer_wingman.dll"))
+    core = (Path(__file__).resolve().parents[4] / "services" / "system_manager.py").read_text(encoding="utf-8")
+    assert f'LOCAL_VERSION = "{file_version(library)}"' in core
+    print("ok: the library has Core's version")
+
+
 def main():
+    if platform.system() == "Windows":
+        test_version(Path(sys.argv[1]))
     test_wrist(sys.argv[1:])
     test_anti_cheat(sys.argv[1:])
     game = Game(Path(sys.argv[1]), sys.argv[2:])
