@@ -157,3 +157,14 @@ def test_joining_the_universe_again_starts_without_missions():
     # A mission accepted after that is counted.
     log.read(accepted(MISSION, "A Call to Arms", "13:10:00.000"))
     assert log.active == ["A Call to Arms"]
+
+
+def test_the_huds_highlights_do_not_get_into_names_and_objectives():
+    log = Log()
+    objective = accepted(SALVAGE, "Go to <EM3>Sector 2</EM3>").replace("Contract Accepted", "New Objective")
+
+    log.read(accepted(SALVAGE, "Locate Missing Family Member <EM4>[200 Rep]</EM4>"), objective)
+
+    mission = log.state.data["active_missions"][SALVAGE]
+    assert mission["name"] == "Locate Missing Family Member [200 Rep]"
+    assert mission["objectives"] == ["Go to Sector 2"]
