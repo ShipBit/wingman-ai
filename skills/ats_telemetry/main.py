@@ -8,9 +8,9 @@ import requests
 import truck_telemetry
 from rapidfuzz import process, fuzz
 
-from pyproj import Proj
 import time
 import asyncio
+from functools import cached_property
 from typing import TYPE_CHECKING
 from api.interface import (
     SettingsConfig,
@@ -78,41 +78,6 @@ class ATSTelemetry(Skill):
         ]
         self.telemetry_loop_running = False
 
-        # Define the ATS (American Truck Simulator) projection for use in converting in-game coordinates to real life
-        self.ats_proj = Proj(
-            proj="lcc",
-            lat_1=33,
-            lat_2=45,
-            lat_0=39,
-            lon_0=-96,
-            units="m",
-            k_0=0.05088,
-            ellps="sphere",
-        )
-        # Define the ETS2 (Euro Truck Simulator 2) projection and the UK projection for use in converting in-game coordinates to real life
-        ets2_scale = 1 / 19.35
-        uk_scale = ets2_scale / 0.75
-
-        self.ets2_proj = Proj(
-            proj="lcc",
-            lat_1=37,
-            lat_2=65,
-            lat_0=50,
-            lon_0=15,
-            units="m",
-            k_0=ets2_scale,
-            ellps="sphere",
-        )
-        self.uk_proj = Proj(
-            proj="lcc",
-            lat_1=37,
-            lat_2=65,
-            lat_0=50,
-            lon_0=15,
-            units="m",
-            k_0=uk_scale,
-            ellps="sphere",
-        )
         super().__init__(config=config, settings=settings, wingman=wingman)
 
     async def validate(self) -> list[WingmanInitializationError]:
@@ -1186,17 +1151,40 @@ class ATSTelemetry(Skill):
     # Adapted and modified from https://github.com/truckermudgeon/maps/blob/main/packages/libs/map/projections.ts and https://github.com/truckermudgeon/maps/blob/main/packages/apis/navigation/index.ts
     # Should be passed coordinateX as X and coordinateZ as Y for use
 
+    @cached_property
+    def _projections(self) -> dict:
+        """In-game coordinates to real life, for ATS, ETS2 and ETS2's UK.
+
+        pyproj is imported here, not at the top: Core imports every skill to
+        list it, on every system. On macOS a program Core starts after that can
+        die before it runs: PROJ closes its database in the forked process, and
+        SQLite's message about it can crash there.
+        """
+        from pyproj import Proj
+
+        ets2_scale = 1 / 19.35
+        europe = {"lat_1": 37, "lat_2": 65, "lat_0": 50, "lon_0": 15}
+        america = {"lat_1": 33, "lat_2": 45, "lat_0": 39, "lon_0": -96}
+        return {
+            name: Proj(proj="lcc", units="m", ellps="sphere", k_0=scale, **area)
+            for name, scale, area in (
+                ("ats", 0.05088, america),
+                ("ets2", ets2_scale, europe),
+                ("uk", ets2_scale / 0.75, europe),
+            )
+        }
+
     async def from_ats_coords_to_wgs84(self, x, y):
         # ATS coords are like LCC coords, except Y grows southward (its sign is reversed)
         lcc_coords = (x, -y)
-        lon, lat = self.ats_proj(*lcc_coords, inverse=True)
+        lon, lat = self._projections["ats"](*lcc_coords, inverse=True)
         return lon, lat
 
     async def from_ets2_coords_to_wgs84(self, x, y):
         # Calais coordinates for UK detection
         calais = (-31140, -5505)
         is_uk = x < calais[0] and y < calais[1] - 100
-        converter = self.uk_proj if is_uk else self.ets2_proj
+        converter = self._projections["uk" if is_uk else "ets2"]
 
         # Apply map offsets
         x -= 16660

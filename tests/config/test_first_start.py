@@ -10,11 +10,9 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from os import path
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-import services.file as file_module
 from tests.support import (
     REPO_ROOT,
     TEMPLATES,
@@ -36,13 +34,7 @@ def app_data(tmp_path, monkeypatch):
 
     def use(name: str) -> Path:
         base = tmp_path / name / "WingmanAI"
-        monkeypatch.setattr(
-            file_module,
-            "PlatformDirs",
-            lambda version=None, **_: SimpleNamespace(
-                user_data_dir=str(base / version if version else base)
-            ),
-        )
+        monkeypatch.setenv("WINGMAN_DATA", str(base))
         return base
 
     return use
@@ -406,8 +398,7 @@ def test_a_core_that_waited_finds_everything_in_place(tmp_path):
         ),
         encoding="UTF-8",
     )
-    env = {key: value for key, value in os.environ.items() if not key.startswith("XDG_")}
-    env["HOME"] = str(tmp_path)
+    env = {**os.environ, "WINGMAN_DATA": str(tmp_path / "WingmanAI")}
     cores = [
         subprocess.Popen(
             [sys.executable, str(script), REPO_ROOT],

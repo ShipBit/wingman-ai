@@ -20,6 +20,7 @@ Do this before any related client change or client test.
 - `tests/` is public: no backend internals, client details, tester names, network or API keys.
 - Every test passes on a developer's Mac and on Linux CI: no skips for missing tools or checkouts, nothing read outside the repo and `tmp_path`.
 - Helpers go in `tests/support.py`, fixtures in a `conftest.py`.
+- Only `main.py` and a build work in the user's folder. A script or a `python -c` that imports Core gets a temporary one, and the first line of the log names it. `WINGMAN_DATA=<folder>` picks one to keep.
 
 ## Logging
 
