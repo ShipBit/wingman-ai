@@ -10,7 +10,7 @@ from api.commands import LogCommand, ToastCommand
 from api.enums import CommandTag, LogSource, LogType, ToastType
 from api.interface import BenchmarkResult, TokenUsage
 from services import error_reporting
-from services.file import get_writable_dir
+from services.file import describe_data_folder, get_writable_dir
 from services.websocket_user import WebSocketUser
 
 _SENSITIVE_PARAM_PATTERN = re.compile(
@@ -126,6 +126,9 @@ class Printr(WebSocketUser):
             console_formatter = Formatter("%(message)s")
             ch.setFormatter(console_formatter)
             cls._instance.console_logger.addHandler(ch)
+
+            for logger in (cls._instance.logger, cls._instance.console_logger):
+                logger.info(describe_data_folder())
 
             # Redirect stdout and stderr
             sys.stdout = StreamToLogger(cls._instance.logger, logging.INFO, sys.stdout)

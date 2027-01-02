@@ -116,6 +116,8 @@ class ReaderUpgradeRequired(InstructionError):
     pass
 
 
+HUD_MARKUP = regex.compile(r"</?EM\d*>")
+"""Highlights in the HUD's texts, as in "Big Delivery <EM4>[200 Rep]</EM4>"."""
 BUNDLED_RULES = Path(__file__).resolve().parent / "data" / "instructions.json"
 
 
@@ -753,9 +755,9 @@ class Reader:
                     not m[0].endswith('"') or m.end(1) == m.end()
                 ) and "incomplete_record" not in errors:
                     errors.append("incomplete_record")
-                context["notification.text"] = (
-                    m[1].replace("\\n", "\n").replace('\\"', '"').strip()
-                )
+                context["notification.text"] = HUD_MARKUP.sub(
+                    "", m[1].replace("\\n", "\n").replace('\\"', '"')
+                ).strip()
                 self.last_notification_complete = "incomplete_record" not in errors
             budget.stage = "ignore"
             if any(matches(c) for c in self.instructions.data["ignore_records"]):

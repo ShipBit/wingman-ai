@@ -1,9 +1,16 @@
 """Proactive Comments: what goes into the prompt and what happens to a line."""
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+import yaml
+
+from api.enums import WingmanInitializationErrorType
+from api.interface import SkillConfig
 from skills.proactive_comments.main import ProactiveComments
+from tests.support import REPO_ROOT
 
 
 class FakeConversation:
@@ -59,6 +66,20 @@ def _skill(history, props=None):
         tts=SimpleNamespace(speak=speak),
     )
     return skill
+
+
+@pytest.mark.parametrize("prompt", ["", "  \n"])
+def test_an_empty_prompt_is_named(prompt):
+    sheet = yaml.safe_load(Path(REPO_ROOT, "skills/proactive_comments/default_config.yaml").read_text(encoding="utf-8"))
+    skill = _skill([])
+    skill.config = SkillConfig(**sheet)
+    assert asyncio.run(skill.validate()) == []
+    next(one for one in skill.config.custom_properties if one.id == "custom_system_prompt").value = prompt
+
+    errors = asyncio.run(skill.validate())
+
+    assert [(one.wingman_name, one.error_type) for one in errors] == [("Bob", WingmanInitializationErrorType.INVALID_CONFIG)]
+    assert "System Prompt is empty" in errors[0].message
 
 
 def test_the_prompt_holds_the_conversation():

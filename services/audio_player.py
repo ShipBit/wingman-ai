@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 import inspect
 import io
 import os
@@ -49,9 +50,16 @@ class AudioPlayer:
         self.event_loop = None
         self.stream = None
         # Stopping a stream and closing it at the same time fails on macOS
-        # (AUHAL err -50): stop_playback stops, the playback thread closes.
+        # (AUHAL err -50) and crashes Core on Windows (access violation in
+        # PortAudio): stop_playback stops, the playback thread closes, and
+        # every stop, start and close of a playback stream holds this lock.
         self.stream_lock = Lock()
         self.raw_stream = None
+        # How often playback was stopped. Opening the speakers takes a moment,
+        # and until it is through there is no stream a stop could end. So a
+        # playback notes the number when it begins and does not start when it
+        # has changed by then.
+        self.stops = 0
         self.wingman_name = ""
         self.playback_events = PubSub()
         self.stream_event = PubSub()
@@ -89,7 +97,12 @@ class AudioPlayer:
         channels,
         finished_callback,
         volume: list[float] | float,
+        stops: int | None = None,
     ):
+        """``stops``: self.stops when this playback was decided on, for a
+        caller that gets here later, on a thread of its own."""
+        if stops is None:
+            stops = self.stops
         source, source_rate = audio, sample_rate
 
         def callback(outdata, frames, time, status):
@@ -156,7 +169,10 @@ class AudioPlayer:
 
         # Initial playhead position
         playhead = 0
-        self.is_playing = True
+        with self.stream_lock:
+            if self.stops != stops:
+                return
+            self.is_playing = True
 
         # Create and start the audio stream
         done = Event()
@@ -180,11 +196,19 @@ class AudioPlayer:
             # Without a callback this is a beep inside another playback, whose
             # stream stays open: nothing to wait for.
             wait = STOPPED_STREAM_CLOSES_IN if finished_callback else 0
-            stream = self.stream = audio_devices.open_output(open_stream, wait)
-            stream.start()
+            stream = audio_devices.open_output(open_stream, wait)
+            with self.stream_lock:
+                if self.stops == stops:
+                    self.stream = stream
+                    stream.start()
+                else:
+                    # stop_playback() has reset the state and told everybody.
+                    stream.close()
+                    return
         except Exception:
             if stream is not None:
-                stream.close()
+                with self.stream_lock:
+                    stream.close()
             # Nothing will play, so nothing else ends this playback: Core
             # would wait for it and not listen. Unless a newer one took over.
             if self.stream is stream and self.raw_stream is None:
@@ -209,9 +233,14 @@ class AudioPlayer:
         # The cancel hotkey calls this whether or not anything plays, and a held
         # key repeats its key-down about 30 times a second. Reporting "finished"
         # for nothing flooded the log and the client with "Playback finished ()".
-        was_playing = (
-            self.is_playing or self.stream is not None or self.raw_stream is not None
-        )
+        #
+        # Counted first, so a playback that is about to start either sees it or
+        # has its stream in place for the stop below.
+        with self.stream_lock:
+            self.stops += 1
+            was_playing = (
+                self.is_playing or self.stream is not None or self.raw_stream is not None
+            )
 
         stream, self.stream = self.stream, None
         if stream is not None:
@@ -226,27 +255,66 @@ class AudioPlayer:
         # first, the writer sees it was stopped on purpose (elevenlabs.py).
         raw_stream, self.raw_stream = self.raw_stream, None
         if raw_stream is not None:
-            try:
-                raw_stream.stop()
-            except sd.PortAudioError:
-                pass  # its writer closed it in the meantime
+            with self.stream_lock:
+                try:
+                    raw_stream.stop()
+                except sd.PortAudioError:
+                    pass  # its writer closed it in the meantime
 
         self.is_playing = False
         if was_playing:
             await self.notify_playback_finished(self.wingman_name)
 
+    def close_stream(self, stream):
+        """Stop and close a streamed playback's stream, on the thread that
+        plays it. stop_playback stops the same stream from Core's loop when the
+        user talks over the answer; the two at once crashed Core."""
+        with self.stream_lock:
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+
+    def begin(self, wingman_name: str) -> int:
+        """A playback was decided on: the player counts as playing from here.
+        Returns the number of stops so far, to start it with."""
+        with self.stream_lock:
+            self.is_playing = True
+            self.wingman_name = wingman_name
+            return self.stops
+
+    def start_raw_stream(self, stream, stops: int) -> bool:
+        """Make this the playback's stream and start it. False when playback
+        was stopped since ``stops``: it stays silent then."""
+        with self.stream_lock:
+            if self.stops != stops:
+                return False
+            self.raw_stream = stream
+            stream.start()
+            return True
+
+    @contextmanager
+    def started(self, stream):
+        """The stream's own ``with``, closed through close_stream."""
+        try:
+            stream.start()
+            yield stream
+        finally:
+            self.close_stream(stream)
+
     async def pause_playback(self):
-        if self.stream is not None:
-            self.stream.stop()
-        if self.raw_stream is not None:
-            self.raw_stream.stop()
+        with self.stream_lock:
+            for stream in (self.stream, self.raw_stream):
+                if stream is not None:
+                    stream.stop()
         self.is_playing = False
 
     async def resume_playback(self):
-        if self.stream is not None:
-            self.stream.start()
-        if self.raw_stream is not None:
-            self.raw_stream.start()
+        with self.stream_lock:
+            for stream in (self.stream, self.raw_stream):
+                # Closed by its playback in the meantime: nothing to resume.
+                if stream is not None and not stream.closed:
+                    stream.start()
         self.is_playing = True
 
     def _claim(self) -> bool:
@@ -319,16 +387,16 @@ class AudioPlayer:
                 if self.event_loop:
                     asyncio.run_coroutine_threadsafe(coroutine, self.event_loop)
 
-        playback_thread = Thread(
-            target=self.start_playback,
-            args=(audio, sample_rate, channels, finished_callback, config.volume),
-        )
-        self.is_playing = True
+        stops = self.begin(wingman_name)
         self.playback_count += 1
-        self.wingman_name = wingman_name
-        playback_thread.start()
+        Thread(
+            target=self.start_playback,
+            args=(audio, sample_rate, channels, finished_callback, config.volume, stops),
+        ).start()
 
-        await self.notify_playback_started(wingman_name)
+        # Stopped already: "finished" is out, and nothing would end a "started".
+        if self.stops == stops:
+            await self.notify_playback_started(wingman_name)
 
     async def notify_playback_started(
         self, wingman_name: str, publish_event: bool = True
@@ -540,6 +608,7 @@ class AudioPlayer:
         # touch the output at all.
         if not self._claim():
             return
+        stops = self.stops
         buffer = bytearray()
         # The loop below appends while PortAudio's thread takes from the front.
         # Without the lock, and with the front taken by rebinding the name
@@ -679,6 +748,8 @@ class AudioPlayer:
         # The devices are only read again when nothing plays, and the one the
         # current playback runs on may be the one that is gone.
         async def end_current_playback():
+            nonlocal stops
+            stops += 1  # this one is ours
             await self.stop_playback()
             await audio_devices.others_closed()
 
@@ -692,12 +763,16 @@ class AudioPlayer:
             await end_current_playback()
             opened = audio_devices.open_output(open_stream, wait=0)
 
-        with opened as stream:
+        with self.started(opened) as stream:
             if self.is_playing:
+                stops += 1
                 await self.stop_playback()
 
-            self.raw_stream = stream
-            self.is_playing = True
+            with self.stream_lock:
+                if self.stops != stops:
+                    return
+                self.raw_stream = stream
+                self.is_playing = True
             self.playback_count += 1
             # stop_playback() reports "finished" with self.wingman_name, so it
             # must track the raw-stream playback too, not just start_playback().
@@ -716,8 +791,6 @@ class AudioPlayer:
             contains_high_end_radio = SoundEffect.HIGH_END_RADIO in config.effects
             if contains_high_end_radio:
                 self.play_wav_sample("Radio_Static_Beep.wav", config.volume)
-
-            stream.start()
 
             sound_effects = get_sound_effects(
                 config=config, use_gain_boost=use_gain_boost

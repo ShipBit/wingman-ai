@@ -4,6 +4,7 @@ import json
 import re
 from functools import partial
 from typing import TYPE_CHECKING, Callable, Literal, Mapping, Union
+from urllib.parse import urlparse
 import httpx
 from openai import NOT_GIVEN, NotGiven, Omit, OpenAI, APIStatusError
 from api.enums import ConversationProvider, LogType, ToastType, TtsProvider
@@ -44,6 +45,77 @@ def _refuses_tools(error: APIStatusError) -> bool:
     return error.status_code == 400 and "does not support tools" in text
 
 
+def _wants_alternating_roles(error: APIStatusError) -> bool:
+    """The chat template of some models takes only one message of a role in a
+    row (`conversation roles must alternate`). LM Studio passes its error on as
+    a 400, others as a 500."""
+    text = f"{getattr(error, 'message', '') or ''} {error}".lower()
+    return error.status_code in (400, 500) and "must alternate" in text
+
+
+def _called_a_tool_anyway(error: APIStatusError) -> bool:
+    """Groq refuses the answer of a model that calls a tool although it was
+    asked for words: `Tool choice is none, but model called a tool`."""
+    return error.status_code == 400 and (
+        getattr(error, "code", None) == "tool_use_failed"
+        or "tool choice is none" in str(error).lower()
+    )
+
+
+def _field(message, name: str):
+    return message.get(name) if isinstance(message, dict) else getattr(message, name, None)
+
+
+def _parts(content) -> list:
+    return [{"type": "text", "text": content}] if isinstance(content, str) else list(content or [])
+
+
+def join_same_roles(messages: list) -> list:
+    """The messages with one per role in a row: what a player said next to a
+    note about a question of the wingman's, for example. A message with tool
+    calls and the results that answer it stay exactly as they are."""
+    joined = []
+    for message in messages:
+        before = joined[-1] if joined else None
+        role = _field(message, "role")
+        if (
+            before is None
+            or role not in ("system", "user", "assistant")
+            or role != _field(before, "role")
+            or _field(message, "tool_calls")
+            or _field(before, "tool_calls")
+        ):
+            joined.append(message)
+            continue
+        first, second = _field(before, "content"), _field(message, "content")
+        if isinstance(first or "", str) and isinstance(second or "", str):
+            content = "\n\n".join(text for text in (first, second) if text)
+        else:
+            content = _parts(first) + _parts(second)
+        joined[-1] = {"role": role, "content": content}
+    return joined
+
+
+_SERVERS = {
+    "api.openai.com": "OpenAI",
+    "api.groq.com": "Groq",
+    "openrouter.ai": "OpenRouter",
+    "api.mistral.ai": "Mistral",
+    "api.cerebras.ai": "Cerebras",
+    "api.perplexity.ai": "Perplexity",
+    "api.x.ai": "xAI",
+}
+
+
+def server_name(url) -> str | None:
+    """Whose server this is, None for the user's own and any other we do not know."""
+    host = urlparse(str(url or "")).hostname or ""
+    return next(
+        (name for known, name in _SERVERS.items() if host == known or host.endswith("." + known)),
+        None,
+    )
+
+
 class NotOfferedError(Exception):
     """The provider does not have what this Wingman is set to: an AI model or
     voice that was switched off. Nothing here can put that right, the user has
@@ -79,19 +151,26 @@ class BaseOpenAi(ABC):
     # (server, model) pairs that refused tools. The request goes without them
     # from then on, instead of failing every message of a wingman with skills.
     _models_without_tools: set[tuple[str, str]] = set()
+    # Those that refused two messages of one role in a row. Theirs are joined
+    # from then on (join_same_roles); nobody else's request changes.
+    _models_with_strict_roles: set[tuple[str, str]] = set()
 
     @abstractmethod
     def _create_client(self, *args, **kwargs):
         """Subclasses should implement this method to create their specific client."""
 
     def _handle_key_error(self):
+        name = server_name(getattr(getattr(self, "client", None), "base_url", None))
         printr.toast_error(
-            "The OpenAI API key you provided is invalid. Please check the GUI settings or your 'secrets.yaml'"
+            f"The {name or 'AI server'} API key you provided is invalid. "
+            "Please check the GUI settings or your 'secrets.yaml'"
         )
 
     def _handle_api_error(self, api_response):
+        name = server_name(getattr(getattr(api_response, "request", None), "url", None))
+        kind = f" ({api_response.type})" if api_response.type else ""
         printr.toast_error(
-            f"The OpenAI API sent the following error code {api_response.status_code} ({api_response.type})"
+            f"{name or 'Your AI server'} sent the following error code {api_response.status_code}{kind}"
         )
         m = re.search(
             r"'message': (?P<quote>['\"])(?P<message>.+?)(?P=quote)",
@@ -158,6 +237,8 @@ class BaseOpenAi(ABC):
         server_model = (str(getattr(client, "base_url", "")), model)
         if tools and server_model in self._models_without_tools:
             tools = None
+        if server_model in self._models_with_strict_roles:
+            messages = join_same_roles(messages)
         try:
             # Get minimal reasoning effort for the model to reduce latency
             reasoning_params = (
@@ -194,6 +275,19 @@ class BaseOpenAi(ABC):
                     color=LogType.WARNING,
                     toast=ToastType.WARNING,
                 )
+                return self._perform_ask(
+                    client, messages, stream, None, model=model, tool_choice=tool_choice,
+                    create=create,
+                )
+            if _wants_alternating_roles(e) and len(join_same_roles(messages)) < len(messages):
+                self._models_with_strict_roles.add(server_model)
+                return self._perform_ask(
+                    client, messages, stream, tools, model=model, tool_choice=tool_choice,
+                    create=create,
+                )
+            if tools and tool_choice == "none" and _called_a_tool_anyway(e):
+                # It has nothing to call then. Once: the next refusal has no
+                # tools left to take away.
                 return self._perform_ask(
                     client, messages, stream, None, model=model, tool_choice=tool_choice,
                     create=create,

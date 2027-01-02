@@ -33,7 +33,7 @@ class GoogleGenAI:
 
     def _handle_api_error(self, api_response):
         printr.toast_error(
-            f"The OpenAI API sent the following error code {api_response.status_code} ({api_response.type})"
+            f"Google sent the following error code {api_response.status_code} ({api_response.type})"
         )
         m = re.search(
             r"'message': (?P<quote>['\"])(?P<message>.+?)(?P=quote)",

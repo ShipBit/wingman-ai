@@ -116,7 +116,7 @@ property_groups:
       - sc_telemetry
     feature: sc_telemetry
     name: Game log or telemetry
-    hint: Both see these events. Pick which one speaks. If the one you pick is off, the other one speaks.
+    hint: Both see these events. Pick which one speaks. When the one you pick has nothing to say, the other one speaks.
 custom_properties:
   - id: react_mission
     group: missions
@@ -701,13 +701,13 @@ custom_properties:
     name: Location changes
     property_type: boolean
     required: false
-    value: true
+    value: false
   - id: source_location
     group: sources
     name: Location from
     property_type: single_select
     required: false
-    value: log
+    value: telemetry
     options:
       - label: Game log
         value: log
@@ -724,7 +724,7 @@ custom_properties:
     name: Jurisdiction from
     property_type: single_select
     required: false
-    value: log
+    value: telemetry
     options:
       - label: Game log
         value: log
@@ -741,7 +741,7 @@ custom_properties:
     name: CrimeStat from
     property_type: single_select
     required: false
-    value: log
+    value: telemetry
     options:
       - label: Game log
         value: log

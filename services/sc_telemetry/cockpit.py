@@ -141,9 +141,10 @@ LOG_WORDS: dict[str, tuple[str, str]] = {
 
 TOPICS: dict[str, tuple[str, frozenset[str], frozenset[str]]] = {
     # topic: (the source that stays, its kinds, the other source's kinds it makes redundant)
-    "jurisdiction": ("log", frozenset({"jurisdiction_change"}), frozenset({"jurisdiction_changed"})),
-    "location": ("log", frozenset({"location_arrived"}), frozenset({"location_changed"})),
-    "crime": ("log", frozenset({"crimestat_increased"}), frozenset({"crime_stat_changed"})),
+    # The telemetry wherever both know the same, the log where it knows more (the item, the ship, the contract).
+    "jurisdiction": ("telemetry", frozenset({"jurisdiction_changed"}), frozenset({"jurisdiction_change"})),
+    "location": ("telemetry", frozenset({"location_changed"}), frozenset({"location_arrived"})),
+    "crime": ("telemetry", frozenset({"crime_stat_changed"}), frozenset({"crimestat_increased"})),
     "objective": ("log", frozenset({"mission_objective_new", "objective_new"}), frozenset({"objective_changed"})),
     "down": ("log", frozenset({"incapacitated"}), frozenset({"player_down"})),
     "fuel": ("log", frozenset({"fuel_low"}), frozenset({"hydrogen_low"})),
