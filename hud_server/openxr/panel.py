@@ -8,6 +8,8 @@ from PIL import Image
 
 from hud_server.openxr.shared_frame import (
     ANCHOR_HEAD,
+    ANCHOR_LEFT_WRIST,
+    ANCHOR_RIGHT_WRIST,
     ANCHOR_WORLD,
     MAX_PIXELS,
     MAX_SIDE,
@@ -17,6 +19,13 @@ from hud_server.openxr.shared_frame import (
 
 Window = Tuple[Image.Image, int, int, int]
 """Picture, position on the HUD's screen, opacity (0 to 255)."""
+
+ANCHORS = {
+    "head": ANCHOR_HEAD, "world": ANCHOR_WORLD, "left_wrist": ANCHOR_LEFT_WRIST, "right_wrist": ANCHOR_RIGHT_WRIST,
+}
+
+ABOVE_HAND_M = 0.08
+"""Between a hand and the HUD above it: clear of the fingers and the controller."""
 
 
 class HudPanel:
@@ -61,7 +70,7 @@ class HudPanel:
     def _share(self, windows: list, screen: Tuple[int, int], config: dict) -> None:
         opacity = config["opacity"]
         if not windows or opacity <= 0:
-            self._writer.clear()
+            self._writer.clear(ANCHORS[config["anchor"]])
             return
 
         left = min(x for _, x, _, _ in windows) - self.EDGE
@@ -90,7 +99,8 @@ class HudPanel:
             distance=config["panel_distance_m"],
             width=width * meters,
             height=height * meters,
-            anchor=ANCHOR_WORLD if config["anchor"] == "world" else ANCHOR_HEAD,
+            anchor=ANCHORS[config["anchor"]],
+            above_hand=ABOVE_HAND_M + config["panel_vertical_offset_m"],
         )
         self._writer.write(*picture.size, picture.tobytes(), placement)
 

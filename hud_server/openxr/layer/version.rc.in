@@ -1,0 +1,26 @@
+// What Windows shows under Properties > Details, so that players and other tools can tell whose library this is.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @WINGMAN_NUMBERS@,0
+PRODUCTVERSION @WINGMAN_NUMBERS@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "ShipBit"
+            VALUE "FileDescription", "Wingman AI's HUD in VR (OpenXR API layer)"
+            VALUE "FileVersion", "@WINGMAN_VERSION@"
+            VALUE "OriginalFilename", "XrApiLayer_wingman.dll"
+            VALUE "ProductName", "Wingman AI"
+            VALUE "ProductVersion", "@WINGMAN_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

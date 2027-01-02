@@ -20,7 +20,7 @@ struct FrameHeader {
     uint32_t magic;
     uint32_t sequence;   // odd while the writer is at it
     uint32_t heartbeat;  // keeps changing while Wingman runs
-    uint32_t anchor;     // 0: in front of the head, 1: fixed in the room
+    uint32_t anchor;     // 0: in front of the head, 1: fixed in the room, 2: left wrist, 3: right wrist
     uint32_t width;      // pixels, 0 when nothing is shown
     uint32_t height;
     float x;             // center of the picture in meters, from the middle of the view
@@ -28,7 +28,8 @@ struct FrameHeader {
     float distance;
     float panel_width;   // size of the picture in meters
     float panel_height;
-    uint32_t reserved[5];
+    float above_hand;    // on a wrist: from the hand up to the picture's lower edge, in meters
+    uint32_t reserved[4];
 };
 static_assert(sizeof(FrameHeader) == 64, "the same layout as in shared_frame.py");
 
@@ -68,6 +69,14 @@ public:
         sequence_ = now.sequence;
         known_ = true;
         return true;
+    }
+
+    // Where the player wants the HUD right now, also while there is nothing to see. 0 when Wingman does not run.
+    static uint32_t wanted_anchor() {
+        SharedFrame frame;
+        if (!frame.open()) return 0;
+        const FrameHeader now = frame.load();
+        return now.magic == kMagic ? now.anchor : 0;
     }
 
     // Wingman runs and has written lately.

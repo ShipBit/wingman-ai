@@ -16,8 +16,8 @@ from PIL import Image
 from api.interface import HudServerSettings
 from hud_server import openxr
 from hud_server.openxr import layer_registration
-from hud_server.openxr.panel import HudPanel
-from hud_server.openxr.shared_frame import ANCHOR_HEAD, ANCHOR_WORLD, MAX_PIXELS
+from hud_server.openxr.panel import ABOVE_HAND_M, HudPanel
+from hud_server.openxr.shared_frame import ANCHOR_HEAD, ANCHOR_LEFT_WRIST, ANCHOR_WORLD, MAX_PIXELS
 from hud_server.server import HudServer
 from services.migrations.migration_334_to_335 import Migration334To335
 from tests.support import REPO_ROOT, FakeHudBackend, make_overlay, run_frames, template
@@ -44,8 +44,9 @@ class FakeWriter:
     def write(self, width, height, rgba, placement):
         self.shared.append((Image.frombytes("RGBA", (width, height), rgba), placement))
 
-    def clear(self):
+    def clear(self, anchor=ANCHOR_HEAD):
         self.shared.append(None)
+        self.anchor = anchor
 
     def beat(self):
         self.beats += 1
@@ -101,6 +102,19 @@ def test_only_a_change_is_shared(writer):
     assert writer.shared[1][0].getpixel((10, 10))[3] == 100
     assert [shared[1].anchor for shared in writer.shared[1:4]] == [ANCHOR_HEAD, ANCHOR_HEAD, ANCHOR_WORLD]
     assert writer.shared[4] is None
+
+
+def test_on_a_wrist_it_hangs_above_the_hand_wherever_its_windows_are_on_the_screen(writer):
+    panel = HudPanel({**CONFIG, "anchor": "left_wrist"}, writer, lambda: 0.0)
+
+    panel.show([], SCREEN)
+    assert writer.anchor == ANCHOR_LEFT_WRIST, "a game that starts while nothing is shown has to know"
+    panel.show([(RED, 200, 300, 255)], SCREEN)
+    panel.show([(RED, 1700, 800, 255)], SCREEN)
+
+    for _, placement in writer.shared[1:]:
+        assert placement.anchor == ANCHOR_LEFT_WRIST
+        assert placement.above_hand == pytest.approx(ABOVE_HAND_M + CONFIG["panel_vertical_offset_m"])
 
 
 def test_an_expensive_picture_leaves_time_for_the_hud_and_the_last_change_still_arrives(writer):
