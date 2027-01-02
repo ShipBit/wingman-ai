@@ -2,7 +2,7 @@
 or a second Core started at the same moment."""
 
 import os
-from types import SimpleNamespace
+import tempfile
 
 import pytest
 
@@ -11,11 +11,7 @@ import services.file as file_module
 
 @pytest.fixture
 def app_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        file_module,
-        "PlatformDirs",
-        lambda **kwargs: SimpleNamespace(user_data_dir=str(tmp_path / "WingmanAI")),
-    )
+    monkeypatch.setattr(file_module, "_base_dir", lambda version=None: str(tmp_path / "WingmanAI"))
     return tmp_path / "WingmanAI"
 
 
@@ -112,3 +108,9 @@ def test_a_file_that_stays_in_use_is_copied(tmp_path, monkeypatch):
     file_module.move_into_place(str(tmp_path / "a.part"), str(tmp_path / "a"))
 
     assert (tmp_path / "a").read_text() == "whole"
+
+
+def test_no_test_reaches_the_users_own_folder():
+    """Without any fixture that redirects it."""
+    folder = os.path.realpath(file_module.get_users_dir())
+    assert folder.startswith(os.path.realpath(tempfile.gettempdir()))

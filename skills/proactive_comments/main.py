@@ -16,7 +16,7 @@ import random
 import time
 from typing import TYPE_CHECKING, Optional
 
-from api.enums import SpeechPriority
+from api.enums import SpeechPriority, WingmanInitializationErrorType
 from api.interface import SettingsConfig, SkillConfig, WingmanInitializationError
 from services.image_generation import vision_base64
 from services.skill_local_ai import SamplingPreset
@@ -102,6 +102,7 @@ class ProactiveComments(Skill):
                 WingmanInitializationError(
                     wingman_name=self.wingman.name,
                     message="Proactive Comments: the System Prompt is empty.",
+                    error_type=WingmanInitializationErrorType.INVALID_CONFIG,
                 )
             )
         return errors
