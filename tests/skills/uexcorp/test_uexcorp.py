@@ -86,10 +86,11 @@ def test_blacklists_apply_before_the_skill_is_ready(tmp_path, monkeypatch):
     from skills.uexcorp.uexcorp.handler import config_handler
     from skills.uexcorp.uexcorp.helper import Helper
 
-    monkeypatch.setattr(config_handler, "get_writable_dir", lambda folder: os.makedirs(folder, exist_ok=True) or folder)
+    monkeypatch.setattr(config_handler, "get_users_dir", lambda: str(tmp_path / "user"))
     null = SimpleNamespace(write=lambda *a, **k: None)
     helper = SimpleNamespace(
         get_data_path=lambda: str(tmp_path),
+        get_state_path=lambda: str(tmp_path),
         get_handler_debug=lambda: null,
         get_handler_error=lambda: null,
         get_handler_import=lambda: SimpleNamespace(has_data=lambda: True, get_common_data=lambda: {}),
@@ -111,8 +112,56 @@ def test_blacklists_apply_before_the_skill_is_ready(tmp_path, monkeypatch):
 
         assert database.execute_fetchall("SELECT is_blacklisted FROM commodity WHERE id = 11")[0][0] == 1
         assert database.execute_fetchall("SELECT is_blacklisted FROM terminal WHERE id = 5")[0][0] == 1
+
+        # A write that fails leaves the user's list where it is
+        before = (config / "commodity_blacklist.yaml").read_text()
+        monkeypatch.setattr(config_handler.yaml, "dump", lambda _: (_ for _ in ()).throw(OSError("disk full")))
+        handler.sync_blacklists()
+        assert (config / "commodity_blacklist.yaml").read_text() == before
     finally:
         database.destroy()
+
+
+@pytest.fixture
+def blacklists(tmp_path, monkeypatch):
+    """Starts the skill's settings with the given files of Wingman versions, oldest first, and returns the one in use."""
+    from skills.uexcorp.uexcorp.handler import config_handler
+
+    monkeypatch.setattr(config_handler, "get_users_dir", lambda: str(tmp_path))
+    helper = SimpleNamespace(get_data_path=lambda: "", get_state_path=lambda: str(tmp_path / "uexcorp"))
+
+    def start(**versions):
+        for age, (version, content) in enumerate(versions.items()):
+            file = tmp_path / version / "skills" / "uexcorp" / "data" / "config" / "commodity_blacklist.yaml"
+            file.parent.mkdir(parents=True)
+            file.write_text(content)
+            os.utime(file, (1000 + age, 1000 + age))
+        config_handler.ConfigHandler(helper)
+        return tmp_path / "uexcorp" / "config" / "commodity_blacklist.yaml"
+
+    return start
+
+
+TIN, GOLD, NONE = (yaml.dump([{"id": id, "is_blacklisted": id > 0}]) for id in (11, 12, 0))
+
+
+@pytest.mark.parametrize("versions, kept", [
+    ({"v3_3_4": TIN}, TIN),
+    ({"v3_3_3": TIN, "v3_3_4": GOLD}, GOLD),
+    ({"v3_3_3": TIN, "v3_3_4": NONE}, TIN),  # already lost to an update: it comes back
+    ({"v3_3_3": TIN, "v3_3_4": "- ["}, TIN),
+    ({"v3_3_4": NONE}, None),
+    ({}, None),
+])  # fmt: skip
+def test_blacklists_of_earlier_versions_are_taken_over(blacklists, versions, kept):
+    file = blacklists(**versions)
+    assert (file.read_text() if file.exists() else None) == kept
+
+
+def test_blacklists_in_use_are_never_replaced(blacklists):
+    file = blacklists(v3_3_3=TIN)
+    file.write_text(NONE)
+    assert blacklists(v3_3_4=GOLD).read_text() == NONE
 
 
 # ── Which Wingman owns the skill ────────────────────────────────────

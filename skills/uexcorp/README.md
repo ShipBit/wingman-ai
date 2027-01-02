@@ -93,11 +93,12 @@ Configs saved before *Default trade route stops* and *Trade route ranking* exist
 `%APPDATA%\ShipBit\WingmanAI\uexcorp\`, outside the version folders: a run survives restarts and
 updates, and while one is active the skill prompt names its current stop.
 
+`config\commodity_blacklist.yaml` and `config\terminal_blacklist.yaml` in the same folder: commodities and terminals
+routes never use. They survive updates too. The ones of earlier versions are taken over once.
+
 Everything else lives in `%APPDATA%\ShipBit\WingmanAI\<version>\skills\uexcorp\data\`:
 
 - `*_uexcorp.db`: the UEX data.
-- `config\commodity_blacklist.yaml`, `config\terminal_blacklist.yaml`: commodities and terminals
-  routes never use.
 - `debug.log` (and `debug.log.1`, the previous 5 MB): the skill's log, tool calls and responses.
 - `error.log` (and `error.log.1`, the previous 5 MB): errors, with tracebacks except for failed relay
   requests.

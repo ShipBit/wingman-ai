@@ -1,9 +1,11 @@
+import glob
 import os
+import shutil
 import yaml
 from typing import TYPE_CHECKING
 from api.enums import WingmanInitializationErrorType
 from api.interface import WingmanInitializationError
-from services.file import get_writable_dir
+from services.file import get_users_dir
 from skills.uexcorp.uexcorp.route_planner import RANKING_PROFIT_PER_STOP, RANKINGS
 
 if TYPE_CHECKING:
@@ -68,7 +70,9 @@ class ConfigHandler:
     ):
         self.__helper = helper
         self.__wingman: "WingmanContext | None" = None
-        self.__fine_config_path: str = get_writable_dir(os.path.join(self.__helper.get_data_path(), "config"))
+        # Outside the version folders: the blacklists are the user's and outlast an update.
+        self.__fine_config_path: str = os.path.join(self.__helper.get_state_path(), "config")
+        self.__take_over_blacklists()
         self.__api_url: str = "https://data-relay.de/wingmanai/uex/v3"
         self.__api_timeout: int = 10  # seconds per connect/read, not for the whole download
         # Retries are part of the API client: Uex.MAX_RETRIES
@@ -117,6 +121,28 @@ class ConfigHandler:
 
         return errors
 
+    def __take_over_blacklists(self):
+        """They used to lie in the folder of each Wingman version, and a new version started with empty ones. The newest
+        in which something is blacklisted is the one the user made."""
+        os.makedirs(self.__fine_config_path, exist_ok=True)
+        for name in ("commodity_blacklist.yaml", "terminal_blacklist.yaml"):
+            target = os.path.join(self.__fine_config_path, name)
+            if os.path.exists(target):
+                continue
+            old = glob.glob(os.path.join(glob.escape(get_users_dir()), "*", "skills", "uexcorp", "data", "config", name))
+            for file in sorted(old, key=os.path.getmtime, reverse=True):
+                if self.__blacklists_something(file):
+                    shutil.copyfile(file, target)
+                    break
+
+    @staticmethod
+    def __blacklists_something(file: str) -> bool:
+        try:
+            with open(file, "r", encoding="utf-8") as stream:
+                return any(entry.get("is_blacklisted") for entry in yaml.safe_load(stream) or [])
+        except (OSError, ValueError, AttributeError, TypeError, yaml.YAMLError):
+            return False
+
     def sync_blacklists(self):
         # Without data the files would be rewritten as empty lists, losing the user's choices.
         # Runs before the helper is ready: a fresh import replaced the tables, and tools must
@@ -151,9 +177,6 @@ class ConfigHandler:
                 self.__helper.get_handler_error().write("ConfigHandler.__init_commodity_blacklist", [], e)
                 self.__helper.get_handler_debug().write("Commodity blacklist config will be recreated.", True)
 
-            # delete file after sync
-            os.remove(file_path)
-
         # rewrite file to add possible new commodities
         commodities = CommodityDataAccess().add_filter_has_sell_price().add_filter_has_buy_price().load()
         commodity_data = []
@@ -167,12 +190,14 @@ class ConfigHandler:
             )
 
         try:
-            with open(file_path, "w", encoding="utf-8") as file:
+            # Never without the file, not even for a moment: the one of an earlier version would come back
+            with open(f"{file_path}.new", "w", encoding="utf-8") as file:
                 file.write("# Only the 'is_blacklisted' value must be changed to 'true' or 'false'.")
                 file.write("\n# Blacklisted commodities ('is_blacklisted: true') will be ignored in trade route calculations.")
                 file.write("\n# If the yaml-format gets corrupted, the file will be deleted and recreated on the next start.")
                 file.write("\n# This would reset previous set commodity blacklists.\n\n")
                 file.write(yaml.dump(commodity_data))
+            os.replace(f"{file_path}.new", file_path)
         except Exception as e:
             # E.g. the file is open in an editor: the next import run writes it again
             self.__helper.get_handler_debug().write(f"Error while writing commodity blacklist: {e}")
@@ -197,9 +222,6 @@ class ConfigHandler:
                         continue
                     terminal_model.set_is_blacklisted(bool(terminal["is_blacklisted"]))
                     terminal_model.persist(index < len(terminal_data) - 1)
-
-                # delete file after sync
-                os.remove(file_path)
             except Exception as e:
                 self.__helper.get_handler_debug().write(f"Error while syncing terminal blacklist: {e}", True)
                 self.__helper.get_handler_error().write("ConfigHandler.__init_terminal_blacklist", [], e)
@@ -221,12 +243,14 @@ class ConfigHandler:
             )
 
         try:
-            with open(file_path, "w", encoding="utf-8") as file:
+            # Never without the file, not even for a moment: the one of an earlier version would come back
+            with open(f"{file_path}.new", "w", encoding="utf-8") as file:
                 file.write("# Only the 'is_blacklisted' value must be changed to 'true' or 'false'.")
                 file.write("\n# Blacklisted terminals ('is_blacklisted: true') will be ignored in trade route calculations and buy/sell recommendations.")
                 file.write("\n# If the yaml-format gets corrupted, the file will be deleted and recreated on the next start.")
                 file.write("\n# This would reset previous set terminal blacklists.\n\n")
                 file.write(yaml.dump(terminal_data))
+            os.replace(f"{file_path}.new", file_path)
         except Exception as e:
             self.__helper.get_handler_debug().write(f"Error while writing terminal blacklist: {e}", True)
             self.__helper.get_handler_error().write("ConfigHandler.__init_terminal_blacklist", [], e)
