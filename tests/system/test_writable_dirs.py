@@ -3,7 +3,6 @@ or a second Core started at the same moment."""
 
 import os
 import tempfile
-from types import SimpleNamespace
 
 import pytest
 
@@ -12,11 +11,7 @@ import services.file as file_module
 
 @pytest.fixture
 def app_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        file_module,
-        "PlatformDirs",
-        lambda **kwargs: SimpleNamespace(user_data_dir=str(tmp_path / "WingmanAI")),
-    )
+    monkeypatch.setattr(file_module, "_base_dir", lambda version=None: str(tmp_path / "WingmanAI"))
     return tmp_path / "WingmanAI"
 
 

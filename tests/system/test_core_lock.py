@@ -170,7 +170,7 @@ def home_with_a_core(tmp_path):
     env = {key: value for key, value in os.environ.items() if not key.startswith("XDG_")}
     env["HOME"] = str(tmp_path)
     folder = subprocess.run(
-        [sys.executable, "-c", "from services.file import get_users_dir; print(get_users_dir())"],
+        [sys.executable, "-c", "import services.file as f; f.started_by_main = True; print(f.get_users_dir())"],
         env=env, cwd=REPO_ROOT, capture_output=True, text=True, check=True,
     ).stdout.strip()
     process = start(folder, "print('held', flush=True); time.sleep(60)")

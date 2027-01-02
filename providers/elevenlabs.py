@@ -324,20 +324,21 @@ class ElevenLabs:
         if audio_player.is_playing:
             await audio_player.stop_playback()
 
-        audio_player.is_playing = True
-        audio_player.wingman_name = wingman_name
+        stops = audio_player.begin(wingman_name)
 
         def stream_audio():
             my_stream = None
             try:
+                if audio_player.stops != stops:
+                    return
                 on_playback_started()
                 my_stream = audio_devices.open_output(
                     lambda: sd.RawOutputStream(
                         samplerate=sample_rate, channels=1, dtype="int16"
                     )
                 )
-                audio_player.raw_stream = my_stream
-                my_stream.start()
+                if not audio_player.start_raw_stream(my_stream, stops):
+                    return
 
                 volume = sound_config.volume
                 # int16 samples are 2 bytes: a chunk can end in the middle of one.
@@ -379,8 +380,7 @@ class ElevenLabs:
             finally:
                 if my_stream is not None:
                     try:
-                        my_stream.stop()
-                        my_stream.close()
+                        audio_player.close_stream(my_stream)
                     except Exception:
                         pass
                 try:
@@ -393,7 +393,8 @@ class ElevenLabs:
                     )
                 # Re-read AFTER the teardown above: if a newer playback superseded us in
                 # the meantime it now owns raw_stream / is_playing - don't clobber it.
-                if audio_player.raw_stream is my_stream:
+                # Stopped before it started, stop_playback() has said so already.
+                if audio_player.stops == stops and audio_player.raw_stream is my_stream:
                     audio_player.raw_stream = None
                     on_playback_finished()
 
@@ -465,6 +466,7 @@ class ElevenLabs:
         language: Optional[str],
     ):
         def notify_playback_started():
+            stops = audio_player.stops
             if sound_config.play_beep:
                 audio_player.play_wav_sample("beep.wav", sound_config.volume)
             elif sound_config.play_beep_apollo:
@@ -475,6 +477,10 @@ class ElevenLabs:
                     "Radio_Static_Beep.wav", sound_config.volume
                 )
 
+            # Stopped during the beep: "finished" is out already, and a
+            # "started" after it would leave everybody waiting.
+            if audio_player.stops != stops:
+                return
             WebSocketUser.ensure_async(
                 audio_player.notify_playback_started(wingman_name)
             )

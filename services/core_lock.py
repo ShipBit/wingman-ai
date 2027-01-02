@@ -12,8 +12,7 @@ ends, and nothing Core starts inherits it. A second Core waits long enough for
 one that is shutting down, then ends with ALREADY_RUNNING before it has
 written anything. It never ends the other one: that is up to the user.
 
-A Core with a data folder of its own (on macOS and Linux with another HOME) is
-no second one. `--allow-second-core` is for developers who know what they are doing.
+A Core with a data folder of its own (WINGMAN_DATA) is no second one. `--allow-second-core` is for developers who know what they are doing.
 """
 
 import json
