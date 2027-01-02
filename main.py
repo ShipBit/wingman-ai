@@ -79,6 +79,14 @@ if getattr(sys, "frozen", False):
     _entry_script = sys._getframe(0).f_code.co_filename
     linecache.cache[_entry_script] = (0, None, [], _entry_script)
 
+# This is Wingman itself and works in the user's folder. Whatever else imports
+# Core gets a temporary one. Children of multiprocessing run this file as
+# __mp_main__.
+if __name__ in ("__main__", "__mp_main__"):
+    import services.file
+
+    services.file.started_by_main = True
+
 # One Core per data folder. Before the imports below: they create a log file,
 # and a second Core has to end before it writes anything. Not in a child of
 # multiprocessing, which runs this file again under another name.

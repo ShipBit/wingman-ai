@@ -1,4 +1,8 @@
+import atexit
+import os
 import shutil
+import sys
+import tempfile
 import time
 from os import makedirs, path, remove, replace
 from functools import lru_cache
@@ -104,27 +108,52 @@ def move_into_place(source: str, target: str) -> None:
         pass  # still in use; the next copy to this target takes it over
 
 
-def get_writable_dir(subdir: str = None) -> str:
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        version=LOCAL_VERSION.replace(".", "_"),
-        roaming=True,
-    )
-    if subdir is None:
-        return ensure_dir(dirs.user_data_dir)
+started_by_main = getattr(sys, "frozen", False)
+"""Whether this is Wingman itself: a build, or main.py, which sets it. Only then
+Core works in the user's folder."""
 
-    full_path = path.join(dirs.user_data_dir, subdir)
-    return ensure_dir(full_path)
+
+@lru_cache(maxsize=None)
+def _throwaway_dir() -> str:
+    """The data folder of a script, a test or a `python -c` that imports Core. It
+    ends with the process (on Windows an open log file can stay behind)."""
+    folder = tempfile.mkdtemp(prefix="wingman-data-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    return folder
+
+
+def _base_dir(version: str | None = None) -> str:
+    """The folder of everything a user has: the one WINGMAN_DATA names, else the
+    user's own for Wingman itself, else one to throw away."""
+    folder = os.environ.get("WINGMAN_DATA")
+    if not folder and started_by_main:
+        return PlatformDirs(
+            appname=APP_NAME, appauthor=APP_AUTHOR, version=version, roaming=True
+        ).user_data_dir
+    folder = path.abspath(folder) if folder else _throwaway_dir()
+    return path.join(folder, version) if version else folder
+
+
+def describe_data_folder() -> str:
+    """For the first line of every log."""
+    line = f"Data folder: {_base_dir()}"
+    if os.environ.get("WINGMAN_DATA"):
+        return f"{line} (from WINGMAN_DATA)"
+    if started_by_main:
+        return line
+    return (
+        f"{line} (temporary, because Core was not started by main.py. "
+        "WINGMAN_DATA names a folder to keep)"
+    )
+
+
+def get_writable_dir(subdir: str = None) -> str:
+    folder = _base_dir(LOCAL_VERSION.replace(".", "_"))
+    return ensure_dir(path.join(folder, subdir) if subdir else folder)
 
 
 def get_users_dir() -> str:
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    return ensure_dir(dirs.user_data_dir)
+    return ensure_dir(_base_dir())
 
 
 def get_custom_skills_dir() -> str:
@@ -133,12 +162,7 @@ def get_custom_skills_dir() -> str:
     Unlike get_writable_dir(), this is NOT versioned - custom skills persist
     across Wingman AI updates. Location: APPDATA/WingmanAI/custom_skills/
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    custom_skills_path = path.join(dirs.user_data_dir, "custom_skills")
+    custom_skills_path = path.join(_base_dir(), "custom_skills")
     return ensure_dir(custom_skills_path)
 
 
@@ -148,12 +172,7 @@ def get_audio_library_dir() -> str:
     Unlike get_writable_dir(), this is NOT versioned - audio library persists
     across Wingman AI updates. Location: APPDATA/WingmanAI/audio_library/
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    audio_library_path = path.join(dirs.user_data_dir, "audio_library")
+    audio_library_path = path.join(_base_dir(), "audio_library")
     return ensure_dir(audio_library_path)
 
 
@@ -163,12 +182,7 @@ def get_models_dir() -> str:
     NOT versioned - models persist across Wingman AI updates.
     Location: APPDATA/WingmanAI/models/
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    models_path = path.join(dirs.user_data_dir, "models")
+    models_path = path.join(_base_dir(), "models")
     return ensure_dir(models_path)
 
 
@@ -195,12 +209,7 @@ def get_generated_files_dir(skill_name: str) -> str:
     Returns:
         The absolute path to the skill's generated files directory
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    generated_files_path = path.join(dirs.user_data_dir, "generated_files", skill_name)
+    generated_files_path = path.join(_base_dir(), "generated_files", skill_name)
     return ensure_dir(generated_files_path)
 
 
@@ -210,12 +219,7 @@ def get_custom_voices_dir() -> str:
     Unlike get_writable_dir(), this is NOT versioned - custom voices persist
     across Wingman AI updates. Location: APPDATA/WingmanAI/custom_voices/
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    custom_voices_path = path.join(dirs.user_data_dir, "custom_voices")
+    custom_voices_path = path.join(_base_dir(), "custom_voices")
     ensure_dir(custom_voices_path)
     _create_custom_voices_readme(custom_voices_path)
     return custom_voices_path
@@ -227,12 +231,7 @@ def get_persistent_memory_dir() -> str:
     NOT versioned - persistent memory survives across Wingman AI updates.
     Location: APPDATA/WingmanAI/persistent_memory/
     """
-    dirs = PlatformDirs(
-        appname=APP_NAME,
-        appauthor=APP_AUTHOR,
-        roaming=True,
-    )
-    persistent_memory_path = path.join(dirs.user_data_dir, "persistent_memory")
+    persistent_memory_path = path.join(_base_dir(), "persistent_memory")
     return ensure_dir(persistent_memory_path)
 
 

@@ -20,6 +20,7 @@ _HOME = os.environ.get("WINGMAN_TEST_HOME") or tempfile.mkdtemp(prefix="wingman-
 if "WINGMAN_TEST_HOME" not in os.environ:  # the workers of pytest-xdist share it
     os.environ["WINGMAN_TEST_HOME"] = _HOME
     atexit.register(shutil.rmtree, _HOME, True)
+os.environ.pop("WINGMAN_DATA", None)
 os.environ.update({name: _HOME for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")})
 os.environ.update({name: path.join(_HOME, name) for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME")})
 
