@@ -456,29 +456,19 @@ class WingmanSubscription:
         def buffer_callback(audio_buffer):
             nonlocal incomplete_buffer
             try:
-                chunk = next(generator_instance)
-                # Prepend any previously incomplete buffer to the chunk
-                chunk = incomplete_buffer + chunk
-                # Compute new incomplete buffer size if any
-                remainder = len(chunk) % 2  # 2 bytes for 'int16'
-                if remainder:
-                    # Store incomplete bytes for next callback
-                    incomplete_buffer = chunk[-remainder:]
-                    # Exclude the incomplete buffer from the current chunk
-                    chunk = chunk[:-remainder]
-                else:
-                    # No incomplete bytes, reset the incomplete buffer
-                    incomplete_buffer = b""
-
-                audio_buffer[: len(chunk)] = chunk
-                return len(chunk)
+                while True:
+                    # Prepend any previously incomplete buffer to the chunk
+                    chunk = incomplete_buffer + next(generator_instance)
+                    # Whatever is no whole 'int16' waits for the next one
+                    whole = len(chunk) - len(chunk) % 2
+                    chunk, incomplete_buffer = chunk[:whole], chunk[whole:]
+                    # A single byte makes no sample yet. 0 would mean that
+                    # the voice is through, and the rest was never heard.
+                    if chunk:
+                        audio_buffer[: len(chunk)] = chunk
+                        return len(chunk)
             except StopIteration:
-                if incomplete_buffer:
-                    # Handle any remaining incomplete buffer when the stream ends
-                    audio_buffer[: len(incomplete_buffer)] = incomplete_buffer
-                    chunk_length = len(incomplete_buffer)
-                    incomplete_buffer = b""  # Clear the storage
-                    return chunk_length
+                # Half a sample may be left. It is no sound.
                 return 0
 
         await audio_player.stream_with_effects(
