@@ -38,7 +38,7 @@ servers:
 
   - name: wingman_starhead
     display_name: StarHead - Star Citizen
-    description: Star Citizen game data. Ship info, trading routes, commodity prices. StarHead API for live SC data.
+    description: "Star Citizen game data from StarHead: ships and their loadouts, ship components (weapons, shields, power plants, coolers, quantum drives), mining lasers and modules, salvage gear, FPS weapons, armor and tools. Stats, what fits a ship, where to buy it and for how much. Also trade routes, commodity prices, mining locations, crafting blueprints and places."
     discovery_keywords:
       - Star Citizen
       - SC
@@ -49,6 +49,22 @@ servers:
       - cargo
       - profit
       - market prices
+      - components
+      - loadout
+      - weapons
+      - shield
+      - power plant
+      - cooler
+      - quantum drive
+      - mining laser
+      - mining
+      - salvage
+      - scraper
+      - armor
+      - FPS gear
+      - where to buy
+      - crafting
+      - blueprint
     type: http
     url: https://wingman-ai-mcp-servers.wingman-ai.workers.dev/starhead/mcp
     discoverable_by_default: false
